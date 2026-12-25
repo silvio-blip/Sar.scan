@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { FoodImage } from "@/components/food-image";
 import { PageSkeleton, SkeletonBlock } from "@/components/page-skeleton";
+import { CountUp } from "@/components/count-up";
 import { speakText, stopSpeech } from "@/lib/tts";
 import { uploadFoodPhoto } from "@/lib/upload-food-photo";
 import { format } from "date-fns";
@@ -170,6 +171,9 @@ export function DiarioPage() {
   const [open, setOpen] = useState<Entry | null>(null);
   const [openOrigin, setOpenOrigin] = useState<GlassGrowOrigin>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [chartReplay, setChartReplay] = useState(0);
+  useEffect(() => { const on = () => setChartReplay(r => r + 1); window.addEventListener("sar:refresh-done", on); return () => window.removeEventListener("sar:refresh-done", on); }, []);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -383,7 +387,7 @@ export function DiarioPage() {
       <div className="glass-card p-6 text-center animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
         <p className="section-label">{t("home.todaySummary")}</p>
         <div className="text-[64px] leading-none font-extrabold tracking-tight text-black mt-3">
-          {Math.round(totalCal)}
+          <CountUp value={Math.round(totalCal)} />
         </div>
         <p className="text-sm text-black/55 mt-2">
           {t("home.calories").toLowerCase()} (kcal)
@@ -413,7 +417,7 @@ export function DiarioPage() {
               <div className="text-xs font-semibold uppercase tracking-wide text-black/55">
                 {m.l}
               </div>
-              <div className={`text-lg font-bold ${m.color}`}>{Math.round(m.v)}g</div>
+              <div className={`text-lg font-bold ${m.color}`}><CountUp value={Math.round(m.v)} />g</div>
             </div>
           ))}
         </div>
@@ -456,7 +460,7 @@ export function DiarioPage() {
           {weeklyLoading ? (
             <DiarioChartSkeleton tone="green" label="A carregar o gráfico de calorias…" />
           ) : (
-          <Suspense fallback={<DiarioChartSkeleton tone="green" label="A carregar o gráfico…" />}><DiarioBarChart data={(weekly ?? []) as Array<Record<string, unknown>>} dataKey="cal" fill="var(--color-primary)" /></Suspense>
+          <Suspense fallback={<DiarioChartSkeleton tone="green" label="A carregar o gráfico…" />}><DiarioBarChart key={`cal-${chartReplay}-${(weekly??[]).map(d=>d.cal).join("-")}`} data={(weekly ?? []) as Array<Record<string, unknown>>} dataKey="cal" fill="var(--color-primary)" /></Suspense>
           )}
         </div>
       </section>
@@ -467,7 +471,7 @@ export function DiarioPage() {
           {weeklyWaterLoading ? (
             <DiarioChartSkeleton tone="black" label="A carregar o gráfico de água…" />
           ) : (
-          <Suspense fallback={<DiarioChartSkeleton tone="black" label="A carregar o gráfico…" />}><DiarioBarChart data={(weeklyWater ?? []) as Array<Record<string, unknown>>} dataKey="ml" fill="#1a1a1a" /></Suspense>
+          <Suspense fallback={<DiarioChartSkeleton tone="black" label="A carregar o gráfico…" />}><DiarioBarChart key={`ml-${chartReplay}-${(weeklyWater??[]).map(d=>d.ml).join("-")}`} data={(weeklyWater ?? []) as Array<Record<string, unknown>>} dataKey="ml" fill="#1a1a1a" /></Suspense>
           )}
         </div>
       </section>
@@ -542,7 +546,7 @@ export function DiarioPage() {
                     className="rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md p-4 text-center transition-transform duration-300 hover:-translate-y-0.5"
                   >
                     <div className="text-2xl font-bold text-black tracking-tight">
-                      {v}
+                      <CountUp value={Number(v)} />
                       <span className="text-xs ml-1 font-medium text-black/55">{u}</span>
                     </div>
                     <div className="text-xs font-semibold uppercase tracking-wide text-black/55 mt-1">
@@ -561,13 +565,21 @@ export function DiarioPage() {
                   className="w-full bg-destructive text-white"
                   icon={<Trash2 className="size-4" />}
                   iconPosition="start"
-                  onClick={() => remover(open.id)}
+                  onClick={() => setConfirmDelete(true)}
                 >
                   {t("common.delete")}
                 </GlassButton>
               </div>
             </div>
           )}
+      </GlassGrowModal>
+      <GlassGrowModal open={confirmDelete} origin={openOrigin} ariaLabel={t("diario.deleteConfirm")} closeLabel={t("common.close")} onClose={() => setConfirmDelete(false)} contentClassName="p-6 text-black text-center">
+        <h2 className="ios-title text-black">{t("diario.deleteConfirm")}</h2>
+        <p className="mt-2 text-sm text-black/60">{t("diario.deletePrompt")}</p>
+        <div className="mt-5 flex flex-col gap-2.5">
+          <GlassButton material="tinted" size="lg" className="w-full bg-destructive text-white" icon={<Trash2 className="size-4" />} iconPosition="start" onClick={() => { setConfirmDelete(false); if (open) remover(open.id); }}>{t("common.delete")}</GlassButton>
+          <GlassButton size="lg" className="w-full" onClick={() => setConfirmDelete(false)}>{t("common.cancel")}</GlassButton>
+        </div>
       </GlassGrowModal>
     </div>
   );

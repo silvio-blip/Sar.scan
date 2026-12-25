@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { motion } from "motion/react";
+import { CountUp } from "@/components/count-up";
 
 interface WaterTrackerProps {
   currentMl: number;
@@ -94,14 +95,9 @@ export function WaterTracker({ currentMl, targetMl, onAdd }: WaterTrackerProps) 
         </button>
       </div>
 
-      <div className="flex flex-col items-center">
-        <span className="text-[10px] font-black text-muted-foreground">
-          {(currentMl / 1000).toFixed(1)}L Consumidos
-        </span>
-        <span className="text-[9px] font-black uppercase tracking-[0.35em] text-primary/40 mt-0.5">
-          Água
-        </span>
-      </div>
+      <span className="text-[11px] font-semibold text-black/50">
+        <CountUp value={currentMl / 1000} decimals={1} />L de {(targetMl / 1000).toFixed(1)}L
+      </span>
     </div>
   );
 }

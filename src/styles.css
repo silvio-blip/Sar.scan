@@ -249,6 +249,45 @@
   .skeleton-shimmer, .skeleton-pulse { animation: none; }
 }
 
+/* Cards da Busca: entram GRANDES e encolhem/agrupam no lugar — nunca
+   sobem/deslizam. Só transform+opacity (compositor); stagger por
+   animation-delay inline (limitado aos primeiros). Fill backwards:
+   durante o atraso ficam no estado inicial e no fim libertam o
+   transform para o pressable (:active) voltar a funcionar. */
+.search-card-in {
+  transform-origin: center;
+  animation: search-card-in .55s cubic-bezier(.22, 1.2, .36, 1) backwards;
+  will-change: transform, opacity;
+}
+@keyframes search-card-in {
+  from { opacity: 0; transform: scale(1.28); }
+  60% { opacity: 1; }
+  82% { transform: scale(.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .search-card-in { animation: none; }
+}
+/* Scroll-linked: entra grande->normal, sai diferente (encolhe+fade).
+   Onde view() não existe fica a animação de entrada acima. */
+@supports (animation-timeline: view()) {
+  .search-card-in, .scroll-card-in {
+    animation: card-scroll-life linear both;
+    animation-timeline: view();
+    animation-range: entry 0% exit 100%;
+  }
+}
+.scroll-card-in { transform-origin: center; will-change: transform, opacity; }
+@keyframes card-scroll-life {
+  0% { opacity: 0; transform: scale(1.28); }
+  16% { opacity: 1; transform: scale(.985); }
+  22%, 80% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(.8); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-card-in { animation: none; }
+}
+
 /* Véu de blur atrás das secções superiores (Busca: pesquisa+categorias;
    Chat IA: cabeçalho) — igual ao de trás da barra de navegação: só
    backdrop-blur, sem fundo/cor e sem linha, mascarado em gradiente suave.

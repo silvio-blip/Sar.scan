@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { sweepSuccess } from "@/lib/sweep-success";
 import React, { useEffect, useRef, useState } from "react";
 
+import { CountUp } from "@/components/count-up";
 import { MultiFoodModal } from "@/components/multi-food-modal";
 import { SearchFoodGlassDetail } from "@/components/search-food-glass-detail";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -48,7 +49,6 @@ import type { NutritionFood } from "@/components/nutrition-modal";
 import { useSubscriptionRealtime, useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
 import { Gauge } from "@/components/gauge";
 import { WaterTracker } from "@/components/water-tracker";
-import { NutritionTip } from "@/components/nutrition-tip";
 import { useTranslation } from "@/lib/strings";
 
 import { flushSync } from "react-dom";
@@ -786,7 +786,13 @@ export function ScannerPage() {
 
       <section className="relative flex flex-col items-center gap-5 pb-2">
         {/* Resumo do dia — cartão grande em CSS .glass-card (sem WebGL) */}
-        <motion.div {...rise(0.06)} className="glass-card w-full px-4 pt-5 pb-4" aria-busy={consumptionLoading || waterLoading}>
+        <motion.div {...rise(0.06)} className="glass-card w-full px-5 pt-5 pb-4" aria-busy={consumptionLoading || waterLoading}>
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-[15px] font-semibold tracking-tight text-black">{t("home.caloriesToday")}</h2>
+            <span className="text-sm font-semibold text-primary">
+              <CountUp value={Math.min(100, Math.round(((consumption ?? 0) / (profile?.meta_calorias ?? 2000)) * 100))} />%
+            </span>
+          </div>
           {consumptionLoading || waterLoading ? (
             /* Skeleton com a mesma estrutura do resumo (gauge + água), sem spin */
             <div className="flex flex-col items-center" aria-hidden>
@@ -807,14 +813,10 @@ export function ScannerPage() {
             </div>
           ) : (
             <>
-              <div className="flex w-full origin-top scale-[0.85] flex-col items-center">
-                <Gauge
-                  current={Math.round(consumption ?? 0)}
-                  target={profile?.meta_calorias ?? 2000}
-                  label={t("home.caloriesToday")}
-                />
+              <div className="flex w-full flex-col items-center">
+                <Gauge current={Math.round(consumption ?? 0)} target={profile?.meta_calorias ?? 2000} label="" />
               </div>
-              <div className="-mt-6 w-full">
+              <div className="-mt-8 w-full border-t border-black/[0.06] pt-1">
                 <WaterTracker
                   currentMl={water ?? 0}
                   targetMl={profile?.meta_agua ?? 2000}
@@ -823,11 +825,6 @@ export function ScannerPage() {
               </div>
             </>
           )}
-        </motion.div>
-
-        {/* Tip of the Day */}
-        <motion.div {...rise(0.12)} className="w-full">
-          <NutritionTip />
         </motion.div>
 
         {/* Banner de Calibração Biométrica da Mão */}
@@ -1060,7 +1057,26 @@ export function ScannerPage() {
         onChange={onPickGallery}
       />
 
-      {/* Sugestões — cartão CSS .glass-card + badge Liquid Glass real (pequeno) */}
+      {/* Motivação + desconto Premium + feedback */}
+      <motion.section {...rise(0.28)} className="scroll-card-in glass-card w-full p-5">
+        <p className="text-[11px] font-bold tracking-[0.14em] text-primary uppercase">Continua assim</p>
+        <h2 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-black">
+          {(consumption ?? 0) >= (profile?.meta_calorias ?? 2000)
+            ? "Meta de hoje atingida. Bom trabalho!"
+            : `Faltam ${Math.max(0, Math.round((profile?.meta_calorias ?? 2000) - (consumption ?? 0)))} kcal para a tua meta.`}
+        </h2>
+        <p className="mt-1 text-sm text-black/55">Premium com desconto para scans ilimitados e planos completos.</p>
+        <div className="mt-4 flex gap-2.5">
+          <GlassButton asChild material="tinted" size="md" className="flex-1 bg-primary text-white">
+            <Link to="/premium">Ver desconto</Link>
+          </GlassButton>
+          <GlassButton asChild size="md" className="flex-1">
+            <Link to="/chat">Dar feedback</Link>
+          </GlassButton>
+        </div>
+      </motion.section>
+
+      {/* Sugestões — grelha 2 colunas, cards mais quadrados e arrumados */}
       <section className="w-full space-y-4 pt-2" aria-busy={sugestoesLoading}>
         <motion.div {...rise(0.3)} className="flex items-end justify-between px-1">
           <h2 className="ios-title text-black">{t("home.suggestions")}</h2>
@@ -1068,14 +1084,14 @@ export function ScannerPage() {
             <Link to="/buscar">{t("home.viewAll")}</Link>
           </GlassButton>
         </motion.div>
-        <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-2 gap-3">
           {sugestoesLoading
             ? /* Skeleton: mesma estrutura dos cards (ícone, nome, badge, macros) */
-              Array.from({ length: 5 }).map((_, i) => (
+              Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={i}
                   aria-hidden
-                  className="glass-card flex w-full items-center gap-3.5 rounded-[26px]! p-3.5"
+                  className="glass-card flex aspect-[4/5] w-full flex-col gap-3 rounded-[26px]! p-4"
                   style={{ opacity: 1 - i * 0.13 }}
                 >
                   <div className="size-13 shrink-0 skeleton-pulse rounded-[18px] bg-black/[0.12]" />
@@ -1090,7 +1106,7 @@ export function ScannerPage() {
                   </div>
                 </div>
               ))
-            : sugestoes?.slice(0, 5).map((f, i) => {
+            : sugestoes?.slice(0, 6).map((f, i) => {
                 const displayName = translateFoodName(f.nome, lang);
                 return (
                   <motion.button
@@ -1107,7 +1123,7 @@ export function ScannerPage() {
                     }}
                     whileTap={reduceMotion ? undefined : { scale: 0.965 }}
                     onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPickedOrigin({ left: r.left, top: r.top, width: r.width, height: r.height }); setPicked(f); }}
-                    className="glass-card group relative flex w-full items-center gap-3.5 overflow-hidden rounded-[26px]! p-3.5 text-left"
+                    className="scroll-card-in glass-card group relative flex aspect-[4/5] w-full flex-col overflow-hidden rounded-[26px]! p-4 text-left"
                   >
                     {/* brilho a atravessar continuamente enquanto não clica */}
                     <span
@@ -1118,7 +1134,7 @@ export function ScannerPage() {
                     <span className="flex size-13 shrink-0 items-center justify-center rounded-[18px] bg-white/65 text-2xl shadow-[0_8px_20px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:scale-105 group-active:scale-95">
                       <FoodIcon name={f.nome} sizeClassName="text-2xl" />
                     </span>
-                    <span className="min-w-0 flex-1">
+                    <span className="mt-3 min-w-0 flex-1">
                       <span className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-black">
                         {displayName}
                       </span>
@@ -1126,28 +1142,28 @@ export function ScannerPage() {
                       <GlassBadge
                         speed={0.25}
                         tint={0.55}
-                        className="mt-2 h-6! w-full! max-w-[168px] bg-primary! text-[11px] font-semibold whitespace-nowrap text-white"
+                        className="mt-2 h-6! w-full! max-w-full bg-primary! text-[11px] font-semibold whitespace-nowrap text-white"
                       >
                         {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g`}
                       </GlassBadge>
                     </span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      <span className="w-10 rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-primary/[0.07] px-1 py-1.5 text-center sm:w-11">
+                    <span className="mt-3 grid w-full grid-cols-3 gap-1.5">
+                      <span className="rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-primary/[0.07] px-1 py-1.5 text-center">
                         <span className="block text-[8px] font-bold tracking-wide text-primary/70 uppercase">P</span>
                         <span className="mt-0.5 block text-[11px] leading-none font-bold text-primary">
-                          {Math.round(f.prot)}g
+                          <CountUp value={Math.round(f.prot)} />g
                         </span>
                       </span>
-                      <span className="w-10 rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-white/60 px-1 py-1.5 text-center sm:w-11">
+                      <span className="rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-white/60 px-1 py-1.5 text-center">
                         <span className="block text-[8px] font-bold tracking-wide text-black/40 uppercase">C</span>
                         <span className="mt-0.5 block text-[11px] leading-none font-bold text-black">
-                          {Math.round(f.carb)}g
+                          <CountUp value={Math.round(f.carb)} />g
                         </span>
                       </span>
-                      <span className="w-10 rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-white/60 px-1 py-1.5 text-center sm:w-11">
+                      <span className="rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-white/60 px-1 py-1.5 text-center">
                         <span className="block text-[8px] font-bold tracking-wide text-black/40 uppercase">G</span>
                         <span className="mt-0.5 block text-[11px] leading-none font-bold text-black">
-                          {Math.round(f.gord)}g
+                          <CountUp value={Math.round(f.gord)} />g
                         </span>
                       </span>
                     </span>

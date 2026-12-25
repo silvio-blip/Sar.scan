@@ -37,6 +37,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 type Food = NutritionFood & { porcao?: string };
 
 interface FoodListItemProps {
+  index: number;
   food: Food;
   onSelect: (food: Food, origin: GlassDetailOrigin) => void;
   lang: string;
@@ -44,6 +45,7 @@ interface FoodListItemProps {
 }
 
 const FoodListItem = memo(function FoodListItem({
+  index,
   food,
   onSelect,
   lang,
@@ -63,7 +65,8 @@ const FoodListItem = memo(function FoodListItem({
   return (
     <button
       onClick={handleClick}
-      className="content-auto-item pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.12] transition-colors flex items-center gap-4 text-left"
+      style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}
+      className="search-card-in content-auto-item pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.12] transition-colors flex items-center gap-4 text-left"
     >
       <div className="size-12 shrink-0 rounded-2xl bg-white/65 shadow-[0_8px_20px_rgba(0,0,0,0.06)] flex items-center justify-center text-2xl transition-transform duration-300 group-hover:scale-105">
         <FoodIcon name={food.nome} sizeClassName="text-2xl" />
@@ -127,6 +130,12 @@ export function BuscarPage() {
     setSelected(food);
   }, []);
   const [aiBusy, setAiBusy] = useState(false);
+  const [replay, setReplay] = useState(0);
+  useEffect(() => {
+    const on = () => setReplay((r) => r + 1);
+    window.addEventListener("sar:refresh-done", on);
+    return () => window.removeEventListener("sar:refresh-done", on);
+  }, []);
   const [variants, setVariants] = useState<Food[] | null>(null);
 
   const { data: popular, isLoading } = useQuery({
@@ -476,10 +485,11 @@ export function BuscarPage() {
       {(isLoading || aiBusy) && <FoodListSkeleton rows={aiBusy ? 3 : 5} />}
 
       {!aiBusy && visibleList.length > 0 && (
-        <div className="glass-card overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:120ms] [animation-fill-mode:backwards]">
+        <div key={`${selectedCategory}|${q}|${variants ? "ai" : ""}|${replay}`} className="glass-card overflow-hidden">
           <div className="divide-y divide-black/[0.07]">
             {visibleList.map((f, i) => (
               <FoodListItem
+                index={i}
                 key={`${f.nome}-${i}`}
                 food={f}
                 onSelect={openDetail}

@@ -522,6 +522,7 @@ export function PageElastic({
           // real da biblioteca (sweepSuccess), sem flash de skeleton
           // se os dados já tinham chegado durante a mão.
           setSkeletonVisible(false);
+          window.dispatchEvent(new Event("sar:refresh-done"));
           refreshingRef.current = false;
           setRefreshing(false);
           if (handEnabled)

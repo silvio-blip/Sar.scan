@@ -1,4 +1,6 @@
 import { motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { CountUp } from "@/components/count-up";
 
 interface GaugeProps {
   current: number;
@@ -7,6 +9,8 @@ interface GaugeProps {
 }
 
 export function Gauge({ current, target, label = "Metas" }: GaugeProps) {
+  const [replay, setReplay] = useState(0);
+  useEffect(() => { const on = () => setReplay(r => r + 1); window.addEventListener("sar:refresh-done", on); return () => window.removeEventListener("sar:refresh-done", on); }, []);
   const percentage = Math.min(100, Math.max(0, (current / target) * 100));
   const radius = 100;
   const strokeWidth = 14;
@@ -28,7 +32,7 @@ export function Gauge({ current, target, label = "Metas" }: GaugeProps) {
             className="text-secondary/50"
           />
           {/* Progress bar */}
-          <motion.path
+          <motion.path key={replay}
             d={`M ${strokeWidth / 2},${radius} A ${normalizedRadius},${normalizedRadius} 0 0,1 ${radius * 2 - strokeWidth / 2},${radius}`}
             fill="none"
             stroke="currentColor"
@@ -45,15 +49,17 @@ export function Gauge({ current, target, label = "Metas" }: GaugeProps) {
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center pt-6">
-          <span className="text-muted-foreground text-[8px] font-black uppercase tracking-[0.4em] mb-1">
-            {label}
-          </span>
+          {label ? (
+            <span className="text-muted-foreground text-[8px] font-black uppercase tracking-[0.4em] mb-1">
+              {label}
+            </span>
+          ) : null}
           <div className="flex items-baseline gap-0.5">
             <span className="text-4xl font-display font-black text-foreground tracking-tighter">
-              {current}
+              <CountUp value={current} />
             </span>
             <span className="text-[9px] font-bold text-muted-foreground/60 uppercase tracking-widest ml-1">
-              / {target} kcal
+              / <CountUp value={target} /> kcal
             </span>
           </div>
         </div>
