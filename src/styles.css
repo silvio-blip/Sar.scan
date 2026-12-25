@@ -238,3 +238,38 @@ html[data-perf-tier="weak"] [class*="backdrop-blur"] {
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
 }
+
+/* Modal líquido contínuo (GlassGrowModal): o líquido da biblioteca É o
+   modal — o conteúdo não pinta fundo/blur/borda próprios por cima dele
+   (era essa troca que fazia o líquido desaparecer e aparecer outra coisa).
+   Sem WebGL2 (data-glass-off) volta o painel fosco. */
+.glass-grow-content {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+[data-glass-off] .glass-grow-content {
+  background: linear-gradient(160deg, oklch(1 0 0 / 88%), oklch(1 0 0 / 72%));
+  -webkit-backdrop-filter: blur(var(--glass-card-blur, 10px)) saturate(140%);
+  backdrop-filter: blur(var(--glass-card-blur, 10px)) saturate(140%);
+  border-color: oklch(0 0 0 / 6%);
+}
+/* Conteúdo renderiza por baixo durante a abertura; só anima a aparecer
+   dentro do líquido já aberto, secção a secção. */
+.glass-grow-inner[data-in="false"] { opacity: 0; pointer-events: none; }
+.glass-grow-inner[data-in="true"] > * > * {
+  animation: glass-grow-in .38s cubic-bezier(.32,.72,0,1) both;
+}
+.glass-grow-inner[data-in="true"] > * > *:nth-child(2) { animation-delay: .04s; }
+.glass-grow-inner[data-in="true"] > * > *:nth-child(3) { animation-delay: .08s; }
+.glass-grow-inner[data-in="true"] > * > *:nth-child(4) { animation-delay: .12s; }
+.glass-grow-inner[data-in="true"] > * > *:nth-child(n+5) { animation-delay: .16s; }
+@keyframes glass-grow-in {
+  from { opacity: 0; transform: translateY(14px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-grow-inner[data-in="true"] > * > * { animation: none; }
+}

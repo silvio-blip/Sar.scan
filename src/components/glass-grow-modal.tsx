@@ -43,11 +43,12 @@ type Props = {
  * origem até ao painel, o conteúdo aparece recortado por essa forma e, ao
  * fechar, encolhe de volta para a origem.
  *
- * Otimização: o WebGL grande só vive durante abrir/fechar (~0,65 s). Assentado,
- * a âncora e a superfície desmontam e o painel fica só vidro CSS (sem canvas
- * grande a redesenhar no scroll); ao fechar, remontam com as molas onde
- * estavam (aberto) e a biblioteca faz o caminho inverso. Uma só instância por
- * modal — nunca uma por card da lista.
+ * O líquido é o próprio modal: âncora e superfície ficam montadas enquanto
+ * ele existir (nunca desmontam para trocar por vidro CSS — era esse salto
+ * que se via). Assentado, o motor da biblioteca dorme (só acorda com
+ * interação/scroll), por isso manter a superfície não custa frames parados.
+ * O conteúdo renderiza por baixo durante a abertura e só anima a aparecer
+ * dentro do líquido já aberto. Uma só instância por modal.
  *
  * Contrato da biblioteca cumprido à letra: âncora com GlassPopupAnchor,
  * conteúdo com data-glass-popup/data-glass-skip + data-open enquanto aberto e
@@ -67,11 +68,11 @@ export function GlassGrowModal({
   showClose = true,
   children,
 }: Props) {
-  const popup = useGlassPopup({ opening: "grow" });
+  const popup = useGlassPopup({ opening: "grow", tempo: "quick" });
   const [phase, setPhase] = useState<"closed" | "open" | "closing">(
     open ? "open" : "closed",
   );
-  const [glassLive, setGlassLive] = useState(open);
+  const [contentIn, setContentIn] = useState(false);
   const [entered, setEntered] = useState(false);
   const [anchorRect, setAnchorRect] = useState<GlassGrowOrigin>(origin);
 
@@ -92,7 +93,6 @@ export function GlassGrowModal({
     externalCloseRef.current = false;
     onRequestCloseRef.current?.();
     setEntered(false);
-    setGlassLive(true);
     setPhase("closing");
   }, []);
 
@@ -103,13 +103,12 @@ export function GlassGrowModal({
       if (origin) setAnchorRect(origin);
       if (phaseRef.current !== "open") {
         externalCloseRef.current = false;
-        setGlassLive(true);
+        setContentIn(false);
         setPhase("open");
       }
     } else if (phaseRef.current === "open") {
       externalCloseRef.current = true;
       setEntered(false);
-      setGlassLive(true);
       setPhase("closing");
     }
     // origin só interessa no momento de abrir
@@ -127,38 +126,14 @@ export function GlassGrowModal({
     return () => cancelAnimationFrame(raf);
   }, [phase]);
 
-  // Assentado (~0,59 s de mola MENU da biblioteca): desliga o WebGL grande e
-  // fica só o vidro CSS do conteúdo. As molas ficam onde estão para o fecho.
+  // Conteúdo: renderiza por baixo enquanto o líquido abre; só anima a
+  // aparecer dentro depois de aberto (quick: assenta ~0,3 s).
   useEffect(() => {
-    if (phase !== "open" || !glassLive) return;
-    const timer = window.setTimeout(() => setGlassLive(false), 680);
+    if (phase !== "open") return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = window.setTimeout(() => setContentIn(true), reduced ? 0 : 300);
     return () => window.clearTimeout(timer);
-  }, [phase, glassLive]);
-
-  // Limpar as variáveis que a biblioteca escreveu, já sem os atributos dela.
-  useEffect(() => {
-    if (glassLive || phase !== "open") return;
-    const panel = panelRef.current;
-    if (!panel) return;
-    // --glass-out fica a 1: ao remontar para fechar, o conteúdo não pode
-    // piscar invisível antes do primeiro frame do motor.
-    for (const name of ["--glass-items", "--glass-gap", "--glass-fade"]) {
-      panel.style.removeProperty(name);
-    }
-    const list = panel.querySelector<HTMLElement>("[data-glass-list-root]");
-    if (list) {
-      for (const name of [
-        "--glass-ride-x",
-        "--glass-ride-y",
-        "--glass-zoom",
-        "--glass-clip",
-        "--glass-soft",
-        "--glass-list-lit",
-      ]) {
-        list.style.removeProperty(name);
-      }
-    }
-  }, [glassLive, phase]);
+  }, [phase]);
 
   // Fechar: esperar o vidro voltar à origem. Quem avisa é o data-glass-hold
   // da biblioteca (a animação dele é terminada pelo motor ao aterrar); sem
@@ -170,7 +145,7 @@ export function GlassGrowModal({
       if (cancelled) return;
       cancelled = true;
       setPhase("closed");
-      setGlassLive(false);
+      setContentIn(false);
       const prev = previouslyFocusedRef.current;
       if (prev instanceof HTMLElement && prev.isConnected) {
         prev.focus({ preventScroll: true });
@@ -265,8 +240,7 @@ export function GlassGrowModal({
 
       {/* Âncora invisível sobre o card clicado: só o canvas do vidro se vê,
           a inchar daqui até ao painel. Sem eventos — o card já foi clicado. */}
-      {glassLive && (
-        <div
+      <div
           aria-hidden
           className="pointer-events-none fixed rounded-[28px]"
           style={
@@ -287,36 +261,24 @@ export function GlassGrowModal({
         >
           <GlassPopupAnchor popup={popup} />
         </div>
-      )}
 
       <div
         ref={panelRef}
         tabIndex={-1}
-        {...(glassLive
-          ? {
-              "data-glass-popup": "",
-              "data-glass-skip": "",
-              ...(phase === "open"
-                ? { "data-open": "" }
-                : { "data-ending-style": "" }),
-            }
-          : {})}
+        data-glass-popup=""
+        data-glass-skip=""
+        {...(phase === "open" ? { "data-open": "" } : { "data-ending-style": "" })}
         className={`relative w-full outline-none ${panelClassName}`}
       >
-        {glassLive && <GlassPopupSurface popup={popup} />}
+        <GlassPopupSurface popup={popup} />
         <div
           data-glass-list-root=""
-          {...(glassLive ? { "data-glass-list": "" } : {})}
-          // Durante a animação o fundo é o vidro WebGL da biblioteca; o blur
-          // CSS do conteúdo só entra quando ele assenta (nunca os dois).
-          style={
-            glassLive
-              ? { backdropFilter: "none", WebkitBackdropFilter: "none" }
-              : undefined
-          }
-          className={`relative ${contentClassName}`}
+          data-glass-list=""
+          className={`glass-grow-content relative ${contentClassName}`}
         >
-          {node}
+          <div className="glass-grow-inner" data-in={contentIn ? "true" : "false"}>
+            {node}
+          </div>
           {showClose && (
             <button
               type="button"
