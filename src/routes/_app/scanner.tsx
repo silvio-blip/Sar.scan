@@ -96,7 +96,7 @@ export function ScannerPage() {
   const { user, isPremium, isUnlimited, subscription, refresh, profile } = useAuth();
   const { t, lang, translateFoodName } = useTranslation();
   const qc = useQueryClient();
-  const { stream, streamOn, startCamera, stopCamera, facingMode, toggleCamera, isSwitching } =
+  const { stream, streamOn, startCamera, stopCamera, facingMode, toggleCamera, isSwitching, cameraError } =
     useCamera();
   useSubscriptionRealtime(user?.id);
   useRewardsRealtime(user?.id);
@@ -158,7 +158,7 @@ export function ScannerPage() {
   }, [streamOn, scanning, detected, picked]);
 
   useEffect(() => {
-    startCamera("environment");
+    startCamera("environment", { silent: true });
     return () => {
       // stopCamera(); // Persistindo câmera ao mudar de aba
     };
@@ -955,15 +955,17 @@ export function ScannerPage() {
 
             {!streamOn && (
               <div
-                onClick={() => startCamera()}
+                onClick={() => startCamera("environment", { force: true })}
                 className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 backdrop-blur-sm z-10 cursor-pointer active:bg-zinc-950 transition-all duration-300 group"
                 title="Clique para tentar ativar a câmera"
               >
                 <Camera className="size-10 text-white mb-3 animate-pulse group-hover:scale-110 transition-transform" />
                 <span className="text-[10px] font-black uppercase tracking-widest text-white/60 text-center px-8 leading-loose">
-                  {isInstalledApp()
-                    ? "Câmera indisponível. Verifique as permissões de câmara nas Definições do telemóvel."
-                    : "Câmera Desabilitada"}
+                  {cameraError === "denied"
+                    ? "Sem permissão de câmara. Ative o acesso nas Definições."
+                    : cameraError === "unavailable"
+                      ? "Câmara indisponível neste momento."
+                      : "A ligar a câmara…"}
                   <br />
                   <span className="text-primary font-black text-xs">
                     {isInstalledApp() ? "Toque aqui" : "Clique aqui"}

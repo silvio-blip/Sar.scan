@@ -4,7 +4,11 @@ import { initAppNotifications } from "./notifications";
 
 interface CameraContextType {
   stream: MediaStream | null;
-  startCamera: (preferredFacing?: "environment" | "user") => Promise<void>;
+  startCamera: (
+    preferredFacing?: "environment" | "user",
+    opts?: { silent?: boolean; force?: boolean },
+  ) => Promise<void>;
+  cameraError: "denied" | "unavailable" | null;
   startCameraWithId: (deviceId: string) => Promise<void>;
   stopCamera: (keepState?: boolean) => void;
   streamOn: boolean;
@@ -26,6 +30,7 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [logs, setLogs] = useState<string[]>([]);
   const [devicesList, setDevicesList] = useState<MediaDeviceInfo[]>([]);
   const [isSwitching, setIsSwitching] = useState(false);
+  const [cameraError, setCameraError] = useState<"denied" | "unavailable" | null>(null);
 
   const streamRef = useRef<MediaStream | null>(null);
   const startPromiseRef = useRef<Promise<void> | null>(null);
@@ -91,63 +96,6 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [addLog]);
 
-  const findCameraId = (
-    devices: MediaDeviceInfo[],
-    mode: "environment" | "user",
-  ): string | null => {
-    const videoDevices = devices.filter((d) => d.kind === "videoinput" && d.deviceId);
-    if (videoDevices.length === 0) return null;
-
-    const hasLabels = videoDevices.some((d) => d.label && d.label.trim().length > 0);
-    if (!hasLabels) return null;
-
-    const rearKeywords = [
-      "back",
-      "rear",
-      "traseira",
-      "trás",
-      "main",
-      "principal",
-      "environment",
-      "traseiro",
-      "external",
-    ];
-    const frontKeywords = ["front", "frontal", "user", "selfie", "cara", "anterior"];
-
-    const targetKeywords = mode === "environment" ? rearKeywords : frontKeywords;
-    const oppositeKeywords = mode === "environment" ? frontKeywords : rearKeywords;
-
-    const scored = videoDevices.map((device) => {
-      const label = (device.label || "").toLowerCase();
-      let score = 0;
-      if (targetKeywords.some((kw) => label.includes(kw))) score += 100;
-      if (oppositeKeywords.some((kw) => label.includes(kw))) score -= 200;
-
-      if (mode === "environment") {
-        if (label.includes("camera 0") || label.includes("device 0") || label.includes("id 0")) {
-          score += 500;
-        }
-        if (label.includes("camera 2") || label.includes("camera 4")) {
-          score -= 100;
-        }
-      } else {
-        if (label.includes("camera 1") || label.includes("device 1") || label.includes("id 1")) {
-          score += 500;
-        }
-        if (label.includes("camera 3") || label.includes("camera 5")) {
-          score -= 100;
-        }
-      }
-      return { device, score };
-    });
-
-    scored.sort((a, b) => b.score - a.score);
-    if (scored[0] && scored[0].score > -150) {
-      return scored[0].device.deviceId;
-    }
-    return null;
-  };
-
   const stopCamera = useCallback(
     (keepState = false) => {
       if (streamRef.current) {
@@ -186,21 +134,34 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           },
         };
 
-        const mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+        let mediaStream: MediaStream;
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+        } catch {
+          // ID guardado pode já não existir/estar ocupado: cai para a
+          // câmara traseira simples em vez de mostrar erro de permissão.
+          mediaStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" } },
+          });
+        }
         setStreamAndRef(mediaStream);
         setStreamOn(true);
-        toast.success("Câmera conectada com sucesso!");
         await refreshDevices();
       } catch (error) {
         addLog(`startCameraWithId: Falha ao abrir ID ${deviceId}`, error);
-        toast.error(`Falha ao carregar câmera por ID: ${(error as Error)?.message || error}`);
+        setCameraError(
+          (error as Error)?.name === "NotAllowedError" ? "denied" : "unavailable",
+        );
       }
     },
     [stopCamera, addLog, refreshDevices],
   );
 
   const startCamera = useCallback(
-    async (preferredFacing?: "environment" | "user") => {
+    async (
+      preferredFacing?: "environment" | "user",
+      opts?: { silent?: boolean; force?: boolean },
+    ) => {
       if (startPromiseRef.current) {
         addLog("Inicialização de câmera já em andamento, aguardando...");
         return startPromiseRef.current;
@@ -217,24 +178,11 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setFacingMode(activeMode);
         addLog(`startCamera acionado. Modo pretendido: ${activeMode}`);
 
-        // 1. Checa se a câmera atual já está ativa e correspondente
-        if (streamRef.current && streamRef.current.active) {
-          const currentTrack = streamRef.current.getVideoTracks()[0];
-          if (currentTrack) {
-            const settings = currentTrack.getSettings?.() || {};
-            const label = (currentTrack.label || "").toLowerCase();
-            const looksRear = ["back", "rear", "traseira", "trás", "main", "environment"].some(
-              (k) => label.includes(k),
-            );
-            const looksFront = ["front", "frontal", "user", "selfie"].some((k) =>
-              label.includes(k),
-            );
-            const inferred = looksRear ? "environment" : looksFront ? "user" : settings.facingMode;
-            if (inferred === activeMode) {
-              addLog(`Câmera já ativa no modo ${activeMode}. Nenhuma recriação necessária.`);
-              return;
-            }
-          }
+        // 1. Câmara já activa fica como está — nunca deitar abaixo um
+        // stream bom por inferência de label. Só recria com force (troca).
+        if (!opts?.force && streamRef.current?.active) {
+          setStreamOn(true);
+          return;
         }
 
         // 2. Garante permissão nativa inicial apenas se ainda não verificada
@@ -259,44 +207,21 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           streamRef.current = null;
         }
 
-        // 4. Busca dispositivo específico se disponível no cache de dispositivos
-        const targetId = findCameraId(devicesListRef.current, activeMode);
-        addLog(
-          `Alvo de câmera: ${targetId ? `deviceId ${targetId}` : `facingMode ideal: ${activeMode}`}`,
-        );
-
-        // 5. Restrições otimizadas para comutação instantânea
-        const constraintsToTry: MediaStreamConstraints[] = [];
-
-        if (targetId) {
-          constraintsToTry.push({
+        // 4. Pedido simples: câmara traseira (ideal, nunca exacto) e,
+        // se falhar, qualquer câmara. Nada de deviceId exacto escolhido
+        // por pontuação de labels — isso escolhia sensores secundários/
+        // virtuais que falham e parecia "sem permissão".
+        const constraintsToTry: MediaStreamConstraints[] = [
+          {
             video: {
-              deviceId: { exact: targetId },
+              facingMode: { ideal: activeMode },
               width: { ideal: 1280 },
               height: { ideal: 720 },
             },
-          });
-        }
-
-        // Ideal para a grande maioria dos navegadores e WebViews Android/iOS
-        constraintsToTry.push({
-          video: {
-            facingMode: { ideal: activeMode },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
           },
-        });
-
-        // Fallbacks rápidos
-        constraintsToTry.push({
-          video: {
-            facingMode: activeMode,
-          },
-        });
-
-        constraintsToTry.push({
-          video: true,
-        });
+          { video: { facingMode: { ideal: activeMode } } },
+          { video: true },
+        ];
 
         let newStream: MediaStream | null = null;
         let lastError: unknown = null;
@@ -310,6 +235,16 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
           } catch (err) {
             lastError = err;
+            if ((err as Error)?.name === "NotReadableError") {
+              await new Promise((r) => setTimeout(r, 400));
+              try {
+                newStream = await navigator.mediaDevices.getUserMedia(constraints);
+                break;
+              } catch (retryErr) {
+                lastError = retryErr;
+              }
+            }
+            if ((err as Error)?.name === "NotAllowedError") break;
           }
         }
 
@@ -319,6 +254,7 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         setStreamAndRef(newStream);
         setStreamOn(true);
+        setCameraError(null);
 
         // Atualiza a lista de dispositivos em segundo plano
         refreshDevices().catch(() => {});
@@ -330,10 +266,15 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch (err) {
         addLog("Erro ao inicializar câmera:", err);
         const errorObj = err as Record<string, unknown> | null;
-        if (errorObj?.name === "NotAllowedError" || errorObj?.name === "PermissionDeniedError") {
-          toast.error("Permissão de câmera negada. Ative o acesso nas Definições.");
-        } else {
-          toast.error("Não foi possível acessar a câmera do dispositivo.");
+        const denied =
+          errorObj?.name === "NotAllowedError" || errorObj?.name === "PermissionDeniedError";
+        setCameraError(denied ? "denied" : "unavailable");
+        if (!opts?.silent) {
+          toast.error(
+            denied
+              ? "Permissão de câmera negada. Ative o acesso nas Definições."
+              : "Não foi possível acessar a câmera do dispositivo.",
+          );
         }
         setStreamAndRef(null);
         setStreamOn(false);
@@ -358,7 +299,7 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       addLog(`[CameraContext] Virando câmera de ${current} para ${next}...`);
       facingModeRef.current = next;
       setFacingMode(next);
-      await startCamera(next);
+      await startCamera(next, { force: true });
     } catch (err) {
       addLog("[CameraContext] Erro ao alternar câmera:", err);
     } finally {
@@ -408,6 +349,7 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         clearLogs,
         refreshDevices,
         isSwitching,
+        cameraError,
       }}
     >
       {children}

@@ -8,6 +8,7 @@ import { toast } from "@/lib/toast";
 import { motion } from "motion/react";
 import { useTranslation } from "@/lib/strings";
 import { AuthElastic } from "@/components/auth-elastic";
+import { SarLogoMark } from "@/components/sar-logo";
 
 export const Route = createFileRoute("/signup")({ component: SignupPage });
 
@@ -151,6 +152,14 @@ function SignupPage() {
 
         {/* Título escrito à mão, letra a letra, rápida */}
         <header className="mb-7 text-center">
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            className="mb-4 flex justify-center"
+          >
+            <SarLogoMark className="size-14" />
+          </motion.div>
           <h1
             aria-label="Sar Scan"
             className="text-5xl font-extrabold leading-none tracking-tight sm:text-6xl"
