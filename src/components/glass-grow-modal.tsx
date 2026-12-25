@@ -8,11 +8,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import {
-  GlassPopupAnchor,
-  GlassPopupSurface,
-  useGlassPopup,
-} from "@/components/liquid-glass";
+import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from "@/components/liquid-glass/glass-popup";
 
 /** Retângulo do card/botão clicado (px no ecrã): o vidro nasce exatamente aí. */
 export type GlassGrowOrigin = {

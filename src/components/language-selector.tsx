@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation, SUPPORTED_LANGUAGES, type Language } from "@/lib/strings";
-import { GlassTabs } from "@/components/liquid-glass";
+import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 
 interface LanguageSelectorProps {
   variant?: "compact" | "full" | "dropdown" | "pills";

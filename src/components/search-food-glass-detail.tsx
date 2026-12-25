@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { GlassButton } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { FoodImage } from "@/components/food-image";
 import type { NutritionFood } from "@/components/nutrition-modal";

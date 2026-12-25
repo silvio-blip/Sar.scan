@@ -1,11 +1,14 @@
 import { createFileRoute, Link, useRouter, useNavigate } from "@tanstack/react-router";
-import { useState, useEffect, useRef, useCallback, memo, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, memo, useMemo, lazy, Suspense } from "react";
+
+const ChatMarkdown = lazy(() => import("@/components/chat-markdown"));
 import { useAuth } from "@/lib/auth-context";
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { GlassBadge, GlassButton } from "@/components/liquid-glass";
+import { GlassBadge } from "@/components/liquid-glass/glass-badge";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import {
   Crown,
@@ -28,8 +31,6 @@ import {
 import { SarAiAvatar } from "@/components/sar-ai-avatar";
 import { motion } from "motion/react";
 import { toast } from "sonner";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import {
   Dialog,
   DialogContent,
@@ -96,7 +97,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
 
   return (
     <div
-      className={`content-auto-msg flex items-end gap-2.5 gpu-fast animate-in fade-in slide-in-from-bottom-2 duration-300 ${
+      className={`content-auto-msg flex items-end gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-300 ${
         isUser ? "justify-end" : "justify-start"
       }`}
     >
@@ -135,7 +136,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
         ) : (
           <div className="space-y-3">
             <div className="prose prose-sm max-w-none prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-black prose-ul:my-1 prose-li:my-0.5 prose-strong:text-black prose-a:text-primary">
-              <Markdown remarkPlugins={[remarkGfm]}>{cleanContent}</Markdown>
+              <Suspense fallback={<span className="whitespace-pre-wrap">{cleanContent}</span>}><ChatMarkdown>{cleanContent}</ChatMarkdown></Suspense>
             </div>
 
             {plan && (

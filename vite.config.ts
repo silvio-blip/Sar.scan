@@ -9,7 +9,16 @@ import tsConfigPaths from "vite-tsconfig-paths";
 // (a service role key já esteve aqui e tem de ser tratada como comprometida
 // se algum build publicado a incluiu).
 export default defineConfig({
-  plugins: [TanStackRouterVite(), react(), tsConfigPaths(), tailwindcss()],
+  // autoCodeSplitting: cada rota só carrega o seu código (recharts, markdown,
+  // admin, premium... fora do bundle inicial — decisivo em telemóveis fracos).
+  plugins: [TanStackRouterVite({ autoCodeSplitting: true }), react(), tsConfigPaths(), tailwindcss()],
+  build: {
+    target: "es2020",
+    cssCodeSplit: true,
+    modulePreload: { polyfill: false },
+    assetsInlineLimit: 4096,
+    chunkSizeWarningLimit: 600,
+  },
   envPrefix: ["VITE_"],
   server: {
     host: "0.0.0.0",

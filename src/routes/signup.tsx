@@ -136,6 +136,8 @@ function SignupPage() {
       >
         <img
           src={PLANET_IMAGE}
+          fetchPriority="high"
+          decoding="async"
           alt=""
           className="h-full w-full object-cover"
           style={{ objectPosition: "center top" }}

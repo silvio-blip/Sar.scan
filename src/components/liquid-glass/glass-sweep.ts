@@ -1250,7 +1250,7 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
   const root = document.documentElement
   const W = innerWidth
   const H = innerHeight
-  const dpr = Math.min(2, devicePixelRatio || 1)
+  const dpr = Math.min((globalThis as { __sarDprCap?: number }).__sarDprCap ?? 2, devicePixelRatio || 1)
 
   // (A lean that a scroll ended on the way has left the page: the sweep starts one of its own, flat.)
   const held = taken?.lean.canvas.isConnected ? taken : null

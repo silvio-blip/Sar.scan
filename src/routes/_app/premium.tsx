@@ -17,7 +17,8 @@ import { Browser } from "@capacitor/browser";
 
 import { isInstalledApp, getApiUrl } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
-import { GlassBadge, GlassButton } from "@/components/liquid-glass";
+import { GlassBadge } from "@/components/liquid-glass/glass-badge";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { PageSkeleton, SkeletonBlock } from "@/components/page-skeleton";
 import {
   Crown,

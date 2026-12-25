@@ -437,7 +437,7 @@ export function GlassSlideToConfirm({
       const pen = (scratch ??= document.createElement('canvas')).getContext('2d')
       const ink = (litPicture ??= document.createElement('canvas')).getContext('2d')
       if (!pen || !ink || !wide || !tall) return
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const dpr = Math.min((globalThis as { __sarDprCap?: number }).__sarDprCap ?? 2, window.devicePixelRatio || 1)
       scratch.width = Math.ceil(wide * dpr)
       scratch.height = Math.ceil(tall * dpr)
       const look = getComputedStyle(lit)

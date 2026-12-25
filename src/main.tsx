@@ -5,6 +5,9 @@ import { RouterProvider } from "@tanstack/react-router";
 import { getRouter } from "./router";
 import "./styles.css";
 import { CameraProvider } from "./lib/CameraContext";
+import { initPerfTier } from "./lib/perf-tier";
+
+initPerfTier();
 
 const router = getRouter();
 

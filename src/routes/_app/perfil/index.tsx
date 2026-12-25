@@ -25,7 +25,9 @@ import {
 } from "lucide-react";
 import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
-import { GlassBadge, GlassButton, GlassTabs } from "@/components/liquid-glass";
+import { GlassBadge } from "@/components/liquid-glass/glass-badge";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import { Switch } from "@/components/liquid-glass/controls/Switch";
 import { WaterReminderScheduler } from "@/components/water-reminder-scheduler";
 import { MetasEditor } from "./metas";

@@ -18,7 +18,7 @@ import { SarLogo } from "@/components/sar-logo";
 import { motion, AnimatePresence } from "motion/react";
 import { useTranslation } from "@/lib/strings";
 import { LanguageSelector } from "@/components/language-selector";
-import { GlassLens } from "@/components/liquid-glass";
+import { GlassLens } from "@/components/liquid-glass/glass-lens";
 
 export const Route = createFileRoute("/onboarding")({ component: OnboardingPage });
 

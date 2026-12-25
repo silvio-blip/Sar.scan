@@ -6,7 +6,8 @@ import { AlertCircle, Eye, EyeOff, ArrowLeft } from "lucide-react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useTranslation } from "@/lib/strings";
-import { GlassButton, GlassSlideToConfirm } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { GlassSlideToConfirm } from "@/components/liquid-glass/glass-slide-to-confirm";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 
 export const Route = createFileRoute("/_app/perfil/excluir-conta")({

@@ -12,7 +12,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
-import { GlassButton } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { Search, Sparkles, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
@@ -27,6 +27,7 @@ import { FoodIcon } from "@/components/food-icon";
 import { WORLD_FOOD_DATABASE } from "@/data/foodDatabase";
 import { FOOD_CATEGORIES, matchesCategory, type FoodCategory } from "@/lib/food-categories";
 import { useTranslation } from "@/lib/strings";
+import { usePerfTier } from "@/lib/perf-tier";
 
 export const Route = createFileRoute("/_app/buscar")({ component: BuscarPage });
 
@@ -117,6 +118,7 @@ export function BuscarPage() {
   const qc = useQueryClient();
   const [q, setQ] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<FoodCategory>("all");
+  const perfTier = usePerfTier();
   const [selected, setSelected] = useState<Food | null>(null);
   const [detailOrigin, setDetailOrigin] = useState<GlassDetailOrigin>(null);
   const openDetail = useCallback((food: Food, origin: GlassDetailOrigin) => {
@@ -184,7 +186,7 @@ export function BuscarPage() {
 
   const showList = useMemo(() => variants ?? filtered, [variants, filtered]);
 
-  const [displayLimit, setDisplayLimit] = useState(50);
+  const [displayLimit, setDisplayLimit] = useState(30);
 
   useEffect(() => {
     setDisplayLimit(50);
@@ -398,6 +400,22 @@ export function BuscarPage() {
         >
           {FOOD_CATEGORIES.map((cat) => {
             const active = selectedCategory === cat.id;
+            // Fraco: só o chip ativo é Liquid Glass real; os inativos têm o
+            // mesmo visual em CSS (10 instâncias WebGL -> 1). Forte: todos reais.
+            if (perfTier === "weak" && !active) {
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  aria-pressed={false}
+                  onClick={(e) => selectCategory(cat.id, e.currentTarget)}
+                  className="glass-pill pressable flex h-11 shrink-0 touch-pan-x items-center gap-2 px-4 text-sm font-semibold text-black"
+                >
+                  <span className="text-sm leading-none">{cat.emoji}</span>
+                  {t(`search.categories.${cat.id}`) || cat.label}
+                </button>
+              );
+            }
             return (
               <GlassButton
                 key={cat.id}
@@ -466,7 +484,7 @@ export function BuscarPage() {
           <GlassButton
             size="lg"
             className="animate-in fade-in duration-500"
-            onClick={() => setDisplayLimit((prev) => prev + 50)}
+            onClick={() => setDisplayLimit((prev) => prev + 30)}
           >
             {t("search.loadMore", { count: showList.length - displayLimit })}
           </GlassButton>

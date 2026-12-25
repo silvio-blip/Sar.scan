@@ -1,11 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { motion } from "motion/react";
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, lazy, Suspense } from "react";
+
+const DiarioBarChart = lazy(() => import("@/components/diario-chart"));
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { Card } from "@/components/ui/card";
-import { GlassButton } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   Trash2,
@@ -21,7 +23,6 @@ import { FoodImage } from "@/components/food-image";
 import { PageSkeleton, SkeletonBlock } from "@/components/page-skeleton";
 import { speakText, stopSpeech } from "@/lib/tts";
 import { uploadFoodPhoto } from "@/lib/upload-food-photo";
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import { format } from "date-fns";
 import { ptBR, enUS, fr } from "date-fns/locale";
 import { toast } from "sonner";
@@ -453,48 +454,7 @@ export function DiarioPage() {
           {weeklyLoading ? (
             <DiarioChartSkeleton tone="green" label="A carregar o gráfico de calorias…" />
           ) : (
-          <div className="h-48">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={weekly ?? []}>
-                <CartesianGrid
-                  strokeDasharray="4 4"
-                  vertical={false}
-                  stroke="rgba(0,0,0,0.08)"
-                />
-                <XAxis
-                  dataKey="dia"
-                  tick={{
-                    fontSize: 11,
-                    fill: "rgba(0,0,0,0.55)",
-                    fontWeight: "600",
-                  }}
-                  axisLine={false}
-                  tickLine={false}
-                  dy={10}
-                />
-                <YAxis hide />
-                <Tooltip
-                  cursor={{ fill: "rgba(0,0,0,0.05)", radius: [8, 8, 8, 8] }}
-                  contentStyle={{
-                    backgroundColor: "rgba(255,255,255,0.82)",
-                    backdropFilter: "blur(16px) saturate(150%)",
-                    borderRadius: "16px",
-                    border: "1px solid rgba(0,0,0,0.08)",
-                    fontSize: "12px",
-                    color: "#000000",
-                    boxShadow: "0 12px 32px rgba(0,0,0,0.16)",
-                  }}
-                />
-                <Bar
-                  dataKey="cal"
-                  animationDuration={700}
-                  fill="var(--color-primary)"
-                  radius={[7, 7, 7, 7]}
-                  barSize={22}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <Suspense fallback={<DiarioChartSkeleton tone="green" label="A carregar o gráfico…" />}><DiarioBarChart data={(weekly ?? []) as Array<Record<string, unknown>>} dataKey="cal" fill="var(--color-primary)" /></Suspense>
           )}
         </div>
       </section>
@@ -505,48 +465,7 @@ export function DiarioPage() {
           {weeklyWaterLoading ? (
             <DiarioChartSkeleton tone="black" label="A carregar o gráfico de água…" />
           ) : (
-          <div className="h-48">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={weeklyWater ?? []}>
-                <CartesianGrid
-                  strokeDasharray="4 4"
-                  vertical={false}
-                  stroke="rgba(0,0,0,0.08)"
-                />
-                <XAxis
-                  dataKey="dia"
-                  tick={{
-                    fontSize: 11,
-                    fill: "rgba(0,0,0,0.55)",
-                    fontWeight: "600",
-                  }}
-                  axisLine={false}
-                  tickLine={false}
-                  dy={10}
-                />
-                <YAxis hide />
-                <Tooltip
-                  cursor={{ fill: "rgba(0,0,0,0.05)", radius: [8, 8, 8, 8] }}
-                  contentStyle={{
-                    backgroundColor: "rgba(255,255,255,0.82)",
-                    backdropFilter: "blur(16px) saturate(150%)",
-                    borderRadius: "16px",
-                    border: "1px solid rgba(0,0,0,0.08)",
-                    fontSize: "12px",
-                    color: "#000000",
-                    boxShadow: "0 12px 32px rgba(0,0,0,0.16)",
-                  }}
-                />
-                <Bar
-                  dataKey="ml"
-                  animationDuration={700}
-                  fill="#1a1a1a"
-                  radius={[7, 7, 7, 7]}
-                  barSize={22}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <Suspense fallback={<DiarioChartSkeleton tone="black" label="A carregar o gráfico…" />}><DiarioBarChart data={(weeklyWater ?? []) as Array<Record<string, unknown>>} dataKey="ml" fill="#1a1a1a" /></Suspense>
           )}
         </div>
       </section>

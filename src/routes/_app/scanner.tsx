@@ -1,5 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, lazy, Suspense } from "react";
+
+const MultiFoodModal = lazy(() =>
+  import("@/components/multi-food-modal").then((m) => ({ default: m.MultiFoodModal })),
+);
+const NutritionModal = lazy(() =>
+  import("@/components/nutrition-modal").then((m) => ({ default: m.NutritionModal })),
+);
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import { supabase } from "@/integrations/supabase/client";
@@ -38,10 +45,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { ScannedFood } from "@/components/multi-food-modal";
-import { MultiFoodModal } from "@/components/multi-food-modal";
 import { SarLogo } from "@/components/sar-logo";
 import { FoodImage } from "@/components/food-image";
-import { NutritionModal } from "@/components/nutrition-modal";
 import type { NutritionFood } from "@/components/nutrition-modal";
 import { useSubscriptionRealtime, useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
 import { Gauge } from "@/components/gauge";
@@ -51,8 +56,10 @@ import { useTranslation } from "@/lib/strings";
 
 import { flushSync } from "react-dom";
 import { CreditDisplay } from "@/components/credit-display";
-import { GlassBadge, GlassButton } from "@/components/liquid-glass";
+import { GlassBadge } from "@/components/liquid-glass/glass-badge";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { sweepPage } from "@/components/liquid-glass/glass-sweep";
+import { usePerfTier } from "@/lib/perf-tier";
 
 export const Route = createFileRoute("/_app/scanner")({ component: ScannerPage });
 
@@ -81,6 +88,7 @@ function cleanApiKey(val: string | undefined | null): string | null {
 }
 
 export function ScannerPage() {
+  const perfTier = usePerfTier();
   const reduceMotion = useReducedMotion();
   // Entrada escalonada (só transform/opacity); sem movimento se o sistema pedir.
   const rise = (delay: number) => ({
@@ -1009,7 +1017,9 @@ export function ScannerPage() {
       </section>
 
       {/* Modals for Results */}
-      <MultiFoodModal
+      {detected && (
+        <Suspense fallback={null}>
+          <MultiFoodModal
         items={detected}
         photo={scanPhoto}
         feedbackMeta={feedbackMeta}
@@ -1021,17 +1031,23 @@ export function ScannerPage() {
           setFeedbackMeta(null);
           setCalibratedByHand(false);
         }}
-        onConfirm={confirmar}
-      />
+            onConfirm={confirmar}
+          />
+        </Suspense>
+      )}
 
-      <NutritionModal
+      {picked && (
+        <Suspense fallback={null}>
+          <NutritionModal
         food={picked}
         onClose={() => {
           stopSpeech();
           setPicked(null);
         }}
-        onAdd={adicionarSugestao}
-      />
+            onAdd={adicionarSugestao}
+          />
+        </Suspense>
+      )}
 
       <input
         ref={fileRef}
@@ -1111,12 +1127,18 @@ export function ScannerPage() {
                       <span className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-black">
                         {displayName}
                       </span>
-                      <GlassBadge
-                        speed={0.25}
-                        className="mt-2 h-6! w-[74px]! bg-primary! text-[11px] text-white"
-                      >
-                        {`${Math.round(f.cal)} kcal`}
-                      </GlassBadge>
+                      {perfTier === "weak" ? (
+                        <span className="mt-2 flex h-6 w-[74px] items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-white">
+                          {`${Math.round(f.cal)} kcal`}
+                        </span>
+                      ) : (
+                        <GlassBadge
+                          speed={0.25}
+                          className="mt-2 h-6! w-[74px]! bg-primary! text-[11px] text-white"
+                        >
+                          {`${Math.round(f.cal)} kcal`}
+                        </GlassBadge>
+                      )}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
                       <span className="w-10 rounded-2xl border border-primary/15 bg-primary/[0.07] px-1 py-1.5 text-center sm:w-11">

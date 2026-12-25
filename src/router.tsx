@@ -6,7 +6,7 @@ export const getRouter = () => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 0, // Fresh real-time data updates
+        staleTime: 30_000, // 30s: navegar entre abas não refaz pedidos nem re-renders
         gcTime: 1000 * 60 * 15, // 15 minutes garbage collection
         refetchOnWindowFocus: true,
         refetchOnMount: true,

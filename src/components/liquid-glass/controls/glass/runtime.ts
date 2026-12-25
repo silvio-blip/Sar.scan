@@ -420,7 +420,7 @@ function setVec3(u: Vec3, hex: string) {
 }
 
 /** Canvas px per CSS px. */
-const pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2)
+const pixelRatio = () => Math.min(window.devicePixelRatio || 1, (globalThis as { __sarDprCap?: number }).__sarDprCap ?? 2)
 
 async function createRuntime(first?: GlassViewSpec) {
   const glCanvas = document.createElement('canvas')

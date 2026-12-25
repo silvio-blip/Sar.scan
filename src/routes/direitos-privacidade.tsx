@@ -18,7 +18,8 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { useTranslation } from "@/lib/strings";
-import { GlassButton, GlassTabs } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 
 type Tab = "termos" | "privacidade";
 

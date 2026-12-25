@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { CalendarDays, Clock } from "lucide-react";
-import { GlassButton } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassDateReel } from "@/components/liquid-glass/glass-date-reel";
 import { useTranslation } from "@/lib/strings";
 import { cn } from "@/lib/utils";

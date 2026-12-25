@@ -593,7 +593,7 @@ function createBend(frame: HTMLElement, viewport: HTMLElement, canvases: HTMLCan
   /** Every slide's picture, side by side on one sheet, each at the size it has in the middle. */
   const picture = (items: HTMLElement[], room: number) => {
     const first = items[0].getBoundingClientRect()
-    ratio = Math.min(2, window.devicePixelRatio || 1)
+    ratio = Math.min((globalThis as { __sarDprCap?: number }).__sarDprCap ?? 2, window.devicePixelRatio || 1)
     gutter = room
     cell = { w: Math.ceil(first.width * ratio), h: Math.ceil(first.height * ratio) }
     if (!cell.w || !cell.h) return false
@@ -667,7 +667,7 @@ function createBend(frame: HTMLElement, viewport: HTMLElement, canvases: HTMLCan
     // Under a blur the clear room around a slide's picture is as wide as the coarsest mip the
     // blur reads is: a slide's own picture goes softly to nothing in it, and no neighbour is in it.
     const far = soft ? soft.blur * Math.sqrt((1 - 0.25 ** CAROUSEL.layers) / 0.75) * SOFT.strength : 0
-    const clear = soft ? Math.min(64, Math.max(GUTTER, Math.ceil(SOFT_SPREAD * far * Math.min(2, window.devicePixelRatio || 1)))) : GUTTER
+    const clear = soft ? Math.min(64, Math.max(GUTTER, Math.ceil(SOFT_SPREAD * far * Math.min((globalThis as { __sarDprCap?: number }).__sarDprCap ?? 2, window.devicePixelRatio || 1)))) : GUTTER
     if (clear !== gutter) stale = true
     if (stale && !picture(items, clear)) return false
     // How deep the glass is: as deep as the bend asks, but never over the slide in the middle.

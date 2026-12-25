@@ -134,7 +134,7 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
     const labels = { canvas: document.createElement('canvas'), stale: true, shown: false }
     let surface: Rgb = [1, 1, 1]
     let pillColor = ''
-    const dprNow = () => Math.min(window.devicePixelRatio || 1, 2)
+    const dprNow = () => Math.min(window.devicePixelRatio || 1, (globalThis as { __sarDprCap?: number }).__sarDprCap ?? 2)
     const fit = (c: HTMLCanvasElement, w: number, h: number) => {
       const dpr = dprNow()
       c.width = Math.max(1, Math.round(w * dpr))

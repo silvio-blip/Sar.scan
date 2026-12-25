@@ -16,7 +16,7 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { toast } from "sonner";
-import { GlassButton } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassTimeField } from "@/components/glass-date-time-picker";
 import { Switch } from "@/components/liquid-glass/controls/Switch";
 import { useTranslation } from "@/lib/strings";

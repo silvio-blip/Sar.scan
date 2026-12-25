@@ -1471,7 +1471,7 @@ export function GlassLayer({
       view.visible = entry.isIntersecting
       // Glass this large has its frost worked out beforehand (FROST_PASS in the engine): it says so before it is first drawn.
       const { width, height } = entry.boundingClientRect
-      if (clear && view.parts && !view.parts.includes('pass') && width * height * Math.min(window.devicePixelRatio || 1, 2) ** 2 >= 120_000) engine.prepare((view.parts = [...view.parts, 'pass']))
+      if (clear && view.parts && !view.parts.includes('pass') && width * height * Math.min(window.devicePixelRatio || 1, (globalThis as { __sarDprCap?: number }).__sarDprCap ?? 2) ** 2 >= 120_000) engine.prepare((view.parts = [...view.parts, 'pass']))
       dirty()
     })
     io.observe(host)

@@ -4,7 +4,8 @@ import { useAuth } from "./auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { isInstalledApp } from "@/lib/utils";
-import Peer, { MediaConnection } from "peerjs";
+import type Peer from "peerjs";
+import type { MediaConnection } from "peerjs";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -613,7 +614,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let peerInstance: Peer | null = null;
     let retryTimeout: NodeJS.Timeout | null = null;
 
-    const initPeer = (id: string, attempt = 0) => {
+    const initPeer = async (id: string, attempt = 0) => {
       if (isDestroyed) return;
 
       // Always randomize the PeerJS ID to avoid collisions on refresh
@@ -624,7 +625,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         `[PeerJS] Initializing for user ${id} with random PeerId: ${finalId} (attempt ${attempt + 1})`,
       );
 
-      const newPeer = new Peer(finalId, {
+      const { default: PeerCtor } = await import("peerjs");
+      if (isDestroyed) return;
+      const newPeer = new PeerCtor(finalId, {
         debug: 0, // Disable internal logging to prevent PeerJS console.error from triggering UI overlays
       });
 
