@@ -95,10 +95,13 @@ export const CLOTH_SPRING = { type: "spring", stiffness: 260, damping: 19, mass:
 // TODAS as páginas do site, página inicial (scanner) incluída (Zerox
 // pediu explicitamente a mão também na inicial, 2026-12-25). Só as
 // páginas de autenticação ficam sem mão (AuthElastic, elástico simples).
-// Calibração frame a frame do vídeo (96 frames, 24fps, 4,000s):
-//   0,125s mão entra pelo topo · 0,833s apalpa · 1,042s pinch começa ·
-//   1,250s agarre fechado · 1,583s PRIMEIRO movimento para cima (puxão) ·
-//   3,250s mão larga/sai pelo topo, tecido assenta.
+// Vídeo atual: dobra pequena localizada só à volta da mão, sem dobras
+// compridas topo→fundo (aprovado pelo Zerox, 2026-12-25).
+// Calibração frame a frame do vídeo (96 frames, 24fps, 4,000s, medido
+// por píxeis verdes da mão): 0,125s mão entra pelo topo · 0,833s apalpa ·
+//   1,042s pinch começa · 1,250s agarre fechado · 1,583s PRIMEIRO
+//   movimento claro para cima (puxão) · 3,250s mão larga/sai pelo topo,
+//   tecido assenta. Timeline praticamente idêntica à versão anterior.
 // A página ESPERA onde foi solta até 1,583s; só sobe a partir daí, pegada
 // 1:1 ao deslocamento medido da mão (mesma velocidade, nunca ultrapassa),
 // subtil. Ao largar (3,250s) assenta calmo (950ms, sem tremida) e no fim
@@ -112,9 +115,9 @@ export const HAND_T_PULL = 1.583;
 export const HAND_T_RELEASE = 3.25;
 export const HAND_RATE = 1.55; // um pouco mais rápida (Zerox); sync lê o tempo do vídeo, calibração proporcional
 const HAND_Y: ReadonlyArray<readonly [number, number]> = [
-  [1.583, 133], [1.667, 132], [1.75, 130], [1.833, 126], [1.917, 122],
-  [2.0, 116], [2.167, 104], [2.333, 91], [2.5, 76], [2.667, 62],
-  [2.833, 48], [3.0, 33], [3.083, 24], [3.167, 13], [3.25, 0],
+  [1.583, 134], [1.667, 133], [1.75, 130], [1.833, 126], [1.917, 122],
+  [2.0, 117], [2.167, 104], [2.333, 91], [2.5, 77], [2.667, 63],
+  [2.833, 48], [3.0, 33], [3.083, 25], [3.167, 13], [3.25, 0],
 ];
 export function handYAt(t: number) {
   if (t <= HAND_Y[0][0]) return HAND_Y[0][1];
