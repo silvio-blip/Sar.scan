@@ -1,8 +1,9 @@
 // Nível de performance do dispositivo: "weak" (fraco) ou "strong" (bom).
-// Nenhum efeito/animação é removido no nível fraco — só o custo de render
-// baixa: menos resolução WebGL (teto de DPR do Liquid Glass), menos blur
-// (variáveis CSS em styles.css) e menos instâncias WebGL simultâneas
-// (elementos repetidos/inativos usam o mesmo visual em CSS).
+// Qualidade do vidro NUNCA baixa: DPR, blur, refração e tint são os da
+// biblioteca (100%) nos dois níveis. No nível fraco otimiza-se só por
+// outras vias: menos instâncias WebGL simultâneas (elementos repetidos/
+// inativos usam gémeo CSS de qualidade máxima), sono fora do ecrã
+// (IntersectionObserver da biblioteca) e code-splitting de rotas.
 import { useSyncExternalStore } from "react";
 
 export type PerfTier = "weak" | "strong";
@@ -22,8 +23,9 @@ function apply(next: PerfTier) {
   tier = next;
   decided = true;
   if (typeof window !== "undefined") {
-    // Teto de resolução do WebGL do Liquid Glass (lido pela biblioteca).
-    window.__sarDprCap = next === "weak" ? 1 : 2;
+    // Resolução WebGL do Liquid Glass: teto da biblioteca (2) nos dois
+    // níveis — qualidade máxima sempre, nunca cortada para otimizar.
+    window.__sarDprCap = 2;
     document.documentElement.dataset.perfTier = next;
     try {
       localStorage.setItem("sar-perf-tier", next);
