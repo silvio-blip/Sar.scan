@@ -95,7 +95,13 @@ function LoginPage() {
   return (
     <div className="relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-black text-white">
       {/* Planeta na metade superior, a desvanecer para o preto do meio */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]">
+      <motion.div
+        aria-hidden="true"
+        initial={{ opacity: 0, scale: 1.08 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 2.4, ease: [0.22, 1, 0.36, 1] }}
+        className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
+      >
         <img
           src={PLANET_IMAGE}
           alt=""
@@ -103,12 +109,12 @@ function LoginPage() {
           style={{ objectPosition: PLANET_POSITION }}
         />
         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black" />
-      </div>
+      </motion.div>
 
       <motion.main
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: "easeOut" }}
+        initial="hidden"
+        animate="show"
+        variants={{ hidden: {}, show: { transition: { staggerChildren: 0.35, delayChildren: 0.2 } } }}
         className={`relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] ${ACTIONS_BOTTOM}`}
       >
         {/* Planeta e meio livres: nada aqui */}
@@ -117,19 +123,41 @@ function LoginPage() {
         {/* Título grande + subtítulo pequeno, no terço inferior */}
         <header className="mb-9 text-center">
           <h1
+            aria-label="Sar Scan"
             className="text-5xl font-extrabold leading-none tracking-tight sm:text-6xl"
             style={{ fontFamily: "'Plus Jakarta Sans', 'Montserrat', sans-serif" }}
           >
-            Sar Scan
+            {"Sar Scan".split("").map((ch, i) => (
+              <motion.span
+                key={i}
+                aria-hidden="true"
+                className="inline-block"
+                initial={{ opacity: 0, y: 14, rotate: -4, clipPath: "inset(0 100% 0 0)" }}
+                animate={{ opacity: 1, y: 0, rotate: 0, clipPath: "inset(0 0% 0 0)" }}
+                transition={{ duration: 0.9, delay: 0.5 + i * 0.22, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {ch === " " ? "\u00A0" : ch}
+              </motion.span>
+            ))}
           </h1>
-          <p className="mt-3 text-sm font-medium text-white/55">{t("auth.loginTitle")}</p>
+          <motion.p
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 1.1, delay: 2.4, ease: [0.22, 1, 0.36, 1] }}
+            className="mt-3 text-sm font-medium text-white/55"
+          >
+            {t("auth.loginTitle")}
+          </motion.p>
         </header>
 
         {/* Só dois botões principais: Google e Microsoft.
             "Continuar com e-mail" é apenas texto clicável, abaixo deles. */}
         <div className="flex w-full max-w-sm flex-col items-center">
-          <button
+          <motion.button
             type="button"
+            initial={{ opacity: 0, y: 26 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 1.2, delay: 2.7, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => onSocial("google")}
             disabled={socialLoading !== null}
             className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
@@ -140,10 +168,13 @@ function LoginPage() {
               <GoogleIcon />
             )}
             {t("auth.continueWithGoogle")}
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
+            initial={{ opacity: 0, y: 26 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 1.2, delay: 3.05, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => onSocial("azure")}
             disabled={socialLoading !== null}
             className="mt-3 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-[#1c1c1e] text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-60"
@@ -154,16 +185,19 @@ function LoginPage() {
               <MicrosoftIcon />
             )}
             {t("auth.continueWithMicrosoft")}
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 1.1, delay: 3.4, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => setEmailOpen((v) => !v)}
             aria-expanded={emailOpen}
             className="mt-5 text-sm font-semibold text-white/70 underline-offset-4 transition hover:text-white hover:underline"
           >
             {t("auth.continueWithEmail")}
-          </button>
+          </motion.button>
 
           <AnimatePresence initial={false}>
             {emailOpen && (
@@ -230,7 +264,12 @@ function LoginPage() {
           </AnimatePresence>
 
           {/* Termos e privacidade em texto minúsculo, no fundo */}
-          <p className="mt-7 max-w-[280px] text-center text-[10px] leading-relaxed text-white/35">
+          <motion.p
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 1.2, delay: 3.8, ease: "easeOut" }}
+            className="mt-7 max-w-[280px] text-center text-[10px] leading-relaxed text-white/35"
+          >
             {t("auth.termsAgreement")}{" "}
             <Link to="/termos" className="underline underline-offset-2 hover:text-white/70">
               {t("auth.termsOnly")}
@@ -239,7 +278,7 @@ function LoginPage() {
             <Link to="/politica" className="underline underline-offset-2 hover:text-white/70">
               {t("auth.privacyOnly")}
             </Link>
-          </p>
+          </motion.p>
         </div>
       </motion.main>
     </div>
