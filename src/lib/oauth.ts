@@ -38,8 +38,11 @@ type CredentialResponse = { credential?: string };
 type PromptMoment = {
   isDisplayed: () => boolean;
   isNotDisplayed: () => boolean;
+  getNotDisplayedReason?: () => string;
   isSkippedMoment: () => boolean;
+  getSkippedReason?: () => string;
   isDismissedMoment: () => boolean;
+  getDismissedReason?: () => string;
 };
 
 declare global {
@@ -90,13 +93,18 @@ async function sha256Hex(text: string): Promise<string> {
 type GoogleCredentialResult =
   | { status: "ok"; token: string; nonce: string }
   | { status: "cancelled" }
-  | { status: "unavailable" };
+  | { status: "unavailable" }
+  | { status: "failed" };
 
 /**
  * Abre o seletor de contas do Google na própria página.
- * "unavailable" = GIS não carregou/abriu (origem não autorizada,
- * FedCM bloqueado, timeout...) — o chamador cai no OAuth atual.
+ * "unavailable" = GIS não carregou ou o prompt nunca foi mostrado
+ * (notificação isNotDisplayed/isSkippedMoment) — só aí o chamador
+ * pode cair no OAuth atual. Nunca há fallback por timeout com o
+ * seletor aberto nem depois de credential recebida: era isso que
+ * duplicava o login (modal no site + redirect segundos depois).
  * "cancelled" = o utilizador fechou o seletor — não redirecionar.
+ * "failed" = credential/callback sem token — erro na página.
  */
 async function pedirContaGoogle(): Promise<GoogleCredentialResult> {
   try {
@@ -121,27 +129,11 @@ async function pedirContaGoogle(): Promise<GoogleCredentialResult> {
 
   return new Promise((resolve) => {
     let settled = false;
-    // Timeout de abertura: se o seletor não aparecer em 4s, devolve
-    // indisponível para o fallback OAuth. O relógio pára assim que o
-    // seletor é mostrado — escolher a conta pode demorar o que for.
-    let abertura: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-      try {
-        gis.cancel();
-      } catch {
-        /* GIS já fechado */
-      }
-      finish({ status: "unavailable" });
-    }, 4000);
-    const pararRelogio = () => {
-      if (abertura) {
-        clearTimeout(abertura);
-        abertura = null;
-      }
-    };
+    let displayed = false;
+    let credentialReceived = false;
     const finish = (result: GoogleCredentialResult) => {
       if (settled) return;
       settled = true;
-      pararRelogio();
       resolve(result);
     };
     gis.initialize({
@@ -151,21 +143,46 @@ async function pedirContaGoogle(): Promise<GoogleCredentialResult> {
       cancel_on_tap_outside: true,
       use_fedcm_for_prompt: true,
       callback: (response: CredentialResponse) => {
+        // A partir daqui nunca há fallback OAuth, dê o que der.
+        credentialReceived = true;
         if (response.credential) {
           finish({ status: "ok", token: response.credential, nonce });
         } else {
-          finish({ status: "unavailable" });
+          finish({ status: "failed" });
         }
       },
     });
+    // Sem timeout de abertura: com FedCM o modal do browser pode
+    // estar visível sem a notificação isDisplayed disparar, e o
+    // timeout antigo (4s) disparava o fallback OAuth por cima do
+    // seletor aberto — login duplicado. Fallback só quando o GIS
+    // diz explicitamente que o prompt não foi mostrado.
     gis.prompt((moment) => {
+      if (credentialReceived || settled) return;
       if (moment.isDisplayed()) {
-        pararRelogio();
-      } else if (moment.isNotDisplayed() || moment.isSkippedMoment()) {
-        finish({ status: "unavailable" });
+        displayed = true;
+      } else if (moment.isNotDisplayed()) {
+        // Nunca foi mostrado (origem não autorizada, FedCM
+        // bloqueado, cooldown...): fallback OAuth permitido.
+        if (!displayed) finish({ status: "unavailable" });
+      } else if (moment.isSkippedMoment()) {
+        const reason = moment.getSkippedReason?.() ?? "";
+        if (displayed || reason === "user_cancel" || reason === "tap_outside") {
+          // O utilizador viu/fechou o seletor: fica na página.
+          finish({ status: "cancelled" });
+        } else {
+          // auto_cancel / issuing_failed sem nunca mostrar.
+          finish({ status: "unavailable" });
+        }
       } else if (moment.isDismissedMoment()) {
-        // Fechou o seletor sem escolher (ou já escolheu e o callback trata).
-        setTimeout(() => finish({ status: "cancelled" }), 300);
+        const reason = moment.getDismissedReason?.() ?? "";
+        if (reason === "credential_returned") {
+          // Conta escolhida: o callback trata. Se o token nunca
+          // chegar, erro na página — nunca redirect de fallback.
+          setTimeout(() => finish({ status: "failed" }), 5000);
+        } else if (reason !== "flow_restarted") {
+          finish({ status: "cancelled" });
+        }
       }
     });
   });
@@ -174,20 +191,41 @@ async function pedirContaGoogle(): Promise<GoogleCredentialResult> {
 async function signInWithGoogleDirect(): Promise<SocialSignInResult | null> {
   const result = await pedirContaGoogle();
   if (result.status === "cancelled") return "cancelled";
-  if (result.status !== "ok") return null; // GIS indisponível → fallback OAuth
+  if (result.status === "failed") {
+    // Credential recebida mas inválida/sem token: erro na página,
+    // nunca redirect para o OAuth (duplicaria o login).
+    throw new Error("Não foi possível entrar com o Google. Tenta outra vez.");
+  }
+  if (result.status !== "ok") return null; // GIS nunca mostrou → fallback OAuth
 
   const { error } = await supabase.auth.signInWithIdToken({
     provider: "google",
     token: result.token,
     nonce: result.nonce,
   });
+  // Erro aqui propaga para a página mostrar e ficar — sem fallback.
   if (error) throw error;
   // Sessão criada; o AuthProvider atualiza o utilizador e as páginas
   // de login/signup navegam para "/" pelo efeito que já têm.
   return "session";
 }
 
-export async function signInWithProvider(
+// Uma só chamada social de cada vez: cliques repetidos (ou Google +
+// Microsoft ao mesmo tempo) devolvem a chamada já em curso em vez de
+// abrir um segundo seletor/redirect por cima do primeiro.
+let socialInFlight: Promise<SocialSignInResult> | null = null;
+
+export function signInWithProvider(
+  provider: SocialProvider,
+): Promise<SocialSignInResult> {
+  if (socialInFlight) return socialInFlight;
+  socialInFlight = signInWithProviderOnce(provider).finally(() => {
+    socialInFlight = null;
+  });
+  return socialInFlight;
+}
+
+async function signInWithProviderOnce(
   provider: SocialProvider,
 ): Promise<SocialSignInResult> {
   const isNative = Capacitor.isNativePlatform();
