@@ -303,7 +303,9 @@ html[data-perf-tier="weak"] [class*="backdrop-blur"] {
 .glass-grow-inner[data-in="true"] > * > *:nth-child(4) { animation-delay: .12s; }
 .glass-grow-inner[data-in="true"] > * > *:nth-child(n+5) { animation-delay: .16s; }
 @keyframes glass-grow-in {
-  from { opacity: 0; transform: translateY(14px) scale(.985); }
+  /* Entra vindo do lado do card clicado (--glass-grow-from-y, definido
+     pelo GlassGrowModal conforme o card está em baixo ou em cima). */
+  from { opacity: 0; transform: translateY(var(--glass-grow-from-y, 14px)) scale(.985); }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {

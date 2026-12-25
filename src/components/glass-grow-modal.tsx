@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
@@ -38,10 +39,11 @@ type Props = {
 };
 
 /**
- * Modal que nasce do card clicado com a animação Liquid Glass da biblioteca
- * (GlassPopup, abertura "grow"): uma só forma de vidro incha do retângulo de
- * origem até ao painel, o conteúdo aparece recortado por essa forma e, ao
- * fechar, encolhe de volta para a origem.
+ * Modal que nasce de dentro do card clicado, estilo macOS (genie/zoom do
+ * ícone): o líquido semeia-se numa pílula dentro do card, abre para cima
+ * como um menu até ao painel — que fica ancorado na direção do card, não
+ * solto no centro — e ao fechar encolhe de volta para dentro do card.
+ * Mecanismo: GlassPopup da biblioteca, abertura "grow".
  *
  * O líquido é o próprio modal: âncora e superfície ficam montadas enquanto
  * ele existir (nunca desmontam para trocar por vidro CSS — era esse salto
@@ -131,7 +133,7 @@ export function GlassGrowModal({
   useEffect(() => {
     if (phase !== "open") return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(() => setContentIn(true), reduced ? 0 : 300);
+    const timer = window.setTimeout(() => setContentIn(true), reduced ? 0 : 260);
     return () => window.clearTimeout(timer);
   }, [phase]);
 
@@ -193,6 +195,48 @@ export function GlassGrowModal({
   const node = open ? liveNode : snapshotRef.current;
   const shown = entered && phase === "open";
 
+  // Origem efetiva já neste render (sem esperar pelo efeito): o primeiro
+  // frame do líquido já está dentro do card clicado, nunca no centro.
+  // Ao fechar, fica a origem guardada da abertura.
+  const effectiveOrigin = open && origin ? origin : anchorRect;
+
+  // Semente do líquido: pílula dentro do card (não o card inteiro, que
+  // morfava de forma esquisita), centrada nele — sai de dentro do card
+  // como a janela sai do ícone no macOS, e volta para lá ao fechar.
+  const seed = effectiveOrigin
+    ? (() => {
+        const width = Math.min(220, Math.max(96, effectiveOrigin.width * 0.62));
+        const height = Math.min(56, Math.max(36, effectiveOrigin.height * 0.72));
+        return {
+          left: effectiveOrigin.left + (effectiveOrigin.width - width) / 2,
+          top: effectiveOrigin.top + (effectiveOrigin.height - height) / 2,
+          width,
+          height,
+        };
+      })()
+    : null;
+
+  // Painel ancorado na direção do card: desloca-se uma fração do caminho
+  // até ele (com teto), para a abertura ler-se como sair do card para
+  // cima/para o menu, em vez de uma forma atirada através do ecrã.
+  const clampShift = (v: number, max: number) =>
+    Math.max(-max, Math.min(max, v));
+  const panelShift =
+    seed && typeof window !== "undefined"
+      ? {
+          x: clampShift(
+            (seed.left + seed.width / 2 - window.innerWidth / 2) * 0.32,
+            28,
+          ),
+          y: clampShift(
+            (seed.top + seed.height / 2 - window.innerHeight / 2) * 0.32,
+            72,
+          ),
+        }
+      : { x: 0, y: 0 };
+  // Conteúdo entra vindo do lado do card (de baixo se o card está em baixo).
+  const contentFromY = panelShift.y >= 0 ? 18 : -18;
+
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
       e.stopPropagation();
@@ -238,18 +282,19 @@ export function GlassGrowModal({
         }`}
       />
 
-      {/* Âncora invisível sobre o card clicado: só o canvas do vidro se vê,
-          a inchar daqui até ao painel. Sem eventos — o card já foi clicado. */}
+      {/* Âncora invisível: a semente do líquido dentro do card clicado.
+          Só o canvas do vidro se vê, a abrir daqui até ao painel e a
+          encolher de volta para cá. Sem eventos — o card já foi clicado. */}
       <div
           aria-hidden
-          className="pointer-events-none fixed rounded-[28px]"
+          className="pointer-events-none fixed rounded-full"
           style={
-            anchorRect
+            seed
               ? {
-                  left: anchorRect.left,
-                  top: anchorRect.top,
-                  width: anchorRect.width,
-                  height: anchorRect.height,
+                  left: seed.left,
+                  top: seed.top,
+                  width: seed.width,
+                  height: seed.height,
                 }
               : {
                   left: "calc(50% - 74px)",
@@ -269,6 +314,12 @@ export function GlassGrowModal({
         data-glass-skip=""
         {...(phase === "open" ? { "data-open": "" } : { "data-ending-style": "" })}
         className={`relative w-full outline-none ${panelClassName}`}
+        style={
+          {
+            transform: `translate(${panelShift.x}px, ${panelShift.y}px)`,
+            "--glass-grow-from-y": `${contentFromY}px`,
+          } as CSSProperties
+        }
       >
         <GlassPopupSurface popup={popup} />
         <div
