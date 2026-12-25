@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { motion } from "motion/react";
 import { useTranslation } from "@/lib/strings";
 import { AuthElastic } from "@/components/auth-elastic";
-import { LanguageSelector } from "@/components/language-selector";
 
 export const Route = createFileRoute("/signup")({ component: SignupPage });
 
@@ -19,7 +18,7 @@ export const Route = createFileRoute("/signup")({ component: SignupPage });
 // campos, validações e chamadas Supabase ficam exatamente como estavam.
 function GoogleIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="size-6" aria-hidden="true">
       <path
         fill="#4285F4"
         d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.2 3.7-8.8z"
@@ -42,7 +41,7 @@ function GoogleIcon() {
 
 function MicrosoftIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="size-6" aria-hidden="true">
       <rect x="2" y="2" width="9.5" height="9.5" fill="#F25022" />
       <rect x="12.5" y="2" width="9.5" height="9.5" fill="#7FBA00" />
       <rect x="2" y="12.5" width="9.5" height="9.5" fill="#00A4EF" />
@@ -144,15 +143,6 @@ function SignupPage() {
       </motion.div>
 
       <main className="relative z-10 mx-auto flex min-h-full w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        <motion.div
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.55, delay: 0.05, ease: EASE }}
-          className="flex w-full justify-end"
-        >
-          <LanguageSelector variant="compact" />
-        </motion.div>
-
         {/* Planeta e meio livres */}
         <div className="min-h-[16dvh] flex-1" />
 
@@ -309,30 +299,31 @@ function SignupPage() {
           >
             {t("auth.continueWith")}
           </motion.p>
-          <motion.button
-            type="button"
-            initial={{ opacity: 0, y: 22 }}
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55, delay: 1.2, ease: EASE }}
-            onClick={() => onSocial("google")}
-            disabled={socialLoading !== null}
-            className="mt-3 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
+            className="mt-4 flex items-center justify-center gap-4"
           >
-            {socialLoading === "google" ? <Loader2 className="size-5 animate-spin" /> : <GoogleIcon />}
-            {t("auth.continueWithGoogle")}
-          </motion.button>
-          <motion.button
-            type="button"
-            initial={{ opacity: 0, y: 22 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 1.25, ease: EASE }}
-            onClick={() => onSocial("azure")}
-            disabled={socialLoading !== null}
-            className="mt-3 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-[#1c1c1e] text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-60"
-          >
-            {socialLoading === "azure" ? <Loader2 className="size-5 animate-spin" /> : <MicrosoftIcon />}
-            {t("auth.continueWithMicrosoft")}
-          </motion.button>
+            <button
+              type="button"
+              aria-label={t("auth.continueWithGoogle")}
+              onClick={() => onSocial("google")}
+              disabled={socialLoading !== null}
+              className="flex size-14 items-center justify-center rounded-full bg-white transition active:scale-95 disabled:opacity-60"
+            >
+              {socialLoading === "google" ? <Loader2 className="size-6 animate-spin text-black" /> : <GoogleIcon />}
+            </button>
+            <button
+              type="button"
+              aria-label={t("auth.continueWithMicrosoft")}
+              onClick={() => onSocial("azure")}
+              disabled={socialLoading !== null}
+              className="flex size-14 items-center justify-center rounded-full bg-[#1c1c1e] transition active:scale-95 disabled:opacity-60"
+            >
+              {socialLoading === "azure" ? <Loader2 className="size-6 animate-spin text-white" /> : <MicrosoftIcon />}
+            </button>
+          </motion.div>
 
           <motion.div
             initial={{ opacity: 0 }}
