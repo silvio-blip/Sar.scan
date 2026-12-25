@@ -134,7 +134,7 @@ export function GlassGrowModal({
     });
     // Blur de fundo só depois do grow assentar: backdrop-blur de ecrã
     // inteiro durante a abertura era o maior custo e travava o líquido.
-    const settleTimer = window.setTimeout(() => setSettled(true), 430);
+    const settleTimer = window.setTimeout(() => setSettled(true), 270);
     return () => { cancelAnimationFrame(raf); window.clearTimeout(settleTimer); };
   }, [phase]);
 
@@ -339,7 +339,7 @@ export function GlassGrowModal({
             </button>
           )}
         </div>
-        {showClose && closeOutside && (
+        {showClose && closeOutside && settled && (
           <GlassButton
             pull={false}
             aria-label={closeLabel}

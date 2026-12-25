@@ -303,10 +303,10 @@
    dentro do líquido já aberto, secção a secção. */
 .glass-grow-inner { will-change: transform, opacity; }
 .glass-grow-inner[data-phase="open"] {
-  animation: glass-grow-paper .32s cubic-bezier(.32,.72,0,1) both;
+  animation: glass-grow-paper .22s cubic-bezier(.32,.72,0,1) both;
 }
 .glass-grow-inner[data-phase="closing"] {
-  animation: glass-grow-paper-out .3s cubic-bezier(.32,.72,0,1) both;
+  animation: glass-grow-paper-out .2s cubic-bezier(.32,.72,0,1) both;
 }
 @keyframes glass-grow-paper {
   /* Papel colado ao líquido: nasce sobre o card (embaixo) e sobe com ele. */

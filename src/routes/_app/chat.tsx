@@ -847,6 +847,7 @@ export function ChatPage() {
               stickToBottomRef.current =
                 el.scrollHeight - el.scrollTop - el.clientHeight < 80;
             }}
+            data-elastic-scroller="1"
             className="absolute inset-0 overflow-y-auto overscroll-contain px-4 sm:px-5 pt-5 space-y-3 no-scrollbar"
           >
             {loadingMsgs && allMessages.length === 0 ? (

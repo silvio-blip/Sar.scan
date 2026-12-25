@@ -793,7 +793,7 @@ export const QUICK = {
   /** The morph (Popover, Dropdown Menu `over`): the way down included, in place by 250 ms; back in by 200 ms. */
   morph: { open: 3.4, close: 2.08 },
   /** The growing menu (Menu): MENU.open and MENU.close in place of Glass HQ's 0.42 and 0.32. */
-  menu: { open: 0.4, close: 0.27 },
+  menu: { open: 0.27, close: 0.18 },
 }
 let tempoNow: GlassTempo = 'default'
 const tempoListeners = new Set<() => void>()

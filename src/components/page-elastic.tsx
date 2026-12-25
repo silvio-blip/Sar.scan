@@ -34,10 +34,10 @@ import { RoutePageSkeleton } from "./page-skeleton";
 //   gravidade dos elementos), barra intacta, sem spin nem reload.
 // Quem usa pode desligar com a prop `disabled`; no shell está ativo em
 // todas as rotas, scanner e chat incluídos.
-export const ELASTIC_RELOAD_THRESHOLD = 90; // px de esticão (já com damping) para atualizar dados
+export const ELASTIC_RELOAD_THRESHOLD = 56; // px de esticão (já com damping): ~100px de arrasto, como na prévia aprovada (90 exigia ~200px e parecia não engatar)
 const MAX_STRETCH = 150;
-const DAMPING = 0.45;
-const DIRECTION_LOCK_PX = 10;
+const DAMPING = 0.55;
+const DIRECTION_LOCK_PX = 6;
 
 export function rubberBand(delta: number) {
   const sign = Math.sign(delta);
@@ -361,9 +361,13 @@ export function PageElastic({
       const scrollers: HTMLElement[] = [];
       let node: Element | null = start;
       while (node && node !== document.documentElement) {
-        if (node instanceof HTMLElement && node.scrollHeight > node.clientHeight + 4) {
+        if (node instanceof HTMLElement) {
           const style = window.getComputedStyle(node);
-          if (style.overflowY === "auto" || style.overflowY === "scroll")
+          const scrollable = style.overflowY === "auto" || style.overflowY === "scroll";
+          // Lista do chat marcada: conta mesmo com poucas mensagens
+          // (scrollHeight ~= clientHeight), senão o gesto lia só a
+          // página fixa atrás e nunca engatava dentro do chat.
+          if (scrollable && (node.scrollHeight > node.clientHeight + 4 || node.dataset.elasticScroller))
             scrollers.push(node);
         }
         node = node.parentElement;
@@ -381,12 +385,16 @@ export function PageElastic({
     const atBottom = () => {
       const doc = document.documentElement;
       const height = Math.max(doc.scrollHeight, document.body?.scrollHeight ?? 0);
-      const view = window.visualViewport?.height ?? window.innerHeight;
-      return scrollTop() + view >= height - 4;
+      // Layout viewport (innerHeight/clientHeight), NÃO visualViewport:
+      // com a barra do browser visível o visualViewport é mais baixo e
+      // scrollTop+visualViewport nunca chegava ao fim — era por isso
+      // que no fundo do scanner (página longa) o elástico não engatava.
+      const view = Math.max(window.innerHeight, doc.clientHeight);
+      return scrollTop() + view >= height - 24;
     };
-    const scrollersAtTop = (g: Gesture) => g.scrollers.every((n) => n.scrollTop <= 0);
+    const scrollersAtTop = (g: Gesture) => g.scrollers.every((n) => n.scrollTop <= 4);
     const scrollersAtBottom = (g: Gesture) =>
-      g.scrollers.every((n) => n.scrollTop + n.clientHeight >= n.scrollHeight - 2);
+      g.scrollers.every((n) => n.scrollTop + n.clientHeight >= n.scrollHeight - 24);
     // Clique fantasma depois de arrastar por cima de card/botão: suprimir
     // só o clique imediatamente a seguir a um esticão real.
     let suppressClickUntil = 0;
@@ -441,14 +449,26 @@ export function PageElastic({
         // Página curta/chat: atTop e atBottom são ambos true, por isso
         // puxar para baixo (refresh) e para cima (esticão) engatam os
         // dois; a direção bloqueia ao engatar (ver cancelamento abaixo).
-        const pull = increment !== 0 ? increment : dy;
+        const pull = dy;
         if (
           !(
             (pull > 0 && atTop() && scrollersAtTop(g)) ||
             (pull < 0 && atBottom() && scrollersAtBottom(g))
           )
-        )
+        ) {
+          // Ainda a scrollar para a extremidade: se já está a poucos px
+          // dela, trava o scroll nativo já — senão o browser fica dono
+          // do gesto (touchcancel) e o excesso nunca chega ao elástico
+          // no mesmo arrasto (scanner longo / lista do chat).
+          const nearTop = pull > 0 && scrollTop() < 48 && g.scrollers.every((n) => n.scrollTop < 48);
+          const docH = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
+          const nearBottom = pull < 0 && scrollTop() + Math.max(window.innerHeight, document.documentElement.clientHeight) > docH - 72 && g.scrollers.every((n) => n.scrollTop + n.clientHeight > n.scrollHeight - 72);
+          if (nearTop || nearBottom) e.preventDefault();
           return;
+        }
+        // Na extremidade desde o primeiro movimento vertical: impede o
+        // browser de ficar dono do gesto/pull-refresh nativo.
+        e.preventDefault();
         g.engaged = true;
         if (pull > 0 && handEnabled) void preloadPullHandVideo();
         ensureGravity();
