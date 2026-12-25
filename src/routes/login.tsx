@@ -8,6 +8,7 @@ import { toast } from "@/lib/toast";
 import { motion, AnimatePresence } from "motion/react";
 import { useTranslation } from "@/lib/strings";
 import { AuthElastic } from "@/components/auth-elastic";
+import { PlanetBackground } from "@/components/planet-background";
 import { SarLogoMark } from "@/components/sar-logo";
 
 export const Route = createFileRoute("/login")({ component: LoginPage });
@@ -52,8 +53,6 @@ function MicrosoftIcon() {
 // grande + subtítulo pequeno centrados no terço inferior; botões pill
 // de largura total empilhados (branco e-mail, escuros Google/Microsoft);
 // termos/privacidade em texto minúsculo no fundo. Página bem limpa.
-const PLANET_IMAGE = "/assets/planet-login.svg"; // 1440x2560, em public/assets/
-const PLANET_POSITION = "center top"; // object-position da imagem de fundo
 const ACTIONS_BOTTOM = "pb-[max(1.25rem,env(safe-area-inset-bottom))]";
 function LoginPage() {
   const nav = useNavigate();
@@ -106,15 +105,7 @@ function LoginPage() {
         transition={{ duration: 1.0, ease: [0.22, 1, 0.36, 1] }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
-        <img
-          src={PLANET_IMAGE}
-          fetchPriority="high"
-          decoding="async"
-          alt=""
-          className="h-full w-full object-cover"
-          style={{ objectPosition: PLANET_POSITION }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black" />
+        <PlanetBackground />
       </motion.div>
 
       <motion.main

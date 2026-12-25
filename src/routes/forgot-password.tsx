@@ -6,6 +6,7 @@ import { toast } from "@/lib/toast";
 import { motion } from "motion/react";
 import { useTranslation } from "@/lib/strings";
 import { AuthElastic } from "@/components/auth-elastic";
+import { PlanetBackground } from "@/components/planet-background";
 import { LanguageSelector } from "@/components/language-selector";
 
 export const Route = createFileRoute("/forgot-password")({ component: ForgotPage });
@@ -15,7 +16,6 @@ export const Route = createFileRoute("/forgot-password")({ component: ForgotPage
 // "Sar Scan" escrito letra a letra slow, elementos a encaixar um a um,
 // campo escuro translúcido e botão principal pill. Só apresentação:
 // a chamada à Edge Function e a navegação ficam exatamente como estavam.
-const PLANET_IMAGE = "/assets/planet-login.svg";
 const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 function ForgotPage() {
@@ -68,15 +68,7 @@ function ForgotPage() {
         transition={{ duration: 1.0, ease: EASE }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
-        <img
-          src={PLANET_IMAGE}
-          fetchPriority="high"
-          decoding="async"
-          alt=""
-          className="h-full w-full object-cover"
-          style={{ objectPosition: "center top" }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black" />
+        <PlanetBackground />
       </motion.div>
 
       <main className="relative z-10 mx-auto flex min-h-full w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">

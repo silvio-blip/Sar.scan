@@ -5,6 +5,7 @@ import { Loader2, Mail, Lock, ShieldAlert, KeyRound, Eye, EyeOff, CheckCircle } 
 import { toast } from "@/lib/toast";
 import { motion, AnimatePresence } from "motion/react";
 import { AuthElastic } from "@/components/auth-elastic";
+import { PlanetBackground } from "@/components/planet-background";
 
 export const Route = createFileRoute("/reset-password")({ component: ResetPage });
 
@@ -14,7 +15,6 @@ export const Route = createFileRoute("/reset-password")({ component: ResetPage }
 // campos escuros translúcidos e botão principal pill. Só apresentação:
 // os 2 passos, o código de 15 caracteres e as chamadas à Edge Function
 // ficam exatamente como estavam.
-const PLANET_IMAGE = "/assets/planet-login.svg";
 const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 function ResetPage() {
@@ -120,15 +120,7 @@ function ResetPage() {
         transition={{ duration: 1.0, ease: EASE }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
-        <img
-          src={PLANET_IMAGE}
-          fetchPriority="high"
-          decoding="async"
-          alt=""
-          className="h-full w-full object-cover"
-          style={{ objectPosition: "center top" }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black" />
+        <PlanetBackground />
       </motion.div>
 
       <main className="relative z-10 mx-auto flex min-h-full w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
