@@ -41,7 +41,7 @@ import {
   CreditCard,
   Globe,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { useTranslation } from "@/lib/strings";

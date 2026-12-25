@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Label } from "@/components/ui/label";
 import { AlertCircle, Eye, EyeOff, ArrowLeft } from "lucide-react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useTranslation } from "@/lib/strings";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassSlideToConfirm } from "@/components/liquid-glass/glass-slide-to-confirm";

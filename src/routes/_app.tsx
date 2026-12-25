@@ -10,7 +10,7 @@ import { useEffect, useRef, Suspense } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Camera, Search, User, Sparkles, ShoppingBag } from "lucide-react";
 import { motion } from "motion/react";
 import { PageElastic } from "@/components/page-elastic";
@@ -502,8 +502,8 @@ function AppLayout() {
             aria-label="Navegação"
             surface="liquid"
             lens="liquid"
-            tint={0.72}
-            blur={6}
+            tint={0.45}
+            blur={0}
             value={currentTabIdx === -1 ? tabs[2].to : tabs[currentTabIdx].to}
             onValueChange={(to) => { if (to !== loc.pathname) navigate({ to }); }}
             items={tabs.map(({ to, label, Icon }) => ({ value: to, label, icon: <Icon className="size-[22px]" strokeWidth={2.2} /> }))}

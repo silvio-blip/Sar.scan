@@ -15,7 +15,7 @@ import {
   LifeBuoy,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useAuth } from "@/lib/auth-context";
 import { useTranslation } from "@/lib/strings";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
@@ -122,6 +122,7 @@ function DireitosPrivacidadePage() {
         {/* Separadores líquidos: bolha GlassTabs — pressionar levanta,
             arrastar muda de separador, soltar encaixa */}
         <GlassTabs
+          surface="liquid"
           aria-label={t("direitos.title")}
           size="lg"
           highlightClassName="bg-primary/15"

@@ -18,6 +18,7 @@ export function LanguageSelector({
   if (variant === "compact" || variant === "pills") {
     return (
       <GlassTabs
+        surface="liquid"
         aria-label="Idioma"
         size={variant === "compact" ? "sm" : "md"}
         className={className}

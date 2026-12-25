@@ -151,7 +151,7 @@ export function PerfilPage() {
 
       {/* Preferências — notificações, idioma e lembrete de água só aqui */}
       <Section title={t("profile.sectionPreferences")}>
-        <div className="glass-card flex min-w-0 items-center gap-4 px-5 py-4">
+        <div className="flat-row flex min-w-0 items-center gap-4 px-5 py-4">
           <RowIcon Icon={Bell} />
           <div className="flex-1 min-w-0 font-medium text-base text-black">
             {t("profile.notifications")}
@@ -167,12 +167,13 @@ export function PerfilPage() {
           />
         </div>
 
-        <div className="glass-card flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+        <div className="flat-row flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
           <RowIcon Icon={Languages} />
           <div className="flex-1 min-w-0 font-medium text-base text-black">
             {t("profile.language")}
           </div>
           <GlassTabs
+            surface="liquid"
             aria-label={t("profile.language")}
             size="sm"
             className="max-w-full shrink-0"
@@ -193,7 +194,7 @@ export function PerfilPage() {
           />
         </div>
 
-        <div className="glass-card min-w-0 overflow-hidden px-5 py-4">
+        <div className="flat-row min-w-0 overflow-hidden px-5 py-4">
           <WaterReminderScheduler userId={user?.id} />
         </div>
       </Section>
@@ -351,7 +352,7 @@ function ExpandableRow({
   children: ReactNode;
 }) {
   return (
-    <div className="glass-card min-w-0 overflow-hidden">
+    <div className="flat-row min-w-0 overflow-hidden">
       <button
         type="button"
         aria-expanded={expanded}
@@ -400,7 +401,7 @@ function Row({
   return (
     <Link
       to={to}
-      className="glass-card pressable flex min-w-0 items-center gap-4 overflow-hidden px-5 py-4"
+      className="flat-row pressable flex min-w-0 items-center gap-4 overflow-hidden px-5 py-4"
     >
       <RowIcon Icon={Icon} danger={danger} />
       <span

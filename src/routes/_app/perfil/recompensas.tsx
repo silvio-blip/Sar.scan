@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { GlassBadge } from "@/components/liquid-glass/glass-badge";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { ArrowLeft, Gift, Check, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useState } from "react";
 import { useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
 import { useTranslation } from "@/lib/strings";

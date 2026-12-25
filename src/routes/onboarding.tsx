@@ -13,7 +13,7 @@ import {
   Gift,
   Crown,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { SarLogo } from "@/components/sar-logo";
 import { motion, AnimatePresence } from "motion/react";
 import { useTranslation } from "@/lib/strings";

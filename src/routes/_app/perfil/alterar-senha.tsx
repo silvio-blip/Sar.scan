@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { ArrowLeft, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useTranslation } from "@/lib/strings";
 
 export const Route = createFileRoute("/_app/perfil/alterar-senha")({ component: AlterarSenha });

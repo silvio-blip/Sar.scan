@@ -8,7 +8,7 @@ import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ArrowLeft, Camera, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { isInstalledApp, dataURLtoFile } from "@/lib/utils";
 import { useTranslation } from "@/lib/strings";
 
@@ -124,10 +124,11 @@ function EditarPerfil() {
 
   const save = async () => {
     if (!user) return;
+    if (!nome.trim()) { toast.error(t("editProfile.nameRequired")); return; }
     setSaving(true);
     const { error } = await supabase
       .from("profiles")
-      .update({ nome, avatar_url: avatarUrl || null })
+      .update({ nome: nome.trim(), avatar_url: avatarUrl || null })
       .eq("id", user.id);
     setSaving(false);
     if (error) {
@@ -216,7 +217,7 @@ function EditarPerfil() {
         className="w-full bg-primary text-[15px] text-primary-foreground"
         style={{ height: 54 }}
         onClick={save}
-        disabled={saving}
+        disabled={saving || !nome.trim()}
       >
         {saving && <Loader2 className="size-4 animate-spin" />}
         {t("editProfile.save")}

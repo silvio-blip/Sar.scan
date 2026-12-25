@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { signInWithProvider, type SocialProvider } from "@/lib/oauth";
 import { Loader2, Mail, Lock, UserPlus, User, Eye, EyeOff } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { motion } from "motion/react";
 import { useTranslation } from "@/lib/strings";
 import { AuthElastic } from "@/components/auth-elastic";

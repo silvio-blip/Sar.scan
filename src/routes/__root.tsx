@@ -4,7 +4,7 @@ import { Outlet, Link, createRootRouteWithContext, useRouter } from "@tanstack/r
 
 import { AuthProvider } from "@/lib/auth-context";
 import { CallProvider } from "@/lib/CallContext";
-import { Toaster } from "@/components/ui/sonner";
+import { GlassToaster } from "@/components/liquid-glass/glass-toast";
 
 function NotFoundComponent() {
   return (
@@ -68,7 +68,8 @@ function RootComponent() {
       <AuthProvider>
         <CallProvider>
           <Outlet />
-          <Toaster position="top-center" richColors />
+          {/* Notificação interna: bolha Liquid Glass a sair do topo, só faixa superior. */}
+          <GlassToaster side="top" align="center" offset={10} labels={{ less: "Mostrar menos", clear: "Limpar" }} className="sar-toast-veil w-[min(26rem,calc(100vw-1.25rem))]" />
         </CallProvider>
       </AuthProvider>
     </QueryClientProvider>

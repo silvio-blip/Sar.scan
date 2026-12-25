@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassLens } from "@/components/liquid-glass/glass-lens";
 import { ArrowLeft, TrendingDown, Minus, TrendingUp, Loader2, Check } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useTranslation } from "@/lib/strings";
 
 export const Route = createFileRoute("/_app/perfil/objetivo")({ component: ObjetivoPage });

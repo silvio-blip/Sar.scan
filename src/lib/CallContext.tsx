@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { isInstalledApp } from "@/lib/utils";
 import type Peer from "peerjs";
 import type { MediaConnection } from "peerjs";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Phone, PhoneOff, X } from "lucide-react";

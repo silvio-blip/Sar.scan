@@ -3,7 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   REFERENCE_OBJECTS,
   ReferenceObjectType,
@@ -482,6 +482,7 @@ export function CalibracaoMaoPage() {
 
             {/* Responsive Category Tabs */}
             <GlassTabs
+              surface="liquid"
               aria-label={t("calibration.selectObject")}
               size="lg"
               className="w-full [&_[role=radio]]:flex-1"

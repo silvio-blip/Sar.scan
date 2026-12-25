@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { getApiUrl, isInstalledApp } from "./utils";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Capacitor } from "@capacitor/core";
 import { Browser } from "@capacitor/browser";
 import { NativePurchases, PURCHASE_TYPE, type Product } from "@capgo/native-purchases";

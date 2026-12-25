@@ -10,7 +10,7 @@ import {
   Image as ImageIcon,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { FoodImage } from "@/components/food-image";

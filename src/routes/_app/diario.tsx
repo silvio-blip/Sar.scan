@@ -8,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { Card } from "@/components/ui/card";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import {
   Trash2,
   Camera,
@@ -25,7 +25,7 @@ import { speakText, stopSpeech } from "@/lib/tts";
 import { uploadFoodPhoto } from "@/lib/upload-food-photo";
 import { format } from "date-fns";
 import { ptBR, enUS, fr } from "date-fns/locale";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { isInstalledApp, dataURLtoFile } from "@/lib/utils";
 import { useTranslation } from "@/lib/strings";
 import { translateFoodName } from "@/lib/food-translator";
@@ -47,7 +47,7 @@ type Entry = {
 
 interface DiarioEntryCardProps {
   entry: Entry;
-  onOpen: (entry: Entry) => void;
+  onOpen: (entry: Entry, origin: GlassGrowOrigin) => void;
   lang: string;
 }
 
@@ -56,8 +56,9 @@ const DiarioEntryCard = React.memo(function DiarioEntryCard({
   onOpen,
   lang,
 }: DiarioEntryCardProps) {
-  const handleClick = React.useCallback(() => {
-    onOpen(entry);
+  const handleClick = React.useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    onOpen(entry, { left: rect.left, top: rect.top, width: rect.width, height: rect.height });
   }, [entry, onOpen]);
 
   const displayName = translateFoodName(entry.nome, lang);
@@ -167,6 +168,7 @@ export function DiarioPage() {
   const { t, lang } = useTranslation();
   const qc = useQueryClient();
   const [open, setOpen] = useState<Entry | null>(null);
+  const [openOrigin, setOpenOrigin] = useState<GlassGrowOrigin>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -436,7 +438,7 @@ export function DiarioPage() {
           <div className="glass-card overflow-hidden">
             <div className="divide-y divide-black/[0.07]">
               {entries.map((e) => (
-                <DiarioEntryCard key={e.id} entry={e} onOpen={setOpen} lang={lang} />
+                <DiarioEntryCard key={e.id} entry={e} onOpen={(entry, origin) => { setOpenOrigin(origin); setOpen(entry); }} lang={lang} />
               ))}
             </div>
           </div>
@@ -470,21 +472,21 @@ export function DiarioPage() {
         </div>
       </section>
 
-      <Dialog
+      {/* Mesmo modal/classe da Busca: GlassGrowModal líquido a nascer do
+          card clicado, X por cima do topo. */}
+      <GlassGrowModal
         open={!!open}
-        onOpenChange={(v) => {
-          if (!v) {
-            stopSpeech();
-            setIsPlayingAudio(false);
-            setOpen(null);
-          }
-        }}
+        origin={openOrigin}
+        closeOutside
+        ariaLabel={open ? translateFoodName(open.nome, lang) : t("scanner.detectedFood")}
+        closeLabel={t("common.close")}
+        onRequestClose={() => { stopSpeech(); setIsPlayingAudio(false); }}
+        onClose={() => setOpen(null)}
+        contentClassName="p-6 text-black"
       >
-        <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-sm glass-strong shadow-[0_24px_64px_rgba(0,0,0,0.18)] rounded-[28px] p-6 text-black">
-          <DialogTitle className="ios-title text-black pr-8">
+          <h2 className="ios-title text-black pr-8">
             {open ? translateFoodName(open.nome, lang) : ""}
-          </DialogTitle>
-          <DialogDescription className="sr-only">{t("scanner.detectedFood")}</DialogDescription>
+          </h2>
           {open && (
             <div className="space-y-5">
               <div className="overflow-hidden rounded-[20px] ring-1 ring-black/[0.07] shadow-[0_14px_32px_rgba(0,0,0,0.12)]">
@@ -566,8 +568,7 @@ export function DiarioPage() {
               </div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
+      </GlassGrowModal>
     </div>
   );
 }

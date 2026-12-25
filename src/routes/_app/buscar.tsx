@@ -16,7 +16,7 @@ import { useAuth } from "@/lib/auth-context";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { Search, Sparkles, ChevronRight } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import type { NutritionFood } from "@/components/nutrition-modal";
 import {
   SearchFoodGlassDetail,

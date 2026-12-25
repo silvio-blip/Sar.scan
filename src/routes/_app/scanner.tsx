@@ -40,7 +40,7 @@ import {
   Ruler,
   Sparkles,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import type { ScannedFood } from "@/components/multi-food-modal";
 import { SarLogo } from "@/components/sar-logo";
 import { FoodImage } from "@/components/food-image";

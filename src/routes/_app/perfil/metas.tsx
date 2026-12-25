@@ -10,7 +10,7 @@ import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { GlassDateField } from "@/components/glass-date-time-picker";
 import { ArrowLeft, Loader2, Lock, Sparkles } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useTranslation } from "@/lib/strings";
 
 export const Route = createFileRoute("/_app/perfil/metas")({
@@ -193,6 +193,7 @@ export function MetasEditor({
           <Label className={fieldLabel}>{t("profile.objective")}</Label>
           {/* Bolha Liquid Glass: pressionar levanta, arrastar muda, soltar encaixa */}
           <GlassTabs
+            surface="liquid"
             aria-label={t("profile.objective")}
             size="lg"
             className="w-full [&_[role=radio]]:min-w-0 [&_[role=radio]]:flex-1"

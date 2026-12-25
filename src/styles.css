@@ -192,6 +192,11 @@
     border-radius: 28px;
     box-shadow: 0 18px 44px oklch(0 0 0 / 8%), inset 0 1px 0 oklch(1 0 0 / 90%), inset 0 -14px 24px -18px oklch(0 0 0 / 18%);
   }
+  .flat-row {
+    background: oklch(1 0 0 / 72%);
+    border: 1px solid oklch(0 0 0 / 6%);
+    border-radius: 20px;
+  }
   .glass-pill {
     /* Gémeo CSS do Liquid Glass (chips inativos no nível fraco):
        qualidade máxima — blur/saturação plenos, luz de borda e
@@ -295,22 +300,34 @@
 }
 /* Conteúdo renderiza por baixo durante a abertura; só anima a aparecer
    dentro do líquido já aberto, secção a secção. */
-.glass-grow-inner[data-in="false"] { opacity: 0; pointer-events: none; }
-.glass-grow-inner[data-in="true"] > * > * {
-  animation: glass-grow-in .38s cubic-bezier(.32,.72,0,1) both;
+.glass-grow-inner { will-change: transform, opacity; }
+.glass-grow-inner[data-phase="open"] {
+  animation: glass-grow-paper .42s cubic-bezier(.32,.72,0,1) both;
 }
-.glass-grow-inner[data-in="true"] > * > *:nth-child(2) { animation-delay: .04s; }
-.glass-grow-inner[data-in="true"] > * > *:nth-child(3) { animation-delay: .08s; }
-.glass-grow-inner[data-in="true"] > * > *:nth-child(4) { animation-delay: .12s; }
-.glass-grow-inner[data-in="true"] > * > *:nth-child(n+5) { animation-delay: .16s; }
-@keyframes glass-grow-in {
-  /* Entra vindo do lado do card clicado (--glass-grow-from-y, definido
-     pelo GlassGrowModal conforme o card está em baixo ou em cima). */
-  from { opacity: 0; transform: translateY(var(--glass-grow-from-y, 14px)) scale(.985); }
-  to { opacity: 1; transform: none; }
+.glass-grow-inner[data-phase="closing"] {
+  animation: glass-grow-paper-out .3s cubic-bezier(.32,.72,0,1) both;
+}
+@keyframes glass-grow-paper {
+  /* Papel colado ao líquido: nasce sobre o card (embaixo) e sobe com ele. */
+  from { opacity: .35; transform: translateY(var(--glass-grow-from-y, 60px)) scale(.72); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes glass-grow-paper-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: .35; transform: translateY(var(--glass-grow-from-y, 60px)) scale(.72); }
+}
+/* Notificação: véu desfocado por baixo/ao redor da faixa superior,
+   só enquanto há toast — texto da página não compete com a bolha. */
+.sar-toast-veil:has(> *)::before {
+  content: ""; position: fixed; inset: 0 0 auto 0; height: 150px;
+  pointer-events: none; z-index: -1;
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  mask-image: linear-gradient(to bottom, black 55%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black 55%, transparent 100%);
 }
 @media (prefers-reduced-motion: reduce) {
-  .glass-grow-inner[data-in="true"] > * > * { animation: none; }
+  .glass-grow-inner { animation: none !important; }
 }
 
 /* Sugestões (inicial): tag Liquid com texto a passar + brilho contínuo.

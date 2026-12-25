@@ -16,7 +16,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { FoodImage } from "@/components/food-image";
 import { uploadFoodPhoto } from "@/lib/upload-food-photo";
 import { useAuth } from "@/lib/auth-context";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { isInstalledApp, dataURLtoFile } from "@/lib/utils";
 import { getFoodEmoji } from "@/lib/food-emoji";
 import { stopSpeech } from "@/lib/tts";

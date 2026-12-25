@@ -132,13 +132,10 @@ export function GlassGrowModal({
     return () => cancelAnimationFrame(raf);
   }, [phase]);
 
-  // Conteúdo: renderiza por baixo enquanto o líquido abre; só anima a
-  // aparecer dentro depois de aberto (quick: assenta ~0,3 s).
+  // Conteúdo já dentro desde o primeiro frame, colado como papel ao
+  // líquido: sobe com ele (glass-grow-paper), não aparece só no fim.
   useEffect(() => {
-    if (phase !== "open") return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(() => setContentIn(true), reduced ? 0 : 260);
-    return () => window.clearTimeout(timer);
+    if (phase === "open") setContentIn(true);
   }, [phase]);
 
   // Fechar: esperar o vidro voltar à origem. Quem avisa é o data-glass-hold
@@ -207,18 +204,9 @@ export function GlassGrowModal({
   // Semente do líquido: pílula dentro do card (não o card inteiro, que
   // morfava de forma esquisita), centrada nele — sai de dentro do card
   // como a janela sai do ícone no macOS, e volta para lá ao fechar.
-  const seed = effectiveOrigin
-    ? (() => {
-        const width = Math.min(220, Math.max(96, effectiveOrigin.width * 0.62));
-        const height = Math.min(56, Math.max(36, effectiveOrigin.height * 0.72));
-        return {
-          left: effectiveOrigin.left + (effectiveOrigin.width - width) / 2,
-          top: effectiveOrigin.top + (effectiveOrigin.height - height) / 2,
-          width,
-          height,
-        };
-      })()
-    : null;
+  // Semente = o card inteiro: o modal nasce POR CIMA do card clicado
+  // (mesmo retângulo, camada acima) e sobe de baixo para cima.
+  const seed = effectiveOrigin;
 
   // Painel ancorado na direção do card: desloca-se uma fração do caminho
   // até ele (com teto), para a abertura ler-se como sair do card para
@@ -233,13 +221,13 @@ export function GlassGrowModal({
             28,
           ),
           y: clampShift(
-            (seed.top + seed.height / 2 - window.innerHeight / 2) * 0.32,
-            72,
+            (seed.top + seed.height / 2 - window.innerHeight / 2) * 0.45 - 24,
+            96,
           ),
         }
       : { x: 0, y: 0 };
   // Conteúdo entra vindo do lado do card (de baixo se o card está em baixo).
-  const contentFromY = panelShift.y >= 0 ? 18 : -18;
+  const contentFromY = seed && typeof window !== "undefined" ? Math.max(-160, Math.min(220, seed.top + seed.height / 2 - window.innerHeight / 2)) : 60;
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
@@ -291,7 +279,7 @@ export function GlassGrowModal({
           encolher de volta para cá. Sem eventos — o card já foi clicado. */}
       <div
           aria-hidden
-          className="pointer-events-none fixed rounded-full"
+          className="pointer-events-none fixed z-10 rounded-[24px]"
           style={
             seed
               ? {
@@ -317,7 +305,7 @@ export function GlassGrowModal({
         data-glass-popup=""
         data-glass-skip=""
         {...(phase === "open" ? { "data-open": "" } : { "data-ending-style": "" })}
-        className={`relative w-full outline-none ${panelClassName}`}
+        className={`relative z-20 w-full outline-none ${panelClassName}`}
         style={
           {
             transform: `translate(${panelShift.x}px, ${panelShift.y}px)`,
@@ -331,7 +319,7 @@ export function GlassGrowModal({
           data-glass-list=""
           className={`glass-grow-content relative ${contentClassName}`}
         >
-          <div className="glass-grow-inner" data-in={contentIn ? "true" : "false"}>
+          <div className="glass-grow-inner" data-in={contentIn ? "true" : "false"} data-phase={phase}>
             {node}
           </div>
           {showClose && !closeOutside && (

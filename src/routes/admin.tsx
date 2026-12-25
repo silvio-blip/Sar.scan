@@ -29,7 +29,7 @@ import {
   Activity,
   Search,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { motion, AnimatePresence } from "motion/react";
 
 export const Route = createFileRoute("/admin")({ component: AdminPage });
