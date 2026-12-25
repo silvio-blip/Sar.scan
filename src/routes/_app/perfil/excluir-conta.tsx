@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Trash2, X, Eye, EyeOff, ArrowLeft } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, ArrowLeft } from "lucide-react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useTranslation } from "@/lib/strings";
+import { GlassButton, GlassCard, GlassSlideToConfirm } from "@/components/liquid-glass";
+import { GlassInput } from "@/components/liquid-glass/glass-input";
 
 export const Route = createFileRoute("/_app/perfil/excluir-conta")({
   component: ExcluirContaPage,
@@ -82,94 +82,101 @@ export default function ExcluirContaPage() {
   return (
     <div className="space-y-7 pb-4 animate-in fade-in duration-500">
       <header className="space-y-4 pt-1">
-        <Link
-          to="/perfil"
-          className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
-        >
-          <ArrowLeft className="size-5" />
-        </Link>
+        <GlassButton asChild aria-label={t("common.back")} className="text-neutral-900" style={{ width: 44, height: 44, padding: 0 }}>
+          <Link to="/perfil">
+            <ArrowLeft className="size-5" />
+          </Link>
+        </GlassButton>
         <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">{t("subpages.deleteAccount.title")}</h1>
       </header>
 
       {isPendingDeletion ? (
-        <div className="glass-card space-y-4 p-6 [outline:1px_solid_rgb(0_0_0/0.12)]">
-          <div className="flex items-center gap-3">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-900">
-              <AlertCircle className="size-5" />
-            </div>
-            <h2 className="ios-title text-neutral-900">{t("subpages.deleteAccount.title")}</h2>
+        <GlassCard className="p-6 [outline:1px_solid_rgb(0_0_0/0.12)]">
+          <div className="space-y-4">
+          <div className="flex size-11 items-center justify-center rounded-full bg-neutral-100 text-neutral-900">
+            <AlertCircle className="size-5" />
           </div>
           <p className="text-sm leading-relaxed text-black/55">
             {t("subpages.deleteAccount.warning")}
           </p>
-          <Button
+          <GlassButton
+            size="lg"
             onClick={handleCancelDeletion}
             disabled={loading}
-            variant="outline"
-            className="pressable h-[50px] w-full rounded-full border-black/10 bg-white/60 text-[15px] font-semibold text-neutral-900 hover:bg-white/90 hover:text-neutral-900"
+            className="w-full text-[15px] text-neutral-900"
+            style={{ height: 50 }}
           >
             {t("common.cancel")}
-          </Button>
-        </div>
+          </GlassButton>
+          </div>
+        </GlassCard>
       ) : (
         <div className="space-y-4">
-          <div className="glass-card space-y-3 p-6 [outline:1px_solid_oklch(0.58_0.15_25/0.3)]">
-            <div className="flex items-center gap-3">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-                <AlertCircle className="size-5" />
-              </div>
-              <h2 className="ios-title text-neutral-900">{t("common.error")}</h2>
+          <GlassCard className="p-6 [outline:1px_solid_oklch(0.58_0.15_25/0.3)]">
+            <div className="space-y-3">
+            <div className="flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+              <AlertCircle className="size-5" />
             </div>
             <p className="text-sm leading-relaxed text-black/55">
               {t("subpages.deleteAccount.warning")}
             </p>
-          </div>
+            </div>
+          </GlassCard>
 
           <div className="space-y-5">
             <div>
               <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("auth.password")}
               </Label>
-              <div className="relative mt-2">
-                <Input
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={t("auth.passwordPlaceholder")}
-                  className="glass-pill h-[52px] pl-5 pr-12 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-black/55 transition-colors hover:text-neutral-900"
-                >
-                  {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
-                </button>
-              </div>
+              <GlassInput
+                type={showPassword ? "text" : "password"}
+                size="lg"
+                clearable={false}
+                value={password}
+                onValueChange={(value) => setPassword(value)}
+                placeholder={t("auth.passwordPlaceholder")}
+                className="mt-2 w-full"
+                inputClassName="font-medium"
+                end={
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="text-black/55 transition-colors hover:text-neutral-900"
+                  >
+                    {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+                  </button>
+                }
+              />
             </div>
 
             <div>
               <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("auth.confirmPassword")}
               </Label>
-              <Input
+              <GlassInput
                 type="password"
+                size="lg"
+                clearable={false}
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onValueChange={(value) => setConfirmPassword(value)}
                 placeholder={t("auth.confirmPasswordPlaceholder")}
-                className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30 mt-2"
+                className="mt-2 w-full"
+                inputClassName="font-medium"
               />
             </div>
 
-            <Button
-              onClick={handleRequestDeletion}
+            <GlassSlideToConfirm
+              size="lg"
               disabled={loading || !password || !confirmPassword}
-              variant="destructive"
-              className="pressable mt-2 h-[54px] w-full rounded-full text-[15px] font-semibold shadow-[0_14px_30px_-12px_oklch(0.58_0.15_25/0.5)]"
+              onConfirm={handleRequestDeletion}
+              pendingLabel={t("common.loading")}
+              successLabel={t("common.success")}
+              resetAfter={1600}
+              fillClassName="bg-destructive text-white"
+              className="mt-2 w-full"
             >
-              <Trash2 className="size-[18px]" />
               {t("subpages.deleteAccount.confirmButton")}
-            </Button>
+            </GlassSlideToConfirm>
           </div>
         </div>
       )}

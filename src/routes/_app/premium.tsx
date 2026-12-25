@@ -17,7 +17,7 @@ import { Browser } from "@capacitor/browser";
 
 import { isInstalledApp, getApiUrl } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
+import { GlassBadge, GlassButton, GlassCard } from "@/components/liquid-glass";
 import {
   Crown,
   Sparkles,
@@ -610,13 +610,15 @@ export function PremiumPage() {
 
   return (
     <div className="space-y-9 pb-4 pt-2">
-      <div className="flex flex-col items-center gap-6 pt-6 text-center">
-        <div className="glass-card relative flex size-[88px] items-center justify-center">
-          <Crown className="size-10 text-primary" />
-          <div className="absolute -right-1.5 -top-1.5 flex size-8 items-center justify-center rounded-full bg-neutral-900 text-white ring-4 ring-white">
+      <div className="flex flex-col items-center gap-6 pt-6 text-center animate-in fade-in slide-in-from-top-2 duration-500 [animation-fill-mode:backwards]">
+        <GlassCard className="relative size-[88px] animate-in zoom-in-95 duration-500 [animation-fill-mode:backwards]">
+          <div className="flex h-full items-center justify-center">
+            <Crown className="size-10 text-primary" />
+          </div>
+          <div className="absolute -right-1.5 -top-1.5 flex size-8 items-center justify-center rounded-full bg-[linear-gradient(160deg,#262626,#000000)] text-white ring-4 ring-white shadow-[0_10px_24px_rgba(0,0,0,0.22)] animate-pulse [animation-duration:2.4s]">
             <Sparkles className="size-4" />
           </div>
-        </div>
+        </GlassCard>
         <div className="space-y-2">
           <h1 className="ios-large-title text-neutral-900">
             Sar scan Premium
@@ -632,25 +634,27 @@ export function PremiumPage() {
             animate={{ y: 0, opacity: 1 }}
             className="w-full max-w-sm"
           >
-            <Button
+            <GlassButton
+              material="tinted"
+              size="lg"
               onClick={() => {
                 const weeklyPlan = displayPlans.find((p) => p.id === "weekly") || displayPlans[0];
                 setConfirmingPlan(weeklyPlan);
               }}
-              className="pressable group flex h-[54px] w-full flex-col items-center justify-center gap-0 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+              className="w-full bg-primary text-[15px] text-primary-foreground"
+              style={{ height: 54 }}
             >
-              <div className="flex items-center gap-2">
-                {t("shop.startTrial")}
-                <ArrowRight className="size-4 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </Button>
+              {t("shop.startTrial")}
+              <ArrowRight className="size-4" />
+            </GlassButton>
           </motion.div>
         )}
       </div>
 
       {hasActiveSubscription && (
-        <div className="glass-card flex items-center gap-4 p-5">
-          <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-neutral-900 text-white">
+        <GlassCard className="p-5 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:80ms] [animation-fill-mode:backwards]">
+          <div className="flex items-center gap-4">
+          <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-[linear-gradient(160deg,#262626,#000000)] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_12px_28px_rgba(0,0,0,0.20)]">
             <Crown className="size-7" strokeWidth={2.5} />
           </div>
           <div className="min-w-0 flex-1">
@@ -659,7 +663,7 @@ export function PremiumPage() {
             </div>
             <div className="mt-0.5 flex items-center gap-2 text-[19px] font-bold tracking-tight text-neutral-900">
               {t("shop.statusActive")}{" "}
-              <div className="size-2 rounded-full bg-primary" />
+              <div className="size-2 rounded-full bg-primary animate-pulse" />
             </div>
             <div className="mt-1 text-[13px] font-medium text-black/55">
               {subscription?.plan
@@ -674,7 +678,8 @@ export function PremiumPage() {
               )}
             </div>
           </div>
-        </div>
+          </div>
+        </GlassCard>
       )}
 
       <div className="flex flex-col gap-3.5">
@@ -685,14 +690,14 @@ export function PremiumPage() {
         </div>
 
         <div className="grid grid-cols-1 gap-3">
-          {displayPlans.map((p) => {
+          {displayPlans.map((p, planIdx) => {
             const active = selected === p.id;
             const isCurrentActivePlan = hasActiveSubscription && activePlanId === p.id;
             const isDowngrade =
               hasActiveSubscription && activePlanId && PLAN_TIERS[p.id] < PLAN_TIERS[activePlanId];
 
             return (
-              <div
+              <GlassCard
                 key={p.id}
                 onClick={() => {
                   if (loading) return;
@@ -700,9 +705,10 @@ export function PremiumPage() {
                     setSelected(p.id);
                   }
                 }}
-                className={`glass-card relative w-full cursor-pointer overflow-hidden p-6 text-left transition-all duration-300 ${
+                style={{ animationDelay: `${120 + planIdx * 80}ms` }}
+                className={`pressable relative w-full cursor-pointer overflow-hidden p-6 text-left transition-all duration-300 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards] ${
                   isCurrentActivePlan || active
-                    ? "[outline:2px_solid_oklch(0.36_0.05_135/0.55)]"
+                    ? "[outline:2px_solid_oklch(0.36_0.05_135/0.55)] shadow-[0_22px_48px_rgba(0,0,0,0.12)] scale-[1.01]"
                     : ""
                 }`}
               >
@@ -717,13 +723,13 @@ export function PremiumPage() {
                         {p.label}
                       </span>
                       {isCurrentActivePlan ? (
-                        <span className="rounded-full bg-neutral-900 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                        <GlassBadge className="!w-[92px] bg-neutral-900 text-[10px] uppercase text-white">
                           {t("shop.activePlan")}
-                        </span>
+                        </GlassBadge>
                       ) : p.badge ? (
-                        <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">
+                        <GlassBadge className="!w-[92px] bg-primary text-[10px] uppercase text-white">
                           {p.badge}
-                        </span>
+                        </GlassBadge>
                       ) : null}
                     </div>
                     <div className="mt-2 flex items-baseline gap-1.5">
@@ -734,15 +740,15 @@ export function PremiumPage() {
                     </div>
                   </div>
                   {isCurrentActivePlan ? (
-                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_8px_20px_-6px_oklch(0.36_0.05_135/0.6)] animate-in zoom-in-50 duration-300">
                       <Check className="size-4" strokeWidth={3} />
                     </div>
                   ) : active ? (
-                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_8px_20px_-6px_oklch(0.36_0.05_135/0.6)] animate-in zoom-in-50 duration-300">
                       <Check className="size-4" strokeWidth={3} />
                     </div>
                   ) : (
-                    <div className="size-7 shrink-0 rounded-full border-2 border-black/15" />
+                    <div className="size-7 shrink-0 rounded-full border-2 border-black/15 bg-white/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] transition-all duration-300" />
                   )}
                 </div>
 
@@ -753,7 +759,7 @@ export function PremiumPage() {
                       className="flex items-start gap-2 text-[13px] font-medium leading-snug text-neutral-900/85"
                     >
                       <div
-                        className={`mt-[7px] size-1.5 shrink-0 rounded-full ${isCurrentActivePlan || active ? "bg-primary" : "bg-black/20"}`}
+                        className={`mt-[7px] size-1.5 shrink-0 rounded-full transition-colors duration-300 ${isCurrentActivePlan || active ? "bg-primary" : "bg-black/20"}`}
                       />
                       <span>{pk}</span>
                     </div>
@@ -772,32 +778,36 @@ export function PremiumPage() {
                   </span>
 
                   {isCurrentActivePlan ? (
-                    <Button
+                    <GlassButton
                       disabled
-                      className="h-11 cursor-not-allowed rounded-full border border-primary/25 bg-primary/[0.07] px-5 text-sm font-semibold text-primary opacity-100"
+                      className="shrink-0 text-sm text-primary"
+                      style={{ height: 44 }}
                     >
                       <Check className="size-4" strokeWidth={3} />
                       {t("shop.currentPlan")}
-                    </Button>
+                    </GlassButton>
                   ) : isDowngrade ? (
-                    <Button
+                    <GlassButton
                       disabled
-                      className="h-11 cursor-not-allowed rounded-full border border-black/[0.06] bg-black/[0.04] px-5 text-sm font-semibold text-black/45 opacity-100"
+                      className="shrink-0 text-sm text-black/45"
+                      style={{ height: 44 }}
                     >
                       {t("shop.higherPlanActive")}
-                    </Button>
+                    </GlassButton>
                   ) : (
-                    <Button
+                    <GlassButton
+                      material="tinted"
                       onClick={(e) => {
                         e.stopPropagation();
                         handlePlanAction(p);
                       }}
                       disabled={loading === p.id}
-                      className={`pressable h-11 shrink-0 rounded-full px-6 text-sm font-semibold ${
+                      className={`shrink-0 text-sm ${
                         active
-                          ? "bg-primary text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
-                          : "bg-neutral-900 text-white hover:bg-neutral-800"
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-neutral-900 text-white"
                       }`}
+                      style={{ height: 44 }}
                     >
                       {loading === p.id ? (
                         <Loader2 className="size-4 animate-spin" />
@@ -808,10 +818,10 @@ export function PremiumPage() {
                       ) : (
                         t("shop.subscribeNow")
                       )}
-                    </Button>
+                    </GlassButton>
                   )}
                 </div>
-              </div>
+              </GlassCard>
             );
           })}
         </div>
@@ -821,7 +831,7 @@ export function PremiumPage() {
         <h2 className="px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           {t("shop.creditsPackTitle")}
         </h2>
-        <div className="glass-card relative overflow-hidden p-6 text-left">
+        <GlassCard className="group relative overflow-hidden p-6 text-left animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:200ms] [animation-fill-mode:backwards]">
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
               <div className="text-[13px] font-semibold uppercase tracking-wide text-black/55">
@@ -836,28 +846,31 @@ export function PremiumPage() {
                 </span>
               </div>
             </div>
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-900">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] text-neutral-900 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-6">
               <Zap className="size-5" />
             </div>
           </div>
           <p className="mb-5 text-sm leading-relaxed text-black/55">{t("shop.credits50Desc")}</p>
           <div className="flex justify-end border-t border-black/[0.06] pt-4">
-            <Button
+            <GlassButton
+              material="tinted"
               onClick={startCreditsCheckout}
               disabled={buyingCredits}
-              className="pressable h-11 rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+              className="bg-primary text-sm text-primary-foreground"
+              style={{ height: 44 }}
             >
               {buyingCredits ? <Loader2 className="size-4 animate-spin" /> : t("shop.buy50Scans")}
-            </Button>
+            </GlassButton>
           </div>
-        </div>
+        </GlassCard>
       </div>
 
       <div className="space-y-3.5">
         <h2 className="px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           {t("shop.whyPremium")}
         </h2>
-        <div className="glass-card divide-y divide-black/[0.06] overflow-hidden">
+        <GlassCard className="overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:260ms] [animation-fill-mode:backwards]">
+          <div className="divide-y divide-black/[0.06]">
           {[
             {
               Icon: Sparkles,
@@ -879,12 +892,13 @@ export function PremiumPage() {
               t: t("shop.why4Title"),
               d: t("shop.why4Desc"),
             },
-          ].map(({ Icon, t, d }) => (
+          ].map(({ Icon, t, d }, whyIdx) => (
             <div
               key={t}
-              className="flex items-center gap-4 p-4"
+              style={{ animationDelay: `${300 + whyIdx * 70}ms` }}
+              className="group flex items-center gap-4 p-4 transition-colors duration-300 hover:bg-black/[0.02] animate-in fade-in slide-in-from-bottom-2 [animation-fill-mode:backwards]"
             >
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-neutral-100">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-[14px] border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] transition-transform duration-300 group-hover:scale-105">
                 <Icon className="size-5 text-neutral-900" />
               </div>
               <div className="min-w-0">
@@ -895,7 +909,8 @@ export function PremiumPage() {
               </div>
             </div>
           ))}
-        </div>
+          </div>
+        </GlassCard>
       </div>
 
       <Dialog open={!!confirmingPlan} onOpenChange={(open) => !open && setConfirmingPlan(null)}>
@@ -924,7 +939,7 @@ export function PremiumPage() {
             </p>
 
             {/* List of perks for the plan */}
-            <div className="mb-6 w-full space-y-2.5 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4 text-left">
+            <div className="mb-6 w-full space-y-2.5 rounded-[20px] border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md p-4 text-left">
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("shop.planPerksTitle")}
               </p>
@@ -940,7 +955,7 @@ export function PremiumPage() {
             </div>
 
             <div className="mb-8 w-full">
-              <div className="flex items-center justify-between rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4">
+              <div className="flex items-center justify-between rounded-[20px] border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md p-4">
                 <div className="text-left">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                     {t("shop.totalToday")}
@@ -959,24 +974,27 @@ export function PremiumPage() {
             </div>
 
             <div className="flex flex-col w-full gap-3">
-              <Button
+              <GlassButton
+                material="tinted"
+                size="lg"
                 onClick={() => {
                   const targetPlan = confirmingPlan?.id || "weekly";
                   setConfirmingPlan(null);
                   startCheckout(targetPlan, true);
                 }}
                 disabled={!!loading}
-                className="pressable h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+                className="w-full bg-primary text-[15px] text-primary-foreground"
+                style={{ height: 54 }}
               >
                 {loading ? <Loader2 className="size-4 animate-spin" /> : t("shop.activateTrialBtn")}
-              </Button>
-              <Button
-                variant="ghost"
+              </GlassButton>
+              <GlassButton
                 onClick={() => setConfirmingPlan(null)}
-                className="pressable h-11 w-full rounded-full text-sm font-medium text-black/55 hover:bg-black/[0.04] hover:text-neutral-900"
+                className="w-full text-sm text-black/60"
+                style={{ height: 44 }}
               >
                 {t("shop.maybeLater")}
-              </Button>
+              </GlassButton>
             </div>
           </div>
         </DialogContent>
@@ -1045,7 +1063,7 @@ export function PremiumPage() {
                     initial={{ x: -20, opacity: 0 }}
                     animate={{ x: 0, opacity: 1 }}
                     transition={{ delay: 0.5 + i * 0.1 }}
-                    className="flex items-center gap-3 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-3.5"
+                    className="flex items-center gap-3 rounded-[20px] border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md p-3.5"
                   >
                     <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                       <item.icon className="size-4" />
@@ -1056,25 +1074,27 @@ export function PremiumPage() {
               </div>
 
               <div className="flex flex-col gap-3">
-                <Button
+                <GlassButton
+                  material="tinted"
+                  size="lg"
                   onClick={() => {
                     setShowSuccessModal(false);
                     navigate({ to: "/scanner" });
                   }}
-                  className="pressable group h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+                  className="w-full bg-primary text-[15px] text-primary-foreground"
+                  style={{ height: 54 }}
                 >
                   {t("shop.startScanningNow")}
-                  <ArrowRight className="ml-2 size-4 transition-transform group-hover:translate-x-1" />
-                </Button>
+                  <ArrowRight className="size-4" />
+                </GlassButton>
 
                 {!isInstalledApp() && !isCapacitor() && (
-                  <button
-                    type="button"
+                  <GlassButton
                     onClick={triggerAppReturnDeepLinks}
-                    className="py-1 text-sm font-medium text-primary transition-colors hover:text-primary/80"
+                    className="mx-auto text-sm text-primary"
                   >
                     {t("shop.openInApp")}
-                  </button>
+                  </GlassButton>
                 )}
 
                 <p className="text-xs leading-relaxed text-black/45">
@@ -1108,14 +1128,14 @@ export function PremiumPage() {
             </p>
 
             <div className="mb-8 w-full">
-              <div className="flex items-center gap-3.5 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4 text-left">
+              <div className="flex items-center gap-3.5 rounded-[20px] border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md p-4 text-left">
                 <ShieldQuestion className="size-5 shrink-0 text-neutral-900" />
                 <div className="text-xs">
                   <p className="mb-0.5 text-sm font-semibold text-neutral-900">{t("shop.planDoubt")}</p>
                   <p className="text-[13px] leading-relaxed text-black/55">{t("shop.planDoubtDesc")}</p>
                 </div>
               </div>
-              <div className="flex items-center gap-3.5 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4 text-left">
+              <div className="flex items-center gap-3.5 rounded-[20px] border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md p-4 text-left">
                 <CreditCard className="size-5 shrink-0 text-neutral-900" />
                 <div className="text-xs">
                   <p className="mb-0.5 text-sm font-semibold text-neutral-900">{t("shop.cardIssue")}</p>
@@ -1125,26 +1145,29 @@ export function PremiumPage() {
             </div>
 
             <div className="flex flex-col w-full gap-3">
-              <Button
+              <GlassButton
+                material="tinted"
+                size="lg"
                 onClick={() => {
                   setShowCancelModal(false);
                   toast.info(t("shop.tryAgainToast"));
                 }}
-                className="pressable group h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+                className="w-full bg-primary text-[15px] text-primary-foreground"
+                style={{ height: 54 }}
               >
                 {t("shop.tryAgain")}
-                <ArrowRight className="ml-2 size-4 group-hover:translate-x-1 transition-transform" />
-              </Button>
-              <Button
-                variant="ghost"
+                <ArrowRight className="size-4" />
+              </GlassButton>
+              <GlassButton
                 onClick={() => {
                   setShowCancelModal(false);
                   navigate({ to: "/" });
                 }}
-                className="pressable h-11 w-full rounded-full text-sm font-medium text-black/55 hover:bg-black/[0.04] hover:text-neutral-900"
+                className="w-full text-sm text-black/60"
+                style={{ height: 44 }}
               >
                 {t("shop.backToHome")}
-              </Button>
+              </GlassButton>
             </div>
           </div>
         </DialogContent>

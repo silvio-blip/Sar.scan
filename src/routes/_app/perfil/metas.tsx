@@ -2,21 +2,13 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { useQuery } from "@tanstack/react-query";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+import { GlassBadge, GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassInput } from "@/components/liquid-glass/glass-input";
 import {
   ArrowLeft,
-  Crown,
-  TrendingDown,
-  Minus,
-  TrendingUp,
-  Target,
   Loader2,
   Lock,
-  Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@/lib/strings";
@@ -39,19 +31,6 @@ function MetasPage() {
   const { user, profile, isPremium, refresh } = useAuth();
   const { t } = useTranslation();
   const nav = useNavigate();
-
-  const { data: goals } = useQuery({
-    queryKey: ["goals", user?.id],
-    enabled: !!user,
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("daily_goals")
-        .select("*")
-        .eq("user_id", user!.id)
-        .maybeSingle();
-      return data;
-    },
-  });
 
   const [idade, setIdade] = useState<number>(profile?.idade ?? 28);
   const [peso, setPeso] = useState<number>(Number(profile?.peso ?? 70));
@@ -122,51 +101,24 @@ function MetasPage() {
     }
   };
 
-  const objs: {
-    id: Objetivo;
-    label: string;
-    sub: string;
-    Icon: typeof TrendingDown;
-  }[] = [
-    {
-      id: "perder",
-      label: t("subpages.objective.lose"),
-      sub: t("subpages.objective.loseDesc"),
-      Icon: TrendingDown,
-    },
-    {
-      id: "manter",
-      label: t("subpages.objective.maintain"),
-      sub: t("subpages.objective.maintainDesc"),
-      Icon: Minus,
-    },
-    {
-      id: "ganhar",
-      label: t("subpages.objective.gain"),
-      sub: t("subpages.objective.gainDesc"),
-      Icon: TrendingUp,
-    },
-  ];
 
   return (
     <div className="space-y-7 pb-4 animate-in fade-in duration-500">
       <header className="space-y-4 pt-1">
-        <Link
-          to="/perfil"
-          className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
-        >
-          <ArrowLeft className="size-5" />
-        </Link>
+        <GlassButton asChild aria-label={t("common.back")} className="text-neutral-900" style={{ width: 44, height: 44, padding: 0 }}>
+          <Link to="/perfil">
+            <ArrowLeft className="size-5" />
+          </Link>
+        </GlassButton>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="ios-large-title text-neutral-900">{t("subpages.goals.title")}</h1>
-          <span className="glass-pill flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary">
-            <Crown className="size-3.5" /> Premium
-          </span>
+          <GlassBadge className="!w-[92px] bg-primary text-xs text-white">Premium</GlassBadge>
         </div>
       </header>
 
       {!isPremium ? (
-        <Card className="glass-card space-y-5 p-8 text-center text-neutral-900">
+        <GlassCard className="p-8 text-center text-neutral-900">
+          <div className="space-y-5">
           <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-neutral-100 text-black/55">
             <Lock className="size-7" />
           </div>
@@ -176,32 +128,33 @@ function MetasPage() {
               {t("shop.subtitle")}
             </p>
           </div>
-          <Button
+          <GlassButton
             asChild
-            className="pressable h-[52px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+            material="tinted"
+            size="lg"
+            className="w-full bg-primary text-[15px] text-primary-foreground"
+            style={{ height: 52 }}
           >
             <Link to="/premium">{t("shop.subscribeNow")}</Link>
-          </Button>
-        </Card>
-      ) : (
-        <Card className="glass-card space-y-5 p-6 text-neutral-900">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
-              {t("subpages.goals.title")}
-            </h2>
-            <Crown className="size-5 text-primary" />
+          </GlassButton>
           </div>
+        </GlassCard>
+      ) : (
+        <GlassCard className="p-6 text-neutral-900">
           <div className="space-y-3">
             <div className="space-y-2">
               <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("subpages.goals.calories")}
               </Label>
-              <Input
+              <GlassInput
                 type="number"
                 inputMode="decimal"
-                value={manualMeta ?? calculatedMeta}
-                onChange={(e) => setManualMeta(+e.target.value)}
-                className="glass-pill h-16 px-6 text-2xl font-bold tracking-tight text-neutral-900 shadow-none focus-visible:ring-2 focus-visible:ring-primary/30 md:text-2xl"
+                size="lg"
+                clearable={false}
+                value={String(manualMeta ?? calculatedMeta)}
+                onValueChange={(value) => setManualMeta(+value)}
+                className="w-full"
+                inputClassName="text-2xl font-bold tracking-tight"
                 placeholder={calculatedMeta.toString()}
               />
             </div>
@@ -209,146 +162,45 @@ function MetasPage() {
               <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("home.water")} (ml)
               </Label>
-              <Input
+              <GlassInput
                 type="number"
                 inputMode="decimal"
-                value={metaAgua}
-                onChange={(e) => setMetaAgua(+e.target.value)}
-                className="glass-pill h-16 px-6 text-2xl font-bold tracking-tight text-neutral-900 shadow-none focus-visible:ring-2 focus-visible:ring-primary/30 md:text-2xl"
+                size="lg"
+                clearable={false}
+                value={String(metaAgua)}
+                onValueChange={(value) => setMetaAgua(+value)}
+                className="w-full"
+                inputClassName="text-2xl font-bold tracking-tight"
               />
             </div>
             <div className="space-y-2">
               <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("common.optional")}
               </Label>
-              <Input
+              <GlassInput
                 type="date"
+                size="lg"
+                clearable={false}
                 value={metaPrazo}
-                onChange={(e) => setMetaPrazo(e.target.value)}
-                className="glass-pill h-[52px] px-5 text-[15px] font-medium text-neutral-900 shadow-none focus-visible:ring-2 focus-visible:ring-primary/30 md:text-[15px]"
+                onValueChange={(value) => setMetaPrazo(value)}
+                className="w-full"
+                inputClassName="font-medium"
               />
             </div>
           </div>
-        </Card>
+        </GlassCard>
       )}
 
-      <div className={isPremium ? "space-y-4" : "pointer-events-none space-y-4 opacity-40 saturate-[0.6]"}>
-        <Card className="glass-card space-y-5 p-6 text-neutral-900">
-          <h2 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
-            {t("profile.physicalData")}
-          </h2>
-          <div className="grid grid-cols-1 gap-4">
-            <div className="space-y-2">
-              <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
-                {t("subpages.physicalData.age")}
-              </Label>
-              <Input
-                type="number"
-                inputMode="decimal"
-                value={idade}
-                onChange={(e) => setIdade(+e.target.value)}
-                className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
-                  {t("subpages.physicalData.weight")}
-                </Label>
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  value={peso}
-                  onChange={(e) => setPeso(+e.target.value)}
-                  className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
-                  {t("subpages.physicalData.height")}
-                </Label>
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  value={altura}
-                  onChange={(e) => setAltura(+e.target.value)}
-                  className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
-                />
-              </div>
-            </div>
-          </div>
-        </Card>
-
-        <Card className="glass-card space-y-5 p-6 text-neutral-900">
-          <h2 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
-            {t("profile.objective")}
-          </h2>
-          <div className="space-y-2.5">
-            {objs.map(({ id, label, sub, Icon }) => {
-              const active = objetivo === id;
-              return (
-                <button
-                  key={id}
-                  onClick={() => setObjetivo(id)}
-                  className={`pressable flex w-full items-center gap-4 rounded-[20px] border p-4 text-left transition-colors duration-200 ${
-                    active
-                      ? "border-primary/40 bg-primary/[0.07]"
-                      : "border-black/[0.06] bg-white/50 hover:bg-white/80"
-                }`}
-                >
-                  <div
-                    className={`flex size-11 shrink-0 items-center justify-center rounded-[14px] transition-colors ${
-                      active
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-neutral-100 text-black/55"
-                    }`}
-                  >
-                    <Icon className="size-5" />
-                  </div>
-                  <div className="flex-1">
-                    <div className="text-[15px] font-semibold text-neutral-900">{label}</div>
-                    <div className="mt-0.5 text-[13px] text-black/55">{sub}</div>
-                  </div>
-                  <div
-                    className={`flex size-6 shrink-0 items-center justify-center rounded-full transition-colors ${
-                      active
-                        ? "bg-primary text-primary-foreground"
-                        : "border-2 border-black/15 text-transparent"
-                    }`}
-                  >
-                    <Check className="size-3.5" strokeWidth={3} />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </Card>
-
-        <Card className="glass-card flex items-center gap-5 p-6 text-neutral-900">
-          <div className="flex size-16 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-900">
-            <Target className="size-8 text-primary" strokeWidth={2.5} />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
-              {t("subpages.goals.title")}
-            </div>
-            <div className="mt-1 text-[40px] font-extrabold leading-none tracking-tight text-neutral-900">
-              {meta}
-            </div>
-            <div className="mt-1.5 text-sm font-medium text-black/55">
-              {t("common.kcal")}
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      <Button
-        className="pressable w-full h-[54px] rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-[15px] font-semibold shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
+      <GlassButton
+        material="tinted"
+        size="lg"
+        className="w-full bg-primary text-[15px] text-primary-foreground"
+        style={{ height: 54 }}
         onClick={save}
         disabled={saving}
       >
-        {saving ? <Loader2 className="size-4 animate-spin mr-2" /> : t("subpages.goals.save")}
-      </Button>
+        {saving ? <Loader2 className="size-4 animate-spin" /> : t("subpages.goals.save")}
+      </GlassButton>
     </div>
   );
 }

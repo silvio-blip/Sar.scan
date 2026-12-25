@@ -5,8 +5,8 @@ import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { GlassBadge, GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassInput } from "@/components/liquid-glass/glass-input";
 import {
   Crown,
   Gift,
@@ -96,7 +96,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
 
   return (
     <div
-      className={`content-auto-msg flex items-end gap-2.5 gpu-fast ${
+      className={`content-auto-msg flex items-end gap-2.5 gpu-fast animate-in fade-in slide-in-from-bottom-2 duration-300 ${
         isUser ? "justify-end" : "justify-start"
       }`}
     >
@@ -105,8 +105,8 @@ const ChatMessageItem = memo(function ChatMessageItem({
       <div
         className={`max-w-[82%] sm:max-w-[76%] px-4 py-2.5 text-[15px] leading-snug ${
           isUser
-            ? "bg-black text-white rounded-[24px] rounded-br-[6px] shadow-[0_10px_28px_rgba(0,0,0,0.18)]"
-            : "glass text-black rounded-[24px] rounded-bl-[6px]"
+            ? "bg-[linear-gradient(160deg,#262626,#000000)] text-white rounded-[24px] rounded-br-[6px] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_28px_rgba(0,0,0,0.18)]"
+            : "border border-black/[0.06] bg-[linear-gradient(160deg,rgba(255,255,255,0.94),rgba(255,255,255,0.68))] text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_10px_28px_rgba(0,0,0,0.07)] rounded-[24px] rounded-bl-[6px]"
         }`}
       >
         {isUser ? (
@@ -139,7 +139,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
             </div>
 
             {plan && (
-              <div className="mt-3 p-3.5 rounded-[20px] bg-black/[0.03] border border-black/[0.07] space-y-2">
+              <div className="mt-3 p-3.5 rounded-[20px] border border-white/70 bg-white/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] space-y-2">
                 <p className="text-[13px] font-semibold text-primary flex items-center gap-1.5">
                   <Sparkles className="size-3.5" /> {t("chat.planProposed")}
                 </p>
@@ -155,30 +155,30 @@ const ChatMessageItem = memo(function ChatMessageItem({
                 )}
 
                 {status === "accepted" ? (
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/15 px-3.5 py-2.5 rounded-full">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/15 border border-primary/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-300">
                     <span>{t("chat.planAcceptedBadge")}</span>
                   </div>
                 ) : status === "rejected" ? (
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-destructive bg-destructive/15 px-3.5 py-2.5 rounded-full">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-destructive bg-destructive/15 border border-destructive/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-300">
                     <span>{t("chat.planRejectedBadge")}</span>
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2 pt-1.5">
-                    <Button
-                      size="sm"
+                    <GlassButton
+                      material="tinted"
+                      size="md"
                       onClick={() => onAcceptPlan(msg.id, msg.content, plan)}
-                      className="pressable h-10 rounded-full bg-primary text-white font-semibold text-[13px] hover:bg-primary/95"
+                      className="w-full bg-primary text-white text-[13px]"
                     >
                       {t("chat.acceptPlan")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
+                    </GlassButton>
+                    <GlassButton
+                      size="md"
                       onClick={() => onRejectPlan(msg.id, msg.content)}
-                      className="pressable h-10 rounded-full border-black/[0.08] bg-white/70 text-[13px] font-semibold hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
+                      className="w-full text-[13px]"
                     >
                       {t("chat.rejectPlan")}
-                    </Button>
+                    </GlassButton>
                   </div>
                 )}
               </div>
@@ -348,7 +348,6 @@ export function ChatPage() {
   );
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   // Query AI message history
   const { data: rawAiMsgs, isLoading: loadingMsgs } = useQuery({
@@ -564,15 +563,14 @@ export function ChatPage() {
         className="px-4 pb-3 glass-strong flex items-center justify-between shrink-0 z-20 gap-2"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
+          <GlassButton
+            size="md"
             onClick={handleGoBack}
-            className="pressable size-10 rounded-full glass flex items-center justify-center text-black shrink-0"
+            icon={<ArrowLeft className="size-5" />}
+            className="w-10 px-0! shrink-0"
             aria-label="Voltar para a tela anterior"
             title="Voltar"
-          >
-            <ArrowLeft className="size-5" />
-          </button>
+          />
 
           <SarAiAvatar size={40} className="shrink-0" />
           <div className="min-w-0">
@@ -580,9 +578,7 @@ export function ChatPage() {
               <h1 className="text-[17px] font-bold tracking-tight text-black truncate">
                 {t("chat.title")}
               </h1>
-              <span className="text-[9px] font-bold tracking-wider bg-primary/15 text-primary rounded-full px-2 py-0.5">
-                PRO
-              </span>
+              <GlassBadge className="bg-primary! text-white w-14! text-[10px]">PRO</GlassBadge>
             </div>
             <p className="text-xs text-black/55 flex items-center gap-1.5 truncate mt-0.5">
               <span className="size-1.5 rounded-full bg-primary animate-pulse shrink-0" />
@@ -608,21 +604,21 @@ export function ChatPage() {
           )}
 
           {allMessages.length > 0 && canAccessAI && (
-            <button
-              type="button"
-              className="pressable size-10 rounded-full glass flex items-center justify-center text-black/55 hover:text-destructive"
+            <GlassButton
+              size="md"
+              className="w-10 px-0! shrink-0"
               onClick={() => setShowClearConfirm(true)}
               title={t("chat.clearChat")}
-            >
-              <RotateCcw className="size-4" />
-            </button>
+              aria-label={t("chat.clearChat")}
+              icon={<RotateCcw className="size-4" />}
+            />
           )}
         </div>
       </header>
 
       {/* Campaign Expiry Banner */}
       {isCampaignAiActive && campaignAiExpirationDate && (
-        <div className="mx-4 mt-3 glass-card px-4 py-3 flex items-center justify-between gap-3 z-10 shrink-0">
+        <GlassCard className="mx-4 mt-3 px-4 py-3 flex items-center justify-between gap-3 z-10 shrink-0 animate-in fade-in slide-in-from-top-2 duration-500">
           <div className="flex items-center gap-2.5 min-w-0">
             <Gift className="size-4 text-primary shrink-0" />
             <p className="text-xs text-black/55 truncate">
@@ -638,17 +634,17 @@ export function ChatPage() {
               </strong>
             </p>
           </div>
-          <span className="bg-primary/15 text-primary text-[10px] font-bold rounded-full shrink-0 py-1 px-2.5">
+          <span className="bg-primary/15 border border-primary/20 text-primary text-[10px] font-bold rounded-full shrink-0 py-1 px-2.5">
             {t("chat.campaignBadge")}
           </span>
-        </div>
+        </GlassCard>
       )}
 
       {/* Main Container */}
       {!canAccessAI ? (
         <div className="flex-1 flex flex-col items-center justify-center p-5">
-          <div className="glass-card p-8 text-center space-y-6 max-w-sm w-full">
-            <div className="size-[72px] rounded-full bg-black mx-auto flex items-center justify-center shadow-[0_16px_40px_rgba(0,0,0,0.20)] text-white">
+          <GlassCard className="p-8 text-center space-y-6 max-w-sm w-full animate-in fade-in zoom-in-95 duration-500 [animation-fill-mode:backwards]">
+            <div className="size-[72px] rounded-full bg-[linear-gradient(160deg,#262626,#000000)] mx-auto flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_16px_40px_rgba(0,0,0,0.20)] text-white animate-in zoom-in-75 duration-500 [animation-delay:100ms] [animation-fill-mode:backwards]">
               <Lock className="size-8" />
             </div>
             <div className="space-y-2">
@@ -658,15 +654,17 @@ export function ChatPage() {
               </p>
               <p className="text-[13px] font-semibold uppercase tracking-[0.02em] text-primary pt-1">{t("chat.exclusivePlans")}</p>
             </div>
-            <Button
+            <GlassButton
               asChild
-              className="pressable w-full h-14 rounded-full bg-primary text-white hover:bg-primary/95 text-[15px] font-semibold"
+              material="tinted"
+              size="lg"
+              icon={<Crown className="size-5" />}
+              iconPosition="start"
+              className="w-full bg-primary text-white text-[15px]"
             >
-              <Link to="/premium">
-                <Crown className="size-5 mr-2" /> {t("chat.unlockPremium")}
-              </Link>
-            </Button>
-          </div>
+              <Link to="/premium">{t("chat.unlockPremium")}</Link>
+            </GlassButton>
+          </GlassCard>
         </div>
       ) : (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
@@ -675,7 +673,7 @@ export function ChatPage() {
             {allMessages.length === 0 && !loadingMsgs ? (
               <div className="flex flex-col items-center justify-center min-h-full text-center py-6 space-y-6 animate-in fade-in duration-300">
                 <div className="space-y-4">
-                  <SarAiAvatar size={84} withAura className="mx-auto" />
+                  <SarAiAvatar size={84} withAura className="mx-auto animate-in fade-in zoom-in-90 duration-500 [animation-fill-mode:backwards]" />
                   <div className="space-y-1.5 max-w-xs mx-auto">
                     <h3 className="ios-title text-black">
                       {t("chat.helloUser", { name: profile?.nome || "atleta" })}
@@ -691,12 +689,21 @@ export function ChatPage() {
                   {quickPrompts.map((qp, idx) => {
                     const Icon = qp.icon;
                     return (
-                      <button
+                      <GlassCard
                         key={idx}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => sendMessage(qp.prompt)}
-                        className="pressable glass-card p-4 text-left flex items-start gap-3"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            sendMessage(qp.prompt);
+                          }
+                        }}
+                        style={{ animationDelay: `${120 + idx * 70}ms` }}
+                        className="pressable group cursor-pointer p-4 text-left flex items-start gap-3 transition-all duration-300 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards]"
                       >
-                        <div className="size-9 rounded-full bg-black/[0.05] text-black flex items-center justify-center shrink-0">
+                        <div className="size-9 rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] text-black flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110">
                           <Icon className="size-4" />
                         </div>
                         <div className="min-w-0 pt-0.5">
@@ -707,7 +714,7 @@ export function ChatPage() {
                             {qp.prompt}
                           </p>
                         </div>
-                      </button>
+                      </GlassCard>
                     );
                   })}
                 </div>
@@ -731,7 +738,7 @@ export function ChatPage() {
                 className="flex justify-start items-end gap-2.5"
               >
                 <SarAiAvatar size={32} isThinking={true} className="shrink-0" />
-                <div className="glass rounded-[24px] rounded-bl-[6px] px-4 py-3 flex items-center gap-1.5">
+                <div className="border border-black/[0.06] bg-[linear-gradient(160deg,rgba(255,255,255,0.94),rgba(255,255,255,0.68))] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_10px_28px_rgba(0,0,0,0.07)] rounded-[24px] rounded-bl-[6px] px-4 py-3 flex items-center gap-1.5">
                   <span className="size-1.5 bg-primary rounded-full animate-bounce" />
                   <span className="size-1.5 bg-primary rounded-full animate-bounce [animation-delay:0.2s]" />
                   <span className="size-1.5 bg-primary rounded-full animate-bounce [animation-delay:0.4s]" />
@@ -749,11 +756,11 @@ export function ChatPage() {
           <div className="px-4 pt-2 shrink-0 pb-[max(16px,env(safe-area-inset-bottom,16px))]">
             <div className="space-y-2.5">
               {selectedImage && (
-                <div className="relative inline-block ml-1">
+                <div className="relative inline-block ml-1 animate-in fade-in zoom-in-90 duration-300">
                   <img
                     src={selectedImage}
                     alt="Preview"
-                    className="size-16 rounded-[20px] object-cover border border-black/[0.08]"
+                    className="size-16 rounded-[20px] object-cover border border-black/[0.08] shadow-[0_12px_28px_rgba(0,0,0,0.16)]"
                   />
                   <button
                     onClick={() => setSelectedImage(null)}
@@ -763,7 +770,7 @@ export function ChatPage() {
                   </button>
                 </div>
               )}
-              <div className="glass-strong rounded-full p-1.5 pl-2 flex items-center gap-1 shadow-[0_18px_44px_rgba(0,0,0,0.14)]">
+              <div className="flex items-center gap-2">
                 <input
                   type="file"
                   accept="image/png, image/jpeg"
@@ -771,40 +778,43 @@ export function ChatPage() {
                   className="hidden"
                   onChange={handleImageSelect}
                 />
-                <button
-                  type="button"
+                <GlassButton
+                  size="md"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={sending}
-                  className="pressable size-11 rounded-full flex items-center justify-center shrink-0 text-black/55 hover:text-black hover:bg-black/[0.05] disabled:opacity-40"
+                  icon={<ImageIcon className="size-5" />}
+                  className="size-11! px-0! shrink-0"
                   title="Enviar foto (PNG ou JPEG)"
-                >
-                  <ImageIcon className="size-5" />
-                </button>
-
-                <Input
-                  ref={inputRef}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder={t("chat.placeholder")}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      sendMessage();
-                    }
-                  }}
-                  disabled={sending}
-                  className="bg-transparent border-0 shadow-none focus-visible:ring-0 focus-visible:outline-none text-black text-[15px] h-11 flex-1 px-1.5 placeholder:text-black/40"
+                  aria-label="Enviar foto (PNG ou JPEG)"
                 />
 
-                <button
-                  type="button"
+                <div className="flex-1 min-w-0">
+                  <GlassInput
+                    size="lg"
+                    clearable={false}
+                    value={input}
+                    onValueChange={setInput}
+                    placeholder={t("chat.placeholder")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        sendMessage();
+                      }
+                    }}
+                    disabled={sending}
+                    className="w-full"
+                  />
+                </div>
+
+                <GlassButton
+                  material="tinted"
+                  size="md"
                   onClick={() => sendMessage()}
                   disabled={sending || (!input.trim() && !selectedImage)}
-                  className="pressable size-11 rounded-full bg-primary text-white flex items-center justify-center shrink-0 disabled:opacity-30"
+                  icon={<SendIcon className="size-5" />}
+                  className="size-11! px-0! shrink-0 bg-primary text-white"
                   aria-label={t("chat.send")}
-                >
-                  <SendIcon className="size-5" />
-                </button>
+                />
               </div>
             </div>
           </div>
@@ -819,7 +829,7 @@ export function ChatPage() {
             <DialogDescription>{t("chat.clearChatDesc")}</DialogDescription>
           </DialogHeader>
 
-          <div className="size-14 rounded-full bg-destructive/15 text-destructive flex items-center justify-center mx-auto mb-1">
+          <div className="size-14 rounded-full bg-destructive/15 border border-destructive/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] text-destructive flex items-center justify-center mx-auto mb-1 animate-in zoom-in-75 duration-300">
             <Trash2 className="size-6" />
           </div>
 
@@ -829,20 +839,17 @@ export function ChatPage() {
           </p>
 
           <div className="grid grid-cols-2 gap-2.5 mt-5">
-            <Button
-              variant="outline"
-              className="pressable rounded-full h-12 border-black/[0.08] bg-black/[0.04] hover:bg-black/[0.05] hover:text-black font-semibold"
-              onClick={() => setShowClearConfirm(false)}
-            >
+            <GlassButton size="lg" className="w-full" onClick={() => setShowClearConfirm(false)}>
               {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              className="pressable rounded-full h-12 font-semibold"
+            </GlassButton>
+            <GlassButton
+              material="tinted"
+              size="lg"
+              className="w-full bg-destructive text-white"
               onClick={handleClearHistory}
             >
               {t("chat.clearConfirmBtn")}
-            </Button>
+            </GlassButton>
           </div>
         </DialogContent>
       </Dialog>
@@ -857,7 +864,7 @@ export function ChatPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="size-14 rounded-full bg-black/[0.05] text-black flex items-center justify-center mx-auto mb-1">
+          <div className="size-14 rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] text-black flex items-center justify-center mx-auto mb-1 animate-in zoom-in-75 duration-300">
             <Zap className="size-6" />
           </div>
 
@@ -867,21 +874,23 @@ export function ChatPage() {
           </p>
 
           <div className="space-y-2.5 mt-5">
-            <Button
+            <GlassButton
               asChild
-              className="pressable w-full rounded-full h-12 bg-primary text-white hover:bg-primary/95 font-semibold text-[15px]"
+              material="tinted"
+              size="lg"
+              icon={<Crown className="size-4" />}
+              iconPosition="start"
+              className="w-full bg-primary text-white text-[15px]"
             >
-              <Link to="/premium">
-                <Crown className="size-4 mr-1.5" /> {t("chat.upgradeUnlimited")}
-              </Link>
-            </Button>
-            <Button
-              variant="outline"
-              className="pressable w-full rounded-full h-11 border-black/[0.08] bg-black/[0.04] hover:bg-black/[0.05] hover:text-black text-[13px] font-semibold"
+              <Link to="/premium">{t("chat.upgradeUnlimited")}</Link>
+            </GlassButton>
+            <GlassButton
+              size="lg"
+              className="w-full text-[13px]"
               onClick={() => setShowLimitModal(false)}
             >
               {t("chat.understood")}
-            </Button>
+            </GlassButton>
           </div>
         </DialogContent>
       </Dialog>

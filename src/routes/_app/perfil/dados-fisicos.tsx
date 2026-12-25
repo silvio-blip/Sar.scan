@@ -2,9 +2,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@/lib/strings";
@@ -40,65 +40,78 @@ function DadosPage() {
   return (
     <div className="space-y-7 pb-4 animate-in fade-in duration-500">
       <header className="space-y-4 pt-1">
-        <Link
-          to="/perfil"
-          className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
-        >
-          <ArrowLeft className="size-5" />
-        </Link>
+        <GlassButton asChild aria-label={t("common.back")} className="text-neutral-900" style={{ width: 44, height: 44, padding: 0 }}>
+          <Link to="/perfil">
+            <ArrowLeft className="size-5" />
+          </Link>
+        </GlassButton>
         <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">{t("subpages.physicalData.title")}</h1>
       </header>
 
-      <div className="space-y-5">
+      <GlassCard className="p-5">
+        <div className="space-y-5">
         <div className="space-y-2">
           <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
             {t("subpages.physicalData.age")}
           </Label>
-          <Input
+          <GlassInput
             type="number"
             inputMode="decimal"
-            value={idade}
-            onChange={(e) => setIdade(+e.target.value)}
-            className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
+            size="lg"
+            clearable={false}
+            value={String(idade)}
+            onValueChange={(value) => setIdade(+value)}
+            className="w-full"
+            inputClassName="font-medium"
           />
         </div>
         <div className="space-y-2">
           <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
             {t("subpages.physicalData.weight")}
           </Label>
-          <Input
+          <GlassInput
             type="number"
             inputMode="decimal"
-            value={peso}
-            onChange={(e) => setPeso(+e.target.value)}
-            className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
+            size="lg"
+            clearable={false}
+            value={String(peso)}
+            onValueChange={(value) => setPeso(+value)}
+            className="w-full"
+            inputClassName="font-medium"
           />
         </div>
         <div className="space-y-2">
           <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
             {t("subpages.physicalData.height")}
           </Label>
-          <Input
+          <GlassInput
             type="number"
             inputMode="decimal"
-            value={altura}
-            onChange={(e) => setAltura(+e.target.value)}
-            className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
+            size="lg"
+            clearable={false}
+            value={String(altura)}
+            onValueChange={(value) => setAltura(+value)}
+            className="w-full"
+            inputClassName="font-medium"
           />
         </div>
-      </div>
+        </div>
+      </GlassCard>
 
-      <Button
-        className="pressable w-full h-[54px] rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-[15px] font-semibold shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
+      <GlassButton
+        material="tinted"
+        size="lg"
+        className="w-full bg-primary text-[15px] text-primary-foreground"
+        style={{ height: 54 }}
         onClick={save}
         disabled={saving}
       >
         {saving ? (
-          <Loader2 className="size-4 animate-spin mr-2" />
+          <Loader2 className="size-4 animate-spin" />
         ) : (
           t("subpages.physicalData.save")
         )}
-      </Button>
+      </GlassButton>
     </div>
   );
 }

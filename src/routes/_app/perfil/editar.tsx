@@ -2,9 +2,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import React, { useState, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ArrowLeft, Camera, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -141,12 +141,11 @@ function EditarPerfil() {
   return (
     <div className="space-y-7 pb-4 animate-in fade-in duration-500">
       <header className="space-y-4 pt-1">
-        <Link
-          to="/perfil"
-          className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
-        >
-          <ArrowLeft className="size-5" />
-        </Link>
+        <GlassButton asChild aria-label={t("common.back")} className="text-neutral-900" style={{ width: 44, height: 44, padding: 0 }}>
+          <Link to="/perfil">
+            <ArrowLeft className="size-5" />
+          </Link>
+        </GlassButton>
         <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">{t("editProfile.title")}</h1>
       </header>
 
@@ -158,9 +157,12 @@ function EditarPerfil() {
               {initials}
             </AvatarFallback>
           </Avatar>
-          <button
+          <GlassButton
+            material="tinted"
             onClick={handleAvatarPick}
-            className="pressable absolute bottom-0.5 right-0.5 flex size-10 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-4 ring-white disabled:opacity-60"
+            aria-label={t("editProfile.changePhoto")}
+            className="absolute bottom-0.5 right-0.5 bg-primary text-primary-foreground ring-4 ring-white"
+            style={{ width: 40, height: 40, padding: 0 }}
             disabled={uploading}
           >
             {uploading ? (
@@ -168,7 +170,7 @@ function EditarPerfil() {
             ) : (
               <Camera className="size-5" />
             )}
-          </button>
+          </GlassButton>
           <input
             ref={fileRef}
             type="file"
@@ -177,12 +179,17 @@ function EditarPerfil() {
             onChange={onPickFile}
           />
         </div>
-        <p className="text-sm font-medium text-primary">
+        <GlassButton
+          size="sm"
+          onClick={handleAvatarPick}
+          disabled={uploading}
+          className="text-sm text-primary"
+        >
           {t("editProfile.changePhoto")}
-        </p>
+        </GlassButton>
       </div>
 
-      <div className="space-y-5">
+      <GlassCard className="p-5">
         <div className="space-y-2">
           <Label
             htmlFor="nome"
@@ -190,33 +197,29 @@ function EditarPerfil() {
           >
             {t("editProfile.name")}
           </Label>
-          <Input
+          <GlassInput
             id="nome"
+            size="lg"
             value={nome}
-            onChange={(e) => setNome(e.target.value)}
-            className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
+            onValueChange={(value) => setNome(value)}
+            clearLabel={t("common.close")}
+            className="w-full"
+            inputClassName="font-medium"
           />
         </div>
-        <div className="space-y-2">
-          <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
-            {t("editProfile.email")}
-          </Label>
-          <Input
-            value={profile?.email ?? ""}
-            disabled
-            className="glass-pill h-[52px] px-5 text-[15px] font-medium text-black/55 opacity-70 shadow-none md:text-[15px]"
-          />
-        </div>
-      </div>
+      </GlassCard>
 
-      <Button
-        className="pressable w-full h-[54px] rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-[15px] font-semibold shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
+      <GlassButton
+        material="tinted"
+        size="lg"
+        className="w-full bg-primary text-[15px] text-primary-foreground"
+        style={{ height: 54 }}
         onClick={save}
         disabled={saving}
       >
-        {saving && <Loader2 className="size-4 animate-spin mr-2" />}
+        {saving && <Loader2 className="size-4 animate-spin" />}
         {t("editProfile.save")}
-      </Button>
+      </GlassButton>
     </div>
   );
 }

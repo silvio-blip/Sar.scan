@@ -14,7 +14,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Camera, Search, User, Sparkles, ShoppingBag, Loader2 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import GlassSurface from "@/components/GlassSurface";
+import { PageElastic } from "@/components/page-elastic";
 import { App } from "@capacitor/app";
 import { useTranslation } from "@/lib/strings";
 
@@ -68,10 +68,11 @@ function AppLayout() {
   const router = useRouter();
   const navigate = useNavigate();
 
+  // Scanner ao centro, destacado; a ordem visual é também a do swipe.
   const tabs = [
-    { to: "/scanner", label: t("nav.scanner"), Icon: Camera },
     { to: "/buscar", label: t("nav.search"), Icon: Search },
     { to: "/premium", label: t("nav.shop"), Icon: ShoppingBag },
+    { to: "/scanner", label: t("nav.scanner"), Icon: Camera },
     { to: "/perfil", label: t("nav.profile"), Icon: User },
     { to: "/chat", label: t("nav.chat"), Icon: Sparkles },
   ] as const;
@@ -85,6 +86,10 @@ function AppLayout() {
   });
   const isTopLevel = ROOT_ALLOWED_PATHS.has(loc.pathname);
   const isChatRoute = loc.pathname.startsWith("/chat");
+  const isScannerRoute = loc.pathname.startsWith("/scanner");
+  // Elástico nas páginas internas, exceto scanner (home/câmara intocada)
+  // e chat (scroll interno e composer próprios, quebraria com o gesto).
+  const isElasticDisabled = isScannerRoute || isChatRoute;
 
   // Bottom navigation is hidden on chat page (which has its own back button)
   const isNavVisible = !isChatRoute;
@@ -193,15 +198,18 @@ function AppLayout() {
       mode = isTall ? "infinite" : "buttons";
     }
 
+    // Barra sólida ancorada em baixo: --android-nav-bottom é o respiro
+    // interior sob os labels (além da safe-area) e --main-padding-bottom
+    // reserva a altura da barra + scanner elevado no fim do conteúdo.
     const root = document.documentElement;
     if (mode === "buttons") {
-      root.style.setProperty("--android-bottom-offset", "16px");
-      root.style.setProperty("--android-nav-bottom", "16px");
-      root.style.setProperty("--main-padding-bottom", "110px");
+      root.style.setProperty("--android-bottom-offset", "8px");
+      root.style.setProperty("--android-nav-bottom", "8px");
+      root.style.setProperty("--main-padding-bottom", "100px");
     } else {
-      root.style.setProperty("--android-bottom-offset", "28px");
-      root.style.setProperty("--android-nav-bottom", "28px");
-      root.style.setProperty("--main-padding-bottom", "130px");
+      root.style.setProperty("--android-bottom-offset", "14px");
+      root.style.setProperty("--android-nav-bottom", "14px");
+      root.style.setProperty("--main-padding-bottom", "108px");
     }
   }, []);
 
@@ -318,23 +326,29 @@ function AppLayout() {
         <div
           className={`w-full flex-1 flex flex-col min-h-0 ${isChatRoute ? "px-0" : "px-3.5 sm:px-5"}`}
         >
-          <Suspense
-            fallback={
-              <div className="flex-1 grid place-items-center py-24">
-                <Loader2 className="size-8 animate-spin text-primary" />
-              </div>
-            }
-          >
-            <Outlet />
-          </Suspense>
+          <PageElastic disabled={isElasticDisabled} resetKey={loc.pathname}>
+            <Suspense
+              fallback={
+                <div className="flex-1 grid place-items-center py-24">
+                  <Loader2 className="size-8 animate-spin text-primary" />
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
+          </PageElastic>
         </div>
       </main>
 
-      {/* Bottom Navigation Bar */}
+      {/* Barra de navegação inferior: sólida branca, sem vidro.
+          Proporção 70% branco / 20% preto / 10% verde existente (#2E4A3B):
+          fundo branco, ícones+labels pretos, verde só no ativo e no
+          scanner central elevado. Ancorada em baixo, alinhada com a
+          coluna de 500px, safe-area no respiro inferior. */}
       <motion.nav
         initial={false}
         animate={{
-          y: isNavVisible ? 0 : 130,
+          y: isNavVisible ? 0 : 160,
           opacity: isNavVisible ? 1 : 0,
           pointerEvents: isNavVisible ? "auto" : "none",
         }}
@@ -344,26 +358,21 @@ function AppLayout() {
           damping: 32,
           mass: 0.45,
         }}
-        style={{
-          bottom:
-            "max(var(--android-nav-bottom, 20px), calc(var(--android-nav-bottom, 20px) + env(safe-area-inset-bottom, 0px)))",
-        }}
-        className="fixed left-1/2 -translate-x-1/2 z-40 w-[min(94vw,440px)] px-2 transform-gpu"
+        className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[500px] transform-gpu"
       >
-        <GlassSurface
-          width="100%"
-          height="auto"
-          borderRadius={32}
-          backgroundOpacity={0.15}
-          saturation={1.2}
-          distortionScale={-80}
-          className="w-full shadow-[0_16px_36px_-6px_rgba(0,0,0,0.18)] overflow-hidden"
+        <div
+          style={{
+            paddingBottom:
+              "calc(var(--android-nav-bottom, 12px) + env(safe-area-inset-bottom, 0px))",
+          }}
+          className="w-full rounded-t-[24px] border-t border-black/[0.08] bg-white text-black shadow-[0_-10px_28px_rgba(0,0,0,0.08)]"
         >
-          <div className="w-full grid grid-cols-5 items-center p-1 relative z-10">
+          <div className="grid w-full grid-cols-5 items-start px-2 pt-2">
             {tabs.map(({ to, Icon, label }) => {
               const active =
                 loc.pathname.startsWith(to) ||
                 (to === "/perfil" && loc.pathname.startsWith("/diario"));
+              const isScanner = to === "/scanner";
               return (
                 <Link
                   key={to}
@@ -376,36 +385,63 @@ function AppLayout() {
                     if (to === "/buscar") router.preloadRoute({ to: "/buscar" });
                   }}
                   aria-label={label}
-                  className={`relative flex items-center justify-center h-12 rounded-[20px] transition-all duration-150 transform-gpu active:scale-95 ${
-                    active
-                      ? "text-white"
-                      : "text-black dark:text-black opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10"
-                  }`}
+                  aria-current={active ? "page" : undefined}
+                  className="group relative flex flex-col items-center gap-1 rounded-2xl px-1 py-1 outline-none transition-transform duration-150 transform-gpu active:scale-95 focus-visible:ring-2 focus-visible:ring-primary/50"
                 >
-                  {active && (
-                    <motion.div
-                      layoutId="active-navbar-indicator"
-                      className="absolute inset-0 bg-primary rounded-[20px] shadow-[0_4px_12px_rgba(0,0,0,0.15)]"
-                      transition={{
-                        type: "spring",
-                        stiffness: 460,
-                        damping: 34,
-                        mass: 0.4,
-                      }}
-                    />
+                  {isScanner ? (
+                    <span
+                      className={`-mt-6 grid size-14 place-items-center rounded-full bg-primary text-white ring-4 ring-white transition-shadow duration-150 ${
+                        active
+                          ? "shadow-[0_10px_24px_rgba(46,74,59,0.45)] outline-2 outline-offset-2 outline-primary/40"
+                          : "shadow-[0_8px_20px_rgba(46,74,59,0.35)] group-hover:shadow-[0_10px_24px_rgba(46,74,59,0.45)]"
+                      }`}
+                    >
+                      <Icon className="size-6" strokeWidth={2.4} />
+                    </span>
+                  ) : (
+                    <span className="relative grid h-7 w-12 place-items-center">
+                      {active && (
+                        <motion.span
+                          layoutId="active-navbar-indicator"
+                          className="absolute inset-0 rounded-full bg-primary/10"
+                          transition={{
+                            type: "spring",
+                            stiffness: 460,
+                            damping: 34,
+                            mass: 0.4,
+                          }}
+                        />
+                      )}
+                      <Icon
+                        className={`relative z-10 size-[22px] transition-colors duration-150 ${
+                          active ? "text-primary" : "text-black/55 group-hover:text-black"
+                        }`}
+                        strokeWidth={active ? 2.6 : 2.1}
+                      />
+                    </span>
                   )}
-                  <Icon
-                    className={`relative z-10 size-5 transition-transform duration-150 ${
-                      active ? "text-white" : "text-black dark:text-black"
+                  <span
+                    className={`max-w-full truncate text-[11px] leading-none transition-colors duration-150 ${
+                      active
+                        ? "font-semibold text-primary"
+                        : isScanner
+                          ? "font-semibold text-black/70"
+                          : "font-medium text-black/55 group-hover:text-black"
                     }`}
-                    strokeWidth={active ? 2.8 : 2.2}
-                    color={active ? "#ffffff" : "#000000"}
+                  >
+                    {label}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`size-1 rounded-full transition-opacity duration-150 ${
+                      active ? "bg-primary opacity-100" : "bg-transparent opacity-0"
+                    }`}
                   />
                 </Link>
               );
             })}
           </div>
-        </GlassSurface>
+        </div>
       </motion.nav>
     </div>
   );

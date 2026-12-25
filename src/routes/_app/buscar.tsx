@@ -3,7 +3,8 @@ import { useMemo, useState, useCallback, memo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
-import { Button } from "@/components/ui/button";
+import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
+import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { Search, Sparkles, Loader2, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { NutritionModal, type NutritionFood } from "@/components/nutrition-modal";
@@ -42,9 +43,9 @@ const FoodListItem = memo(function FoodListItem({
   return (
     <button
       onClick={handleClick}
-      className="content-auto-item pressable w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors flex items-center gap-4 text-left"
+      className="content-auto-item pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors flex items-center gap-4 text-left"
     >
-      <div className="size-12 shrink-0 rounded-2xl bg-black/[0.05] border border-black/[0.06] flex items-center justify-center text-2xl">
+      <div className="size-12 shrink-0 rounded-2xl border border-white/70 bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_8px_20px_rgba(0,0,0,0.06)] flex items-center justify-center text-2xl transition-transform duration-300 group-hover:scale-105">
         <FoodIcon name={food.nome} sizeClassName="text-2xl" />
       </div>
 
@@ -57,11 +58,11 @@ const FoodListItem = memo(function FoodListItem({
         </span>
       </div>
 
-      <span className="shrink-0 text-right">
+      <span className="shrink-0 rounded-[16px] px-3 py-1.5 text-center border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
         <span className="block font-semibold text-black">{Math.round(food.cal)}</span>
         <span className="block text-xs text-black/55">kcal</span>
       </span>
-      <ChevronRight className="size-5 text-black/35 shrink-0" />
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] transition-transform duration-300 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
     </button>
   );
 });
@@ -230,7 +231,7 @@ export function BuscarPage() {
 
   return (
     <div className="space-y-5 pb-8 select-none">
-      <header className="pt-1">
+      <header className="pt-1 animate-in fade-in slide-in-from-top-2 duration-500 [animation-fill-mode:backwards]">
         <h1 className="ios-large-title text-black">{t("search.title")}</h1>
         <p className="text-sm text-black/55 mt-1">
           {t("search.foodsCount", {
@@ -241,32 +242,19 @@ export function BuscarPage() {
       </header>
 
       {/* Sticky search, categories and AI action */}
-      <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 space-y-3">
-        <div className="glass-strong rounded-full flex items-center gap-3 h-[52px] px-5 shadow-[0_16px_40px_rgba(0,0,0,0.14)] focus-within:ring-2 ring-primary/25 transition-shadow">
-          <Search className="size-5 text-black/55 shrink-0" strokeWidth={2.2} />
-          <input
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setVariants(null);
-            }}
-            placeholder={t("search.placeholder")}
-            className="flex-1 min-w-0 bg-transparent border-none outline-none text-base text-black placeholder:text-black/40"
-          />
-          {q.trim() && (
-            <button
-              type="button"
-              onClick={() => {
-                setQ("");
-                setVariants(null);
-              }}
-              aria-label="✕"
-              className="pressable size-7 rounded-full bg-black/[0.06] text-black/55 hover:text-black flex items-center justify-center text-xs shrink-0"
-            >
-              ✕
-            </button>
-          )}
-        </div>
+      <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
+        <GlassInput
+          size="lg"
+          value={q}
+          onValueChange={(value) => {
+            setQ(value);
+            setVariants(null);
+          }}
+          placeholder={t("search.placeholder")}
+          clearLabel="Limpar pesquisa"
+          start={<Search className="size-5" strokeWidth={2.2} />}
+          className="w-full"
+        />
 
         {/* Quick Category Chips with gesture stop propagation */}
         <div
@@ -277,58 +265,57 @@ export function BuscarPage() {
           onTouchEnd={(e) => e.stopPropagation()}
           className="no-swipe flex items-center gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 py-0.5 touch-pan-x"
         >
-          {FOOD_CATEGORIES.map((cat) => {
-            const isSelected = selectedCategory === cat.id;
-            const categoryLabel = t(`search.categories.${cat.id}`) || cat.label;
-
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => {
-                  setSelectedCategory(cat.id);
-                  setVariants(null);
-                }}
-                className={`pressable inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-sm font-semibold shrink-0 transition-colors ${
-                  isSelected
-                    ? "bg-primary text-white"
-                    : "glass-pill text-black/85"
-                }`}
-              >
-                <span className="text-sm leading-none">{cat.emoji}</span>
-                <span>{categoryLabel}</span>
-              </button>
-            );
-          })}
+          <GlassTabs
+            aria-label="Categorias"
+            size="lg"
+            value={selectedCategory}
+            onValueChange={(category) => {
+              setSelectedCategory(category);
+              setVariants(null);
+            }}
+            highlightClassName="bg-primary/30"
+            options={FOOD_CATEGORIES.map((cat) => ({
+              value: cat.id,
+              label: t(`search.categories.${cat.id}`) || cat.label,
+              icon: <span className="text-sm leading-none">{cat.emoji}</span>,
+            }))}
+          />
         </div>
 
         {q.trim() && (
-          <Button
+          <GlassButton
+            material="tinted"
+            size="lg"
             onClick={buscarIA}
             disabled={aiBusy}
-            className="pressable w-full h-[52px] rounded-full bg-primary text-white hover:bg-primary/90 font-semibold text-[15px] shadow-none"
+            icon={
+              aiBusy ? (
+                <Loader2 className="size-5 animate-spin" />
+              ) : (
+                <Sparkles className="size-5" />
+              )
+            }
+            iconPosition="start"
+            className="w-full bg-primary text-white animate-in fade-in slide-in-from-bottom-2"
           >
-            {aiBusy ? (
-              <Loader2 className="size-5 animate-spin mr-2" />
-            ) : (
-              <Sparkles className="size-5 mr-2" />
-            )}
             {t("search.aiSearch")}: "{q}"
-          </Button>
+          </GlassButton>
         )}
 
         {variants && (
-          <button
+          <GlassButton
+            size="md"
             onClick={() => setVariants(null)}
-            className="pressable text-sm font-semibold text-primary block px-1"
+            className="animate-in fade-in slide-in-from-bottom-1 duration-300"
           >
             {t("search.backToCategories")}
-          </button>
+          </GlassButton>
         )}
       </div>
 
       {isLoading && (
-        <div className="glass-card overflow-hidden divide-y divide-black/[0.07]" aria-hidden>
+        <GlassCard className="overflow-hidden animate-in fade-in duration-500" aria-hidden>
+          <div className="divide-y divide-black/[0.07]">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="flex items-center gap-4 px-5 py-4 animate-pulse">
               <div className="size-12 rounded-2xl bg-black/[0.07] shrink-0" />
@@ -338,39 +325,42 @@ export function BuscarPage() {
               </div>
             </div>
           ))}
-        </div>
+          </div>
+        </GlassCard>
       )}
 
       {visibleList.length > 0 && (
-        <div className="glass-card overflow-hidden divide-y divide-black/[0.07]">
-          {visibleList.map((f, i) => (
-            <FoodListItem
-              key={`${f.nome}-${i}`}
-              food={f}
-              onSelect={setSelected}
-              lang={lang}
-              translateFoodName={translateFoodName}
-            />
-          ))}
-        </div>
+        <GlassCard className="overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:120ms] [animation-fill-mode:backwards]">
+          <div className="divide-y divide-black/[0.07]">
+            {visibleList.map((f, i) => (
+              <FoodListItem
+                key={`${f.nome}-${i}`}
+                food={f}
+                onSelect={setSelected}
+                lang={lang}
+                translateFoodName={translateFoodName}
+              />
+            ))}
+          </div>
+        </GlassCard>
       )}
 
       {displayLimit < showList.length && (
         <div className="text-center">
-          <button
-            type="button"
-            className="glass-pill pressable h-11 px-6 font-semibold text-sm text-black"
+          <GlassButton
+            size="lg"
+            className="animate-in fade-in duration-500"
             onClick={() => setDisplayLimit((prev) => prev + 50)}
           >
             {t("search.loadMore", { count: showList.length - displayLimit })}
-          </button>
+          </GlassButton>
         </div>
       )}
 
       {!isLoading && showList.length === 0 && q.trim() && !variants && (
-        <div className="glass-card px-6 py-12 text-center">
+        <GlassCard className="px-6 py-12 text-center animate-in fade-in zoom-in-95 duration-500">
           <p className="text-sm text-black/55">{t("search.noResults")}</p>
-        </div>
+        </GlassCard>
       )}
 
       <NutritionModal food={selected} onClose={() => setSelected(null)} onAdd={adicionar} />

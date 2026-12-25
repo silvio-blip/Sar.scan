@@ -1,7 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-context";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { GlassBadge, GlassButton, GlassCard } from "@/components/liquid-glass";
 import {
   ArrowLeft,
   Crown,
@@ -265,26 +264,25 @@ export function AssinaturaPage() {
       {/* Header */}
       <header className="space-y-4 pt-1">
         <div className="flex items-center justify-between gap-4">
-          <Link
-            to="/perfil"
-            className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
-          >
-            <ArrowLeft className="size-5" />
-          </Link>
-          <Button
-            variant="outline"
+          <GlassButton asChild aria-label={t("common.back")} className="text-neutral-900" style={{ width: 44, height: 44, padding: 0 }}>
+            <Link to="/perfil">
+              <ArrowLeft className="size-5" />
+            </Link>
+          </GlassButton>
+          <GlassButton
             size="sm"
             onClick={handleManualSync}
             disabled={syncing}
-            className="glass-pill pressable h-10 gap-1.5 px-4 text-[13px] font-semibold text-neutral-900 hover:bg-white/90 hover:text-neutral-900"
+            aria-label={t("common.loading")}
+            className="text-neutral-900"
+            style={{ height: 40 }}
           >
             {syncing ? (
               <Loader2 className="size-3.5 animate-spin text-primary" />
             ) : (
               <RefreshCw className="size-3.5 text-primary" />
             )}
-            <span className="hidden sm:inline">{t("common.active")}</span>
-          </Button>
+          </GlassButton>
         </div>
         <div className="space-y-1.5">
           <h1 className="ios-large-title text-neutral-900">{t("subpages.subscriptions.title")}</h1>
@@ -293,21 +291,16 @@ export function AssinaturaPage() {
       </header>
 
       {/* Card Principal de Assinatura */}
-      <Card className="glass-card relative space-y-6 overflow-hidden p-6 text-neutral-900">
+      <GlassCard className="overflow-hidden p-6 text-neutral-900">
+        <div className="space-y-6">
         <div className="flex items-start justify-between gap-4 relative z-10">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="rounded-full bg-primary/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                {planDetails.badge}
-              </span>
-              {isTrial && (
-                <span className="rounded-full bg-primary/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                  {t("shop.freeTrialBadge")}
-                </span>
-              )}
-            </div>
+            {isTrial && (
+              <GlassBadge className="!w-[104px] bg-primary text-[11px] uppercase text-white">
+                {t("shop.freeTrialBadge")}
+              </GlassBadge>
+            )}
             <h2 className="pt-1 text-[22px] font-bold tracking-tight text-neutral-900">{planDetails.title}</h2>
-            <p className="text-sm leading-relaxed text-black/55">{planDetails.description}</p>
           </div>
 
           <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] border border-primary/20 bg-primary/10 text-primary">
@@ -364,23 +357,20 @@ export function AssinaturaPage() {
           </div>
         </div>
 
-        {/* Provedor de Pagamento e Plataforma de Origem */}
-        <div className="flex items-center justify-between rounded-[20px] border border-black/[0.05] bg-black/[0.03] px-4 py-3.5 text-[13px]">
-          <span className="font-medium text-black/55">{t("shop.accountDetails")}</span>
-          <span className="flex items-center gap-1 font-semibold text-neutral-900">
-            {isGooglePlaySub
-              ? "Google Play Billing"
-              : isStripeSub
-                ? "Stripe / Card"
-                : isTrial
-                  ? t("shop.freeTrialBadge")
-                  : planDetails.badge}
-          </span>
+        {(isGooglePlaySub || isStripeSub) && (
+          <div className="flex items-center justify-between rounded-[20px] border border-black/[0.05] bg-black/[0.03] px-4 py-3.5 text-[13px]">
+            <span className="font-medium text-black/55">{t("shop.accountDetails")}</span>
+            <span className="flex items-center gap-1 font-semibold text-neutral-900">
+              {isGooglePlaySub ? "Google Play Billing" : "Stripe / Card"}
+            </span>
+          </div>
+        )}
         </div>
-      </Card>
+      </GlassCard>
 
       {/* Benefícios Inclusos */}
-      <Card className="glass-card space-y-5 p-6 text-neutral-900">
+      <GlassCard className="p-6 text-neutral-900">
+        <div className="space-y-5">
         <h3 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55 flex items-center gap-2">
           <Sparkles className="size-4 text-primary" /> {t("shop.planPerksTitle")}
         </h3>
@@ -422,41 +412,35 @@ export function AssinaturaPage() {
             <div className="text-sm font-medium text-neutral-900">{t("shop.why4Desc")}</div>
           </div>
         </div>
-      </Card>
+        </div>
+      </GlassCard>
 
       {/* Ações de Gestão */}
       <div className="space-y-3">
-        <Button
-          className="pressable w-full h-[54px] rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-[15px] font-semibold shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
+        <GlassButton
           asChild
+          material="tinted"
+          size="lg"
+          className="w-full bg-primary text-[15px] text-primary-foreground"
+          style={{ height: 54 }}
         >
           <Link to="/premium">
             <Zap className="size-[18px]" />
             {hasActiveSub ? t("shop.upgradePlan") : t("shop.subscribeNow")}
           </Link>
-        </Button>
+        </GlassButton>
 
-        {/* Informação para usuários com pacote da Google Play */}
-        {isGooglePlaySub && hasActiveSub && (
-          <div className="glass-card space-y-2 p-5 text-center">
-            <div className="flex items-center justify-center gap-1.5 text-sm font-semibold text-neutral-900">
-              <ShieldCheck className="size-4 text-primary" /> Google Play
-            </div>
-            <p className="text-[13px] leading-relaxed text-black/55">
-              {t("shop.activePerksNote")} ({periodEndFormatted || ""})
-            </p>
-          </div>
-        )}
 
         {/* Botão de Cancelamento ou Reativação apenas para assinaturas Stripe recorrentes */}
         {isStripeSub &&
           hasActiveSub &&
           (isCancelled ? (
-            <Button
-              variant="outline"
+            <GlassButton
+              size="lg"
               onClick={handleReactivateSubscription}
               disabled={reactivating}
-              className="pressable h-[54px] w-full gap-2 rounded-full border-primary/30 bg-primary/[0.07] text-[15px] font-semibold text-primary hover:bg-primary/10 hover:text-primary"
+              className="w-full text-[15px] text-primary"
+              style={{ height: 54 }}
             >
               {reactivating ? (
                 <Loader2 className="size-4 animate-spin text-primary" />
@@ -464,15 +448,16 @@ export function AssinaturaPage() {
                 <RefreshCw className="size-4 text-primary" />
               )}
               {t("shop.subscribeNow")}
-            </Button>
+            </GlassButton>
           ) : (
-            <Button
-              variant="outline"
+            <GlassButton
+              size="lg"
               onClick={() => setShowCancelDialog(true)}
-              className="pressable h-[54px] w-full rounded-full border-destructive/30 bg-transparent text-[15px] font-semibold text-destructive hover:bg-destructive/[0.07] hover:text-destructive"
+              className="w-full text-[15px] text-destructive"
+              style={{ height: 54 }}
             >
               <XCircle className="size-[18px]" /> {t("common.cancel")}
-            </Button>
+            </GlassButton>
           ))}
       </div>
 
@@ -492,28 +477,31 @@ export function AssinaturaPage() {
           </DialogHeader>
 
           <DialogFooter className="flex flex-col gap-2.5 pt-2 sm:flex-col sm:space-x-0">
-            <Button
-              variant="destructive"
+            <GlassButton
+              material="tinted"
+              size="lg"
               disabled={cancelling}
-              className="pressable h-[52px] w-full rounded-full text-[15px] font-semibold"
+              className="w-full bg-destructive text-[15px] text-white"
+              style={{ height: 52 }}
               onClick={() => handleCancelSubscription(false)}
             >
               {cancelling ? (
-                <Loader2 className="size-4 animate-spin mr-2" />
+                <Loader2 className="size-4 animate-spin" />
               ) : (
                 <Check className="size-[18px]" />
               )}
               {t("common.confirm")}
-            </Button>
+            </GlassButton>
 
-            <Button
-              variant="outline"
+            <GlassButton
+              size="lg"
               disabled={cancelling}
-              className="pressable h-[52px] w-full rounded-full border-black/10 bg-white/60 text-[15px] font-semibold text-neutral-900 hover:bg-white/90 hover:text-neutral-900"
+              className="w-full text-[15px] text-neutral-900"
+              style={{ height: 52 }}
               onClick={() => setShowCancelDialog(false)}
             >
               {t("shop.maybeLater")}
-            </Button>
+            </GlassButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

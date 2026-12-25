@@ -2,8 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { ArrowLeft, TrendingDown, Minus, TrendingUp, Loader2, Check } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@/lib/strings";
@@ -57,16 +56,16 @@ function ObjetivoPage() {
   return (
     <div className="space-y-7 pb-4 animate-in fade-in duration-500">
       <header className="space-y-4 pt-1">
-        <Link
-          to="/perfil"
-          className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
-        >
-          <ArrowLeft className="size-5" />
-        </Link>
+        <GlassButton asChild aria-label={t("common.back")} className="text-neutral-900" style={{ width: 44, height: 44, padding: 0 }}>
+          <Link to="/perfil">
+            <ArrowLeft className="size-5" />
+          </Link>
+        </GlassButton>
         <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">{t("subpages.objective.title")}</h1>
       </header>
 
-      <Card className="glass-card divide-y divide-black/[0.06] overflow-hidden text-neutral-900">
+      <GlassCard className="overflow-hidden text-neutral-900">
+        <div className="divide-y divide-black/[0.06]">
         {objs.map(({ id, label, sub, Icon }) => {
           const active = objetivo === id;
           return (
@@ -102,15 +101,19 @@ function ObjetivoPage() {
             </button>
           );
         })}
-      </Card>
+        </div>
+      </GlassCard>
 
-      <Button
-        className="pressable w-full h-[54px] rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-[15px] font-semibold shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
+      <GlassButton
+        material="tinted"
+        size="lg"
+        className="w-full bg-primary text-[15px] text-primary-foreground"
+        style={{ height: 54 }}
         onClick={save}
         disabled={saving}
       >
-        {saving ? <Loader2 className="size-4 animate-spin mr-2" /> : t("subpages.objective.save")}
-      </Button>
+        {saving ? <Loader2 className="size-4 animate-spin" /> : t("subpages.objective.save")}
+      </GlassButton>
     </div>
   );
 }

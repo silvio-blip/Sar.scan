@@ -16,7 +16,8 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { toast } from "sonner";
-import { Switch } from "@/components/ui/switch";
+import { GlassButton } from "@/components/liquid-glass";
+import { Switch } from "@/components/liquid-glass/controls/Switch";
 import { useTranslation } from "@/lib/strings";
 
 interface WaterReminderSchedulerProps {
@@ -257,15 +258,11 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
           <Droplet className="size-5" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="font-medium text-base text-black flex items-center gap-2 flex-wrap">
+          <div className="font-medium text-base text-black">
             {t("waterReminder.title")}
-            <span className="text-[11px] bg-black/[0.05] text-black/60 rounded-full px-2 py-0.5 font-semibold">
-              {t("waterReminder.tag")}
-            </span>
           </div>
-          <p className="text-[13px] text-black/55 mt-0.5">{t("waterReminder.subtitle")}</p>
         </div>
-        <Switch checked={active} onCheckedChange={setActive} />
+        <Switch label="" color="#2E4A3B" checked={active} onChange={setActive} />
       </div>
 
       <AnimatePresence>
@@ -283,27 +280,30 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
                 <Sparkles className="size-3.5 text-black/55" /> {t("waterReminder.presetsTitle")}
               </span>
               <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
+                <GlassButton
+                  size="sm"
                   onClick={() => applyPreset("2h")}
-                  className="glass-pill pressable h-9 px-4 text-[13px] font-semibold text-black"
+                  className="text-[13px] text-black"
+                  style={{ height: 36 }}
                 >
                   {t("waterReminder.preset2h")}
-                </button>
-                <button
-                  type="button"
+                </GlassButton>
+                <GlassButton
+                  size="sm"
                   onClick={() => applyPreset("3h")}
-                  className="glass-pill pressable h-9 px-4 text-[13px] font-semibold text-black"
+                  className="text-[13px] text-black"
+                  style={{ height: 36 }}
                 >
                   {t("waterReminder.preset3h")}
-                </button>
-                <button
-                  type="button"
+                </GlassButton>
+                <GlassButton
+                  size="sm"
                   onClick={() => applyPreset("clear")}
-                  className="glass-pill pressable h-9 px-4 text-[13px] font-semibold text-destructive"
+                  className="text-[13px] text-destructive"
+                  style={{ height: 36 }}
                 >
                   {t("waterReminder.clearAll")}
-                </button>
+                </GlassButton>
               </div>
             </div>
 
@@ -360,22 +360,22 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
                 />
               </div>
 
-              <button
-                type="button"
+              <GlassButton
+                material="tinted"
                 onClick={handleAddTime}
-                className="pressable px-4 h-10 bg-primary text-white hover:bg-primary/90 rounded-full font-semibold text-sm flex items-center gap-1 shrink-0"
+                className="shrink-0 bg-primary text-sm text-white"
               >
                 <Plus className="size-4" /> {t("waterReminder.addTime")}
-              </button>
+              </GlassButton>
             </div>
 
             {/* Test push tools */}
             <div>
-              <button
-                type="button"
+              <GlassButton
                 disabled={isTesting}
                 onClick={handleTestNotification}
-                className="glass-pill pressable w-full h-11 text-black disabled:opacity-50 font-semibold text-sm flex items-center justify-center gap-2"
+                className="w-full text-sm text-black"
+                style={{ height: 44 }}
               >
                 {isTesting ? (
                   <>
@@ -388,7 +388,7 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
                     {t("waterReminder.testButton")}
                   </>
                 )}
-              </button>
+              </GlassButton>
             </div>
           </motion.div>
         )}

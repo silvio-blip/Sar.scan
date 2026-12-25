@@ -1,8 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import { toast } from "sonner";
 import {
   REFERENCE_OBJECTS,
@@ -361,17 +360,16 @@ export function CalibracaoMaoPage() {
     <div className="space-y-6 pb-4">
       {/* Header com Voltar */}
       <header className="space-y-4 pt-1">
-        <button
+        <GlassButton
           onClick={() => navigate({ to: "/perfil" })}
-          className="glass-pill pressable flex size-11 items-center justify-center text-neutral-900"
+          aria-label={t("common.back")}
+          className="text-neutral-900"
+          style={{ width: 44, height: 44, padding: 0 }}
         >
           <ArrowLeft className="size-5" />
-        </button>
+        </GlassButton>
         <div className="space-y-1.5">
-          <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">
-            {t("calibration.title")}
-            <Sparkles className="size-6 shrink-0 text-primary" />
-          </h1>
+          <h1 className="ios-large-title text-neutral-900">{t("calibration.title")}</h1>
           <p className="text-sm leading-relaxed text-black/55">{t("calibration.subtitle")}</p>
         </div>
       </header>
@@ -396,7 +394,8 @@ export function CalibracaoMaoPage() {
             exit={{ opacity: 0, y: -10 }}
             className="space-y-4"
           >
-            <Card className="glass-card space-y-6 p-6 text-neutral-900">
+            <GlassCard className="p-6 text-neutral-900">
+              <div className="space-y-6">
               <div className="mx-auto flex size-16 items-center justify-center rounded-[20px] bg-neutral-100 text-neutral-900">
                 <Ruler className="size-8" />
               </div>
@@ -448,13 +447,17 @@ export function CalibracaoMaoPage() {
                 </div>
               </div>
 
-              <Button
+              <GlassButton
+                material="tinted"
+                size="lg"
                 onClick={() => setStep("select_object")}
-                className="pressable h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+                className="w-full bg-primary text-[15px] text-primary-foreground"
+                style={{ height: 54 }}
               >
                 {t("calibration.startCalibration")} <ChevronRight className="size-4" />
-              </Button>
-            </Card>
+              </GlassButton>
+              </div>
+            </GlassCard>
           </motion.div>
         )}
 
@@ -477,49 +480,34 @@ export function CalibracaoMaoPage() {
             </div>
 
             {/* Responsive Category Tabs */}
-            <div className="glass-pill grid grid-cols-3 gap-1 p-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab("cards")}
-                className={`pressable flex h-10 items-center justify-center gap-1.5 rounded-full px-2 text-[13px] font-semibold transition-colors ${
-                  activeTab === "cards"
-                    ? "bg-white text-neutral-900 shadow-sm"
-                    : "text-black/55 hover:text-neutral-900"
-                }`}
-              >
-                <CreditCard className="size-3.5 shrink-0" />
-                <span className="truncate">{t("calibration.tabCards")}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab("coins")}
-                className={`pressable flex h-10 items-center justify-center gap-1.5 rounded-full px-2 text-[13px] font-semibold transition-colors ${
-                  activeTab === "coins"
-                    ? "bg-white text-neutral-900 shadow-sm"
-                    : "text-black/55 hover:text-neutral-900"
-                }`}
-              >
-                <Coins className="size-3.5 shrink-0" />
-                <span className="truncate">{t("calibration.tabCoins")}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab("all")}
-                className={`pressable flex h-10 items-center justify-center gap-1.5 rounded-full px-2 text-[13px] font-semibold transition-colors ${
-                  activeTab === "all"
-                    ? "bg-white text-neutral-900 shadow-sm"
-                    : "text-black/55 hover:text-neutral-900"
-                }`}
-              >
-                <Grid className="size-3.5 shrink-0" />
-                <span className="truncate">{t("calibration.tabAll")}</span>
-              </button>
-            </div>
+            <GlassTabs
+              aria-label={t("calibration.selectObject")}
+              size="lg"
+              className="w-full [&_[role=radio]]:flex-1"
+              value={activeTab}
+              onValueChange={setActiveTab}
+              options={[
+                {
+                  value: "cards",
+                  label: t("calibration.tabCards"),
+                  icon: <CreditCard className="size-3.5 shrink-0" />,
+                },
+                {
+                  value: "coins",
+                  label: t("calibration.tabCoins"),
+                  icon: <Coins className="size-3.5 shrink-0" />,
+                },
+                {
+                  value: "all",
+                  label: t("calibration.tabAll"),
+                  icon: <Grid className="size-3.5 shrink-0" />,
+                },
+              ]}
+            />
 
             {/* List of Reference Objects */}
-            <div className="glass-card divide-y divide-black/[0.06] overflow-hidden">
+            <GlassCard className="overflow-hidden">
+              <div className="divide-y divide-black/[0.06]">
               {filteredObjects.map((obj) => {
                 const isSelected = selectedReference === obj.id;
                 const info = getObjectInfo(obj.id);
@@ -561,7 +549,8 @@ export function CalibracaoMaoPage() {
                   </div>
                 );
               })}
-            </div>
+              </div>
+            </GlassCard>
 
             <div className="flex items-start gap-3 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4 text-[13px] leading-relaxed text-neutral-900/85">
               <Info className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -572,19 +561,21 @@ export function CalibracaoMaoPage() {
             </div>
 
             <div className="flex gap-2.5 pt-1">
-              <Button
-                variant="outline"
+              <GlassButton
+                size="lg"
                 onClick={() => setStep(savedCalibration ? "result" : "intro")}
-                className="pressable h-12 flex-1 rounded-full border-black/[0.08] bg-white/70 text-sm font-semibold text-neutral-900 hover:bg-white hover:text-neutral-900"
+                className="flex-1 text-sm text-neutral-900"
               >
                 {t("common.back")}
-              </Button>
-              <Button
+              </GlassButton>
+              <GlassButton
+                material="tinted"
+                size="lg"
                 onClick={startCamera}
-                className="pressable h-12 flex-[2] rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+                className="flex-[2] bg-primary text-sm text-primary-foreground"
               >
                 <Camera className="size-4" /> {t("calibration.openCamera")}
-              </Button>
+              </GlassButton>
             </div>
 
             <div className="text-center pt-1">
@@ -634,16 +625,17 @@ export function CalibracaoMaoPage() {
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
-                  <Button
-                    variant="outline"
+                  <GlassButton
+                    material="tinted"
                     onClick={() => {
                       stopCamera();
                       setStep("select_object");
                     }}
-                    className="pointer-events-auto h-11 rounded-full border-white/15 bg-black/55 px-4 text-[13px] font-semibold text-white backdrop-blur-xl hover:bg-black/70 hover:text-white"
+                    className="pointer-events-auto bg-black/55 text-[13px] text-white"
+                    style={{ height: 44 }}
                   >
                     {t("common.cancel")}
-                  </Button>
+                  </GlassButton>
 
                   <button
                     onClick={takePhoto}
@@ -652,13 +644,15 @@ export function CalibracaoMaoPage() {
                     <div className="size-[54px] rounded-full bg-white" />
                   </button>
 
-                  <Button
-                    variant="outline"
+                  <GlassButton
+                    material="tinted"
                     onClick={() => fileInputRef.current?.click()}
-                    className="pointer-events-auto h-11 rounded-full border-white/15 bg-black/55 px-4 text-[13px] font-semibold text-white backdrop-blur-xl hover:bg-black/70 hover:text-white"
+                    aria-label={t("calibration.sendGallery")}
+                    className="pointer-events-auto bg-black/55 text-[13px] text-white"
+                    style={{ height: 44 }}
                   >
                     <Upload className="size-4" />
-                  </Button>
+                  </GlassButton>
                 </div>
               </div>
             </div>
@@ -714,17 +708,15 @@ export function CalibracaoMaoPage() {
             className="space-y-4"
           >
             {/* Cartão de Identidade Biométrica */}
-            <Card className="glass-card space-y-5 p-6 text-neutral-900">
+            <GlassCard className="p-6 text-neutral-900">
+              <div className="space-y-5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-primary/10 text-primary">
                     <ShieldCheck className="size-6" />
                   </div>
                   <div className="min-w-0">
-                    <span className="inline-block rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                      {t("calibration.profileActive")}
-                    </span>
-                    <h3 className="mt-1 truncate text-[17px] font-bold tracking-tight text-neutral-900">
+                    <h3 className="truncate text-[17px] font-bold tracking-tight text-neutral-900">
                       {t("calibration.scaleCalibrated")}
                     </h3>
                   </div>
@@ -790,32 +782,36 @@ export function CalibracaoMaoPage() {
 
               {/* Ações */}
               <div className="space-y-2 pt-1">
-                <Button
+                <GlassButton
+                  material="tinted"
+                  size="lg"
                   onClick={() => navigate({ to: "/scanner" })}
-                  className="pressable h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+                  className="w-full bg-primary text-[15px] text-primary-foreground"
+                  style={{ height: 54 }}
                 >
                   <Camera className="size-4" /> {t("calibration.goToScanner")}
-                </Button>
+                </GlassButton>
 
                 <div className="flex gap-2">
-                  <Button
-                    variant="outline"
+                  <GlassButton
+                    size="lg"
                     onClick={handleRecalibrate}
-                    className="pressable h-12 flex-1 rounded-full border-black/[0.08] bg-white/70 text-sm font-semibold text-neutral-900 hover:bg-white hover:text-neutral-900"
+                    className="flex-1 text-sm text-neutral-900"
                   >
                     <RotateCcw className="size-3.5" /> {t("calibration.recalibrate")}
-                  </Button>
+                  </GlassButton>
 
-                  <Button
-                    variant="ghost"
+                  <GlassButton
+                    size="lg"
                     onClick={handleRemoveCalibration}
-                    className="pressable h-12 rounded-full px-5 text-sm font-semibold text-destructive hover:bg-destructive/[0.07] hover:text-destructive"
+                    className="text-sm text-destructive"
                   >
                     {t("common.delete")}
-                  </Button>
+                  </GlassButton>
                 </div>
               </div>
-            </Card>
+              </div>
+            </GlassCard>
           </motion.div>
         )}
 
@@ -828,7 +824,8 @@ export function CalibracaoMaoPage() {
             exit={{ opacity: 0, scale: 0.98 }}
             className="space-y-4"
           >
-            <Card className="glass-card space-y-5 p-6 text-neutral-900 [outline:1px_solid_oklch(0.58_0.15_25/0.3)]">
+            <GlassCard className="p-6 text-neutral-900 [outline:1px_solid_oklch(0.58_0.15_25/0.3)]">
+              <div className="space-y-5">
               {/* Cabeçalho do Erro */}
               <div className="flex items-start gap-3">
                 <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
@@ -884,32 +881,36 @@ export function CalibracaoMaoPage() {
 
               {/* Botões de Ação */}
               <div className="space-y-2 pt-1">
-                <Button
+                <GlassButton
+                  material="tinted"
+                  size="lg"
                   onClick={handleRetrySameObject}
-                  className="pressable h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+                  className="w-full bg-primary text-[15px] text-primary-foreground"
+                  style={{ height: 54 }}
                 >
                   <Camera className="size-4" /> {t("calibration.takeNewPhoto")}
-                </Button>
+                </GlassButton>
 
                 <div className="flex gap-2">
-                  <Button
-                    variant="outline"
+                  <GlassButton
+                    size="lg"
                     onClick={() => fileInputRef.current?.click()}
-                    className="pressable h-12 flex-1 rounded-full border-black/[0.08] bg-white/70 text-sm font-semibold text-neutral-900 hover:bg-white hover:text-neutral-900"
+                    className="flex-1 text-sm text-neutral-900"
                   >
                     <Upload className="size-3.5" /> {t("calibration.sendGallery")}
-                  </Button>
+                  </GlassButton>
 
-                  <Button
-                    variant="outline"
+                  <GlassButton
+                    size="lg"
                     onClick={handleSelectDifferentObject}
-                    className="pressable h-12 flex-1 rounded-full border-black/[0.08] bg-white/70 text-sm font-semibold text-neutral-900 hover:bg-white hover:text-neutral-900"
+                    className="flex-1 text-sm text-neutral-900"
                   >
                     <RefreshCw className="size-3.5" /> {t("calibration.changeObject")}
-                  </Button>
+                  </GlassButton>
                 </div>
               </div>
-            </Card>
+              </div>
+            </GlassCard>
           </motion.div>
         )}
       </AnimatePresence>

@@ -1,0 +1,227 @@
+import React, { useEffect, useRef, useState, type ReactNode } from "react";
+import { motion, useMotionValue, useTransform, animate } from "motion/react";
+import { RefreshCw } from "lucide-react";
+
+// Efeito elástico reutilizável (Zerox, 2026-12-25), adaptado do AuthElastic:
+// envolve o conteúdo scrollável das páginas internas (shell _app).
+// - Puxar para baixo já no topo: estica com resistência (rubber-band);
+//   além do limiar, ao largar, atualiza a página (reload na mesma rota).
+// - Puxar para cima já no fundo: estica e volta com spring, sem atualizar.
+// - No meio da página o scroll é o normal da janela: o elástico só entra
+//   nas extremidades, incluindo quando se chega à extremidade a meio do
+//   mesmo gesto (acumula só o excesso, sem salto).
+// - Nunca começa em inputs/botões/links/sliders/canvas/vídeo, em diálogos
+//   abertos, nem dentro de listas/áreas com scroll próprio (vertical ou
+//   horizontal) — essas mantêm o scroll interno intacto. Gestos mais
+//   horizontais que verticais são ignorados (swipe entre tabs do shell).
+// - Sem overflow escondido a cortar: é só translateY do conteúdo, que
+//   regressa sempre a 0 (spring) ou recarrega; nunca fica preso.
+// Quem usa decide onde desligar (prop `disabled`): no shell fica desligado
+// no scanner (home/câmara intocada) e no chat (scroll e composer próprios).
+export const ELASTIC_RELOAD_THRESHOLD = 90; // px de esticão (já com damping) para recarregar
+const MAX_STRETCH = 150;
+const DAMPING = 0.45;
+const DIRECTION_LOCK_PX = 10;
+
+export function rubberBand(delta: number) {
+  const sign = Math.sign(delta);
+  const abs = Math.abs(delta) * DAMPING;
+  return sign * (abs > MAX_STRETCH ? MAX_STRETCH + (abs - MAX_STRETCH) * 0.15 : abs);
+}
+
+const INTERACTIVE_SELECTOR =
+  "input, textarea, select, button, a, [role='button'], [role='slider'], [role='dialog'], [role='alertdialog'], [contenteditable='true'], canvas, video, [data-no-elastic]";
+
+type Gesture = {
+  startX: number;
+  startY: number;
+  lastY: number;
+  overscroll: number; // excesso acumulado além da extremidade (sem damping)
+  dir: 1 | -1; // 1 = puxar para baixo no topo, -1 = puxar para cima no fundo
+  engaged: boolean;
+  cancelled: boolean;
+};
+
+export function PageElastic({
+  children,
+  disabled = false,
+  resetKey,
+  className = "w-full flex-1 flex flex-col min-h-0",
+}: {
+  children: ReactNode;
+  disabled?: boolean;
+  /** Muda a cada rota: repõe o esticão a 0 para nunca ficar preso. */
+  resetKey?: string;
+  className?: string;
+}) {
+  const y = useMotionValue(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const controls = useRef<ReturnType<typeof animate> | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshingRef = useRef(false);
+
+  const indicatorOpacity = useTransform(y, [10, ELASTIC_RELOAD_THRESHOLD], [0, 1]);
+  const indicatorRotate = useTransform(y, [0, ELASTIC_RELOAD_THRESHOLD], [0, 180]);
+  const indicatorScale = useTransform(y, [0, ELASTIC_RELOAD_THRESHOLD], [0.7, 1]);
+  const indicatorY = useTransform(y, (v) => Math.max(0, v) * 0.45);
+
+  // Nova rota: nunca herdar esticão/gesto da página anterior.
+  useEffect(() => {
+    gesture.current = null;
+    controls.current?.stop();
+    y.set(0);
+    refreshingRef.current = false;
+    setRefreshing(false);
+  }, [resetKey, y]);
+
+  useEffect(() => {
+    if (disabled) return;
+    const el = wrapRef.current;
+    if (!el) return;
+
+    // Sem pull-to-refresh/overscroll nativo a competir com o elástico.
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtml = html.style.overscrollBehaviorY;
+    const prevBody = body.style.overscrollBehaviorY;
+    html.style.overscrollBehaviorY = "none";
+    body.style.overscrollBehaviorY = "none";
+
+    const startsBlocked = (target: EventTarget | null) => {
+      if (document.querySelector("[role='dialog'][data-state='open'], [role='alertdialog'][data-state='open']"))
+        return true;
+      let node = target instanceof Element ? target : null;
+      while (node && node !== el) {
+        if (node.matches(INTERACTIVE_SELECTOR)) return true;
+        // Área com scroll próprio (lista, chat, carrossel): não interferir.
+        if (node instanceof HTMLElement) {
+          const style = window.getComputedStyle(node);
+          const scrollsY =
+            (style.overflowY === "auto" || style.overflowY === "scroll") &&
+            node.scrollHeight > node.clientHeight + 4;
+          const scrollsX =
+            (style.overflowX === "auto" || style.overflowX === "scroll") &&
+            node.scrollWidth > node.clientWidth + 4;
+          if (scrollsY || scrollsX) return true;
+        }
+        node = node.parentElement;
+      }
+      return false;
+    };
+
+    const atTop = () => window.scrollY <= 0;
+    const atBottom = () =>
+      window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || refreshingRef.current || startsBlocked(e.target)) {
+        gesture.current = null;
+        return;
+      }
+      controls.current?.stop();
+      gesture.current = {
+        startX: e.touches[0].clientX,
+        startY: e.touches[0].clientY,
+        lastY: e.touches[0].clientY,
+        overscroll: 0,
+        dir: 1,
+        engaged: false,
+        cancelled: false,
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const g = gesture.current;
+      if (!g || g.cancelled || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const increment = touch.clientY - g.lastY;
+      g.lastY = touch.clientY;
+
+      if (!g.engaged) {
+        const dx = touch.clientX - g.startX;
+        const dy = touch.clientY - g.startY;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < DIRECTION_LOCK_PX) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+          g.cancelled = true; // gesto horizontal: é do swipe entre tabs
+          return;
+        }
+        // Só entra na extremidade e na direção para fora dela; no meio,
+        // continua a acompanhar para poder entrar ao chegar ao topo/fundo.
+        if (!((increment > 0 && atTop()) || (increment < 0 && atBottom()))) return;
+        g.engaged = true;
+        g.dir = increment > 0 ? 1 : -1;
+        g.overscroll = increment;
+      } else {
+        g.overscroll += increment;
+        if (g.overscroll * g.dir <= 0) {
+          // Empurrou de volta para lá da origem: devolve o scroll à página
+          // (em página curta pode reentrar logo na outra extremidade).
+          g.engaged = false;
+          g.overscroll = 0;
+          g.startX = touch.clientX;
+          g.startY = touch.clientY;
+          y.set(0);
+          return;
+        }
+      }
+
+      e.preventDefault(); // sem scroll/pull-refresh nativo enquanto estica
+      y.set(rubberBand(g.overscroll));
+    };
+
+    const endGesture = (allowReload: boolean) => {
+      const g = gesture.current;
+      gesture.current = null;
+      if (!g?.engaged) return;
+      if (allowReload && y.get() >= ELASTIC_RELOAD_THRESHOLD) {
+        refreshingRef.current = true;
+        setRefreshing(true);
+        controls.current = animate(y, 56, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
+        window.location.reload();
+        return;
+      }
+      controls.current = animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
+    };
+    const onTouchEnd = () => endGesture(true);
+    const onTouchCancel = () => endGesture(false);
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchCancel);
+      html.style.overscrollBehaviorY = prevHtml;
+      body.style.overscrollBehaviorY = prevBody;
+    };
+  }, [disabled, y]);
+
+  // Desligado (scanner/chat): conteúdo exatamente como estava, sem wrapper.
+  if (disabled) return <>{children}</>;
+
+  return (
+    <>
+      {/* Indicador de atualizar: aparece ao puxar para baixo, roda e cresce
+          até ao limiar; branco/preto com o verde existente, sem vidro. */}
+      <motion.div
+        aria-hidden="true"
+        style={{ opacity: refreshing ? 1 : indicatorOpacity, x: "-50%", y: indicatorY }}
+        className="pointer-events-none fixed left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-30"
+      >
+        <motion.span
+          style={{ rotate: refreshing ? 0 : indicatorRotate, scale: indicatorScale }}
+          className="grid size-10 place-items-center rounded-full border border-black/[0.06] bg-white text-primary shadow-[0_8px_20px_rgba(0,0,0,0.14)]"
+        >
+          <RefreshCw className={`size-5 ${refreshing ? "animate-spin" : ""}`} strokeWidth={2.4} />
+        </motion.span>
+      </motion.div>
+      <motion.div ref={wrapRef} style={{ y }} className={className}>
+        {children}
+      </motion.div>
+    </>
+  );
+}

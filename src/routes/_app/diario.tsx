@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { GlassButton, GlassCard } from "@/components/liquid-glass";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   Trash2,
@@ -64,15 +64,15 @@ const DiarioEntryCard = React.memo(function DiarioEntryCard({
   return (
     <button
       onClick={handleClick}
-      className="content-auto-card pressable w-full text-left flex items-center gap-4 px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors"
+      className="content-auto-card pressable group w-full text-left flex items-center gap-4 px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors"
     >
-      <div className="size-14 rounded-[18px] overflow-hidden ring-1 ring-black/[0.07] shrink-0">
+      <div className="size-14 rounded-[18px] overflow-hidden ring-1 ring-black/[0.07] shrink-0 shadow-[0_8px_20px_rgba(0,0,0,0.10)] transition-transform duration-300 group-hover:scale-[1.04]">
         <FoodImage src={entry.foto_url} alt={displayName} className="w-full h-full object-cover" />
       </div>
       <div className="flex-1 min-w-0">
         <div className="font-semibold text-base text-black truncate">{displayName}</div>
         <div className="flex items-center gap-2 mt-0.5 text-sm">
-          <span className="font-semibold text-black">
+          <span className="rounded-full px-2.5 py-0.5 font-semibold text-black border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
             {Math.round(Number(entry.calorias))} kcal
           </span>
           <span className="text-black/55">
@@ -80,7 +80,7 @@ const DiarioEntryCard = React.memo(function DiarioEntryCard({
           </span>
         </div>
       </div>
-      <ChevronRight className="size-5 text-black/35 shrink-0" />
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] transition-transform duration-300 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
     </button>
   );
 });
@@ -247,24 +247,26 @@ export function DiarioPage() {
 
   return (
     <div className="space-y-6 select-none pb-8">
-      <header className="flex items-end justify-between gap-4 pt-1">
+      <header className="flex items-end justify-between gap-4 pt-1 animate-in fade-in slide-in-from-top-2 duration-500 [animation-fill-mode:backwards]">
         <div className="min-w-0">
           <p className="section-label capitalize">
             {format(new Date(), "EEEE, d MMMM", { locale: dateLocale })}
           </p>
           <h1 className="ios-large-title text-black mt-1">{t("nav.diary")}</h1>
         </div>
-        <Link
-          to="/perfil"
-          className="glass-pill pressable flex items-center gap-1.5 h-10 px-4 text-black font-semibold text-sm shrink-0"
+        <GlassButton
+          asChild
+          size="md"
+          icon={<ArrowLeft className="size-4" />}
+          iconPosition="start"
+          className="shrink-0"
         >
-          <ArrowLeft className="size-4" />
-          <span>{t("profile.title")}</span>
-        </Link>
+          <Link to="/perfil">{t("profile.title")}</Link>
+        </GlassButton>
       </header>
 
       {/* Main Focus: Daily Total */}
-      <section className="glass-card p-6 text-center">
+      <GlassCard className="p-6 text-center animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
         <p className="section-label">{t("home.todaySummary")}</p>
         <div className="text-[64px] leading-none font-extrabold tracking-tight text-black mt-3">
           {Math.round(totalCal)}
@@ -293,7 +295,7 @@ export function DiarioPage() {
               color: "text-black",
             },
           ].map((m) => (
-            <div key={m.l} className="flex flex-col items-center gap-1">
+            <div key={m.l} className="mx-1 flex flex-col items-center gap-1 rounded-[20px] px-2 py-3 border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md transition-transform duration-300 hover:-translate-y-0.5">
               <div className="text-xs font-semibold uppercase tracking-wide text-black/55">
                 {m.l}
               </div>
@@ -301,33 +303,35 @@ export function DiarioPage() {
             </div>
           ))}
         </div>
-      </section>
+      </GlassCard>
 
-      <section className="space-y-3">
+      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:120ms] [animation-fill-mode:backwards]">
         <div className="flex items-baseline justify-between px-2">
           <h2 className="section-label">{t("home.recentMeals")}</h2>
-          <span className="text-xs font-medium text-black/55">
+          <span className="glass-pill px-3 py-1 text-xs font-semibold text-black/60">
             {entries?.length ?? 0} {entries?.length === 1 ? "ITEM" : "ITEMS"}
           </span>
         </div>
 
         {entries && entries.length > 0 ? (
-          <div className="glass-card overflow-hidden divide-y divide-black/[0.07]">
-            {entries.map((e) => (
-              <DiarioEntryCard key={e.id} entry={e} onOpen={setOpen} lang={lang} />
-            ))}
-          </div>
+          <GlassCard className="overflow-hidden">
+            <div className="divide-y divide-black/[0.07]">
+              {entries.map((e) => (
+                <DiarioEntryCard key={e.id} entry={e} onOpen={setOpen} lang={lang} />
+              ))}
+            </div>
+          </GlassCard>
         ) : (
-          <div className="glass-card px-6 py-12 text-center flex flex-col items-center gap-3">
-            <div className="size-2 rounded-full bg-primary/60 animate-pulse" />
+          <GlassCard className="px-6 py-12 text-center flex flex-col items-center gap-3 animate-in fade-in zoom-in-95 duration-500">
+            <div className="glass-pill flex size-12 items-center justify-center"><div className="size-2 rounded-full bg-primary/70 animate-pulse" /></div>
             <p className="text-sm text-black/55">{t("home.noMealsToday")}</p>
-          </div>
+          </GlassCard>
         )}
       </section>
 
-      <section className="space-y-3">
+      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:180ms] [animation-fill-mode:backwards]">
         <h2 className="section-label px-2">{t("home.calories")} (kcal)</h2>
-        <div className="glass-card p-5">
+        <GlassCard className="p-5">
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weekly ?? []}>
@@ -351,8 +355,9 @@ export function DiarioPage() {
                 <Tooltip
                   cursor={{ fill: "rgba(0,0,0,0.05)", radius: [8, 8, 8, 8] }}
                   contentStyle={{
-                    backgroundColor: "#ffffff",
-                    borderRadius: "14px",
+                    backgroundColor: "rgba(255,255,255,0.82)",
+                    backdropFilter: "blur(16px) saturate(150%)",
+                    borderRadius: "16px",
                     border: "1px solid rgba(0,0,0,0.08)",
                     fontSize: "12px",
                     color: "#000000",
@@ -361,6 +366,7 @@ export function DiarioPage() {
                 />
                 <Bar
                   dataKey="cal"
+                  animationDuration={700}
                   fill="var(--color-primary)"
                   radius={[7, 7, 7, 7]}
                   barSize={22}
@@ -368,12 +374,12 @@ export function DiarioPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </GlassCard>
       </section>
 
-      <section className="space-y-3">
+      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:240ms] [animation-fill-mode:backwards]">
         <h2 className="section-label px-2">{t("home.water")} (ml)</h2>
-        <div className="glass-card p-5">
+        <GlassCard className="p-5">
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weeklyWater ?? []}>
@@ -397,8 +403,9 @@ export function DiarioPage() {
                 <Tooltip
                   cursor={{ fill: "rgba(0,0,0,0.05)", radius: [8, 8, 8, 8] }}
                   contentStyle={{
-                    backgroundColor: "#ffffff",
-                    borderRadius: "14px",
+                    backgroundColor: "rgba(255,255,255,0.82)",
+                    backdropFilter: "blur(16px) saturate(150%)",
+                    borderRadius: "16px",
                     border: "1px solid rgba(0,0,0,0.08)",
                     fontSize: "12px",
                     color: "#000000",
@@ -407,6 +414,7 @@ export function DiarioPage() {
                 />
                 <Bar
                   dataKey="ml"
+                  animationDuration={700}
                   fill="#1a1a1a"
                   radius={[7, 7, 7, 7]}
                   barSize={22}
@@ -414,7 +422,7 @@ export function DiarioPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </GlassCard>
       </section>
 
       <Dialog
@@ -427,14 +435,14 @@ export function DiarioPage() {
           }
         }}
       >
-        <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-sm bg-white backdrop-blur-xl border-black/[0.08] rounded-[28px] p-6 text-black">
+        <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-sm glass-strong shadow-[0_24px_64px_rgba(0,0,0,0.18)] rounded-[28px] p-6 text-black">
           <DialogTitle className="ios-title text-black pr-8">
             {open ? translateFoodName(open.nome, lang) : ""}
           </DialogTitle>
           <DialogDescription className="sr-only">{t("scanner.detectedFood")}</DialogDescription>
           {open && (
             <div className="space-y-5">
-              <div className="overflow-hidden rounded-[20px] ring-1 ring-black/[0.07]">
+              <div className="overflow-hidden rounded-[20px] ring-1 ring-black/[0.07] shadow-[0_14px_32px_rgba(0,0,0,0.12)]">
                 <FoodImage
                   src={open.foto_url}
                   alt={translateFoodName(open.nome, lang)}
@@ -443,28 +451,25 @@ export function DiarioPage() {
               </div>
 
               {getFeedbackForEntry(open.id) && (
-                <div className="rounded-[20px] border border-black/[0.07] bg-black/[0.03] p-4 space-y-2">
+                <div className="rounded-[20px] border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md p-4 space-y-2">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 text-sm font-semibold text-primary">
                       <Sparkles className="size-4 shrink-0" /> {t("home.tipOfDay")}
                     </div>
-                    <Button
+                    <GlassButton
                       size="sm"
-                      variant="ghost"
                       onClick={() => speakFeedback(getFeedbackForEntry(open.id))}
-                      className="glass-pill pressable h-8 px-3 text-xs font-semibold gap-1.5 text-primary hover:bg-black/[0.05] hover:text-primary"
+                      icon={
+                        isPlayingAudio ? (
+                          <VolumeX className="size-3.5 animate-pulse text-destructive" />
+                        ) : (
+                          <Volume2 className="size-3.5" />
+                        )
+                      }
+                      iconPosition="start"
                     >
-                      {isPlayingAudio ? (
-                        <>
-                          <VolumeX className="size-3.5 animate-pulse text-destructive" />{" "}
-                          {t("common.cancel")}
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="size-3.5" /> Audio
-                        </>
-                      )}
-                    </Button>
+                      {isPlayingAudio ? t("common.cancel") : "Audio"}
+                    </GlassButton>
                   </div>
                   <p className="text-sm text-black/90 leading-relaxed">
                     {getFeedbackForEntry(open.id)}
@@ -487,7 +492,7 @@ export function DiarioPage() {
                 ].map(([k, v, u]) => (
                   <div
                     key={String(k)}
-                    className="bg-black/[0.04] rounded-[20px] p-4 text-center border border-black/[0.07]"
+                    className="rounded-[20px] border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md p-4 text-center transition-transform duration-300 hover:-translate-y-0.5"
                   >
                     <div className="text-2xl font-bold text-black tracking-tight">
                       {v}
@@ -500,16 +505,19 @@ export function DiarioPage() {
                 ))}
               </div>
               <div className="space-y-3">
-                <p className="text-sm text-center text-black/55">
+                <p className="mx-auto w-fit rounded-full px-3.5 py-1.5 text-sm text-center text-black/60 border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
                   {open.porcoes} {t("scanner.portion")}
                 </p>
-                <Button
-                  variant="ghost"
-                  className="pressable w-full h-12 rounded-full text-destructive hover:text-destructive hover:bg-destructive/10 font-semibold text-[15px]"
+                <GlassButton
+                  material="tinted"
+                  size="lg"
+                  className="w-full bg-destructive text-white"
+                  icon={<Trash2 className="size-4" />}
+                  iconPosition="start"
                   onClick={() => remover(open.id)}
                 >
-                  <Trash2 className="size-4 mr-2" /> {t("common.delete")}
-                </Button>
+                  {t("common.delete")}
+                </GlassButton>
               </div>
             </div>
           )}

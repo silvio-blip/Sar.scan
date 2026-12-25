@@ -1,12 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-context";
-import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useState, useEffect } from "react";
+import { useState, type ReactNode } from "react";
 import {
-  Pencil,
+  Flame,
+  Languages,
   Shield,
   Gift,
   Crown,
@@ -30,15 +30,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
-import { Switch } from "@/components/ui/switch";
+import { GlassBadge, GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
+import { Switch } from "@/components/liquid-glass/controls/Switch";
 import { WaterReminderScheduler } from "@/components/water-reminder-scheduler";
-import { getSavedHandCalibration } from "@/lib/hand-calibration";
 import { useTranslation, SUPPORTED_LANGUAGES } from "@/lib/strings";
 
 export const Route = createFileRoute("/_app/perfil/")({ component: PerfilPage });
 
 export function PerfilPage() {
-  const { user, profile, subscription, isAdmin, isPremium, signOut } = useAuth();
+  const { user, profile, isAdmin, signOut } = useAuth();
   const { t, lang, setLanguage } = useTranslation();
   useRewardsRealtime(user?.id);
 
@@ -48,11 +48,6 @@ export function PerfilPage() {
 
   const [showSignOutDialog, setShowSignOutDialog] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const [handCalibration, setHandCalibration] = useState(() => getSavedHandCalibration());
-
-  useEffect(() => {
-    setHandCalibration(getSavedHandCalibration());
-  }, []);
 
   const { data: rewards } = useQuery({
     queryKey: ["rewards", user?.id],
@@ -67,58 +62,25 @@ export function PerfilPage() {
     },
   });
 
-  const { data: goals } = useQuery({
-    queryKey: ["goals", user?.id],
-    enabled: !!user,
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("daily_goals")
-        .select("*")
-        .eq("user_id", user!.id)
-        .maybeSingle();
-      return data;
-    },
-  });
 
   const novas = rewards?.filter((r) => !r.lida).length ?? 0;
   const initials = (profile?.nome || profile?.email || "U").slice(0, 2).toUpperCase();
 
-  const getSubDescription = () => {
-    if (subscription?.plan && subscription.status === "active") {
-      const planName =
-        subscription.plan === "weekly"
-          ? t("shop.weekly")
-          : subscription.plan === "yearly"
-            ? t("shop.yearly")
-            : t("shop.monthly");
-      return `${planName} · ${t("common.active")}`;
-    }
-    if (subscription?.status === "trialing") {
-      return `${t("shop.freeTrialBadge")} · ${t("common.active")}`;
-    }
-    return t("subpages.subscriptions.upgrade");
-  };
-
-  const getObjectiveLabel = () => {
-    if (profile?.objetivo === "perder") return t("subpages.objective.lose");
-    if (profile?.objetivo === "ganhar") return t("subpages.objective.gain");
-    return t("subpages.objective.maintain");
-  };
 
   return (
-    <div className="space-y-6 select-none pb-8">
+    <div className="space-y-7 select-none pb-8">
       <header className="pt-1">
         <h1 className="ios-large-title text-black">{t("profile.title")}</h1>
       </header>
 
-      {/* User Header Profile Card */}
-      <section className="glass-card p-6 flex flex-col items-center text-center gap-4 relative overflow-hidden">
-        <div
-          aria-hidden
-          className="absolute -top-24 left-1/2 -translate-x-1/2 size-56 rounded-full bg-black/[0.03] blur-3xl pointer-events-none"
-        />
-
-        <Avatar className="size-24 ring-2 ring-black/[0.08] overflow-hidden relative">
+      {/* Identidade — único sítio com nome/email; tocar abre Editar Perfil */}
+      <GlassCard className="overflow-hidden">
+        <Link
+          to="/perfil/editar"
+          aria-label={t("profile.editProfile")}
+          className="pressable flex items-center gap-4 p-5"
+        >
+        <Avatar className="size-[68px] shrink-0 overflow-hidden ring-1 ring-black/[0.08]">
           {profile?.avatar_url && (
             <AvatarImage
               src={profile.avatar_url}
@@ -126,223 +88,105 @@ export function PerfilPage() {
               className="object-cover w-full h-full"
             />
           )}
-          <AvatarFallback className="bg-black/[0.06] text-black text-2xl font-bold">
+          <AvatarFallback className="bg-black/[0.06] text-black text-xl font-bold">
             {initials}
           </AvatarFallback>
         </Avatar>
-
-        <div className="relative">
-          <div className="ios-title text-black">{profile?.nome ?? "—"}</div>
-          <div className="text-sm text-black/55 mt-1 break-all">{profile?.email}</div>
+        <div className="min-w-0 flex-1">
+          <div className="ios-title truncate text-black">{profile?.nome ?? "—"}</div>
+          <div className="mt-0.5 truncate text-sm text-black/55">{profile?.email}</div>
         </div>
-
-        {(isPremium || isAdmin) && (
-          <div className="flex items-center justify-center gap-2 flex-wrap relative">
-            {isPremium && (
-              <span className="glass-pill text-xs text-primary font-semibold px-3 py-1.5 flex items-center gap-1.5">
-                <Crown className="size-3.5" /> Premium
-              </span>
-            )}
-            {isAdmin && (
-              <span className="glass-pill text-xs text-black font-semibold px-3 py-1.5 flex items-center gap-1.5">
-                <Shield className="size-3.5" /> Admin
-              </span>
-            )}
-          </div>
-        )}
-
-        <Link
-          to="/perfil/editar"
-          className="glass-pill pressable relative flex items-center gap-2 h-10 px-5 font-semibold text-sm text-black"
-        >
-          <Pencil className="size-4 text-black" /> {t("profile.editProfile")}
+          <ChevronRight className="size-5 shrink-0 text-black/35" />
         </Link>
-      </section>
+      </GlassCard>
 
-      {isAdmin && (
-        <Link
-          to="/admin"
-          className="pressable flex items-center justify-center gap-2 h-[52px] rounded-full bg-primary text-white font-semibold text-[15px]"
-        >
-          <Shield className="size-5" /> {t("profile.adminPanel")}
-        </Link>
-      )}
+      {/* Assinatura, recompensas e histórico — detalhe só nas respetivas páginas */}
+      <Section title={t("profile.sectionSubscription")}>
+        <Row to="/perfil/assinatura" Icon={Crown} label={t("profile.subscriptions")} />
+        <Row
+          to="/perfil/recompensas"
+          Icon={Gift}
+          label={t("profile.rewards")}
+          badge={novas > 0 ? `${novas}` : undefined}
+        />
+        <Row to="/diario" Icon={History} label={t("profile.history")} />
+      </Section>
 
-      {/* SEÇÃO 1: ASSINATURA & ATIVIDADE */}
-      <section className="space-y-2.5">
-        <h2 className="section-label px-2">
-          {t("profile.sectionSubscription")}
-        </h2>
-        <div className="glass-card overflow-hidden divide-y divide-black/[0.07]">
-          <Row
-            to="/perfil/assinatura"
-            Icon={Crown}
-            label={t("profile.subscriptions")}
-            sub={getSubDescription()}
-            badge={
-              isPremium ? (subscription?.plan ? subscription.plan.toUpperCase() : "PRO") : undefined
-            }
-          />
-          <Row
-            to="/perfil/recompensas"
-            Icon={Gift}
-            label={t("profile.rewards")}
-            sub={t("subpages.rewards.subtitle")}
-            badge={novas > 0 ? `${novas} nova(s)` : undefined}
-            badgeColor="bg-primary text-white"
-          />
-          <Row
-            to="/diario"
-            Icon={History}
-            label={t("profile.history")}
-            sub={t("diario.subtitle")}
-          />
-        </div>
-      </section>
+      {/* Saúde — metas, objetivo, dados físicos e calibração, cada um na sua página */}
+      <Section title={t("profile.sectionGoals")}>
+        <Row to="/perfil/metas" Icon={Flame} label={t("profile.goals")} />
+        <Row to="/perfil/objetivo" Icon={Target} label={t("profile.objective")} />
+        <Row to="/perfil/dados-fisicos" Icon={Activity} label={t("profile.physicalData")} />
+        <Row to="/perfil/calibracao-mao" Icon={Ruler} label={t("profile.handCalibration")} />
+      </Section>
 
-      {/* SEÇÃO 2: METAS & SAÚDE */}
-      <section className="space-y-2.5">
-        <h2 className="section-label px-2">
-          {t("profile.sectionGoals")}
-        </h2>
-        <div className="glass-card overflow-hidden divide-y divide-black/[0.07]">
-          <Row
-            to="/perfil/metas"
-            Icon={Crown}
-            label={t("profile.goals")}
-            sub={
-              goals
-                ? `${goals.calorias} kcal · ${goals.proteina_g}g prot`
-                : t("subpages.goals.title")
-            }
-            premium
-          />
-          <Row
-            to="/perfil/objetivo"
-            Icon={Target}
-            label={t("profile.objective")}
-            sub={getObjectiveLabel()}
-          />
-          <Row
-            to="/perfil/dados-fisicos"
-            Icon={Activity}
-            label={t("profile.physicalData")}
-            sub={`${profile?.peso ?? "?"}kg · ${profile?.altura ?? "?"}cm · ${profile?.idade ?? "?"} ${t("common.years")}`}
-          />
-          <Row
-            to="/perfil/calibracao-mao"
-            Icon={Ruler}
-            label={t("profile.handCalibration")}
-            sub={
-              handCalibration
-                ? `${t("scanner.handCalibratedBadge")}: ${handCalibration.comprimento_cm} cm · ${t("common.active")}`
-                : t("scanner.calibrateHandPrompt")
-            }
-          />
-        </div>
-      </section>
-
-      {/* SEÇÃO 3: PREFERÊNCIAS & NOTIFICAÇÕES */}
-      <section className="space-y-2.5">
-        <h2 className="section-label px-2">
-          {t("profile.sectionPreferences")}
-        </h2>
-        <div className="glass-card overflow-hidden divide-y divide-black/[0.07]">
-          <div className="flex items-center gap-4 px-5 py-4">
-            <div className="size-10 rounded-xl bg-black/[0.05] flex items-center justify-center shrink-0">
-              <Bell className="size-5 text-black" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="font-medium text-base text-black">
-                {t("profile.notifications")}
-              </div>
-              <p className="text-[13px] text-black/55 mt-0.5">
-                {t("profile.notificationsSub")}
-              </p>
-            </div>
-            <Switch
-              checked={pushActive}
-              onCheckedChange={(checked) => {
-                setPushActive(checked);
-                localStorage.setItem("push_notifications_active", checked ? "true" : "false");
-              }}
-            />
+      {/* Preferências — notificações, idioma e lembrete de água só aqui */}
+      <Section title={t("profile.sectionPreferences")}>
+        <div className="flex items-center gap-4 px-5 py-4">
+          <RowIcon Icon={Bell} />
+          <div className="flex-1 min-w-0 font-medium text-base text-black">
+            {t("profile.notifications")}
           </div>
+          <Switch
+            label=""
+            color="#2E4A3B"
+            checked={pushActive}
+            onChange={(checked) => {
+              setPushActive(checked);
+              localStorage.setItem("push_notifications_active", checked ? "true" : "false");
+            }}
+          />
+        </div>
 
-          <div className="flex items-center gap-4 px-5 py-4">
-            <div className="size-10 rounded-xl bg-black/[0.05] flex items-center justify-center shrink-0">
-              <span className="text-lg leading-none">🌐</span>
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="font-medium text-base text-black">{t("profile.language")}</div>
-              <p className="text-[13px] text-black/55 mt-0.5">
-                {lang === "pt" ? "Português" : lang === "en" ? "English" : "Français"}
-              </p>
-            </div>
-            <div className="glass-pill flex items-center gap-1 p-1 shrink-0">
-              {SUPPORTED_LANGUAGES.map((item) => {
-                const langId = item.id || item.code;
-                return (
-                  <button
-                    key={langId}
-                    onClick={() => setLanguage(langId)}
-                    title={item.label}
-                    className={`pressable px-2.5 py-1.5 rounded-full text-xs font-semibold uppercase transition-colors flex items-center gap-1 ${
-                      lang === langId
-                        ? "bg-primary text-white"
-                        : "text-black/55 hover:text-black"
-                    }`}
-                  >
+        <div className="flex items-center gap-4 px-5 py-4">
+          <RowIcon Icon={Languages} />
+          <div className="flex-1 min-w-0 font-medium text-base text-black">
+            {t("profile.language")}
+          </div>
+          <GlassTabs
+            aria-label={t("profile.language")}
+            size="sm"
+            className="shrink-0"
+            value={lang}
+            onValueChange={(value) => setLanguage(value)}
+            options={SUPPORTED_LANGUAGES.map((item) => {
+              const langId = item.id || item.code;
+              return {
+                value: langId,
+                label: (
+                  <span className="flex items-center gap-1 uppercase" title={item.label}>
                     <span>{item.flag}</span>
                     <span>{(langId || "").toUpperCase()}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="px-5 py-4">
-            <WaterReminderScheduler userId={user?.id} />
-          </div>
-        </div>
-      </section>
-
-      {/* SEÇÃO 4: SEGURANÇA & CONTA */}
-      <section className="space-y-2.5">
-        <h2 className="section-label px-2">
-          {t("profile.sectionSecurity")}
-        </h2>
-        <div className="glass-card overflow-hidden divide-y divide-black/[0.07]">
-          <Row
-            to="/perfil/alterar-senha"
-            Icon={Lock}
-            label={t("profile.changePassword")}
-            sub={t("subpages.changePassword.cardTitle")}
-          />
-          <Row
-            to="/direitos-privacidade"
-            Icon={Shield}
-            label={t("profile.privacy")}
-            sub={t("direitos.rightsTitle")}
-          />
-          <Row
-            to="/perfil/excluir-conta"
-            Icon={Trash2}
-            label={t("profile.deleteAccount")}
-            sub={t("subpages.deleteAccount.warning")}
-            danger
+                  </span>
+                ),
+              };
+            })}
           />
         </div>
-      </section>
 
-      {/* Botão Sair */}
-      <button
-        type="button"
-        className="glass-card pressable w-full h-[52px] flex items-center justify-center gap-2 text-destructive font-semibold text-base"
+        <div className="px-5 py-4">
+          <WaterReminderScheduler userId={user?.id} />
+        </div>
+      </Section>
+
+      {/* Segurança e conta */}
+      <Section title={t("profile.sectionSecurity")}>
+        {isAdmin && <Row to="/admin" Icon={Shield} label={t("profile.adminPanel")} />}
+        <Row to="/perfil/alterar-senha" Icon={Lock} label={t("profile.changePassword")} />
+        <Row to="/direitos-privacidade" Icon={Shield} label={t("profile.privacy")} />
+        <Row to="/perfil/excluir-conta" Icon={Trash2} label={t("profile.deleteAccount")} danger />
+      </Section>
+
+      <GlassButton
+        size="lg"
+        icon={<LogOut className="size-5" />}
+        iconPosition="start"
+        className="w-full text-base text-destructive"
+        style={{ height: 52 }}
         onClick={() => setShowSignOutDialog(true)}
       >
-        <LogOut className="size-5" /> {t("profile.signOut")}
-      </button>
+        {t("profile.signOut")}
+      </GlassButton>
 
       {/* Dialog Sair */}
       <Dialog open={showSignOutDialog} onOpenChange={setShowSignOutDialog}>
@@ -359,18 +203,19 @@ export function PerfilPage() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex-row gap-3 pt-2 sm:justify-center">
-            <Button
-              variant="ghost"
+            <GlassButton
+              size="lg"
               disabled={signingOut}
-              className="glass-pill pressable flex-1 h-12 font-semibold text-[15px] text-black hover:bg-black/[0.05] hover:text-black"
+              className="flex-1 text-[15px] text-black"
               onClick={() => setShowSignOutDialog(false)}
             >
               {t("auth.logoutCancel")}
-            </Button>
-            <Button
-              variant="destructive"
+            </GlassButton>
+            <GlassButton
+              material="tinted"
+              size="lg"
               disabled={signingOut}
-              className="pressable flex-1 h-12 rounded-full font-semibold text-[15px] flex items-center justify-center gap-2"
+              className="flex-1 bg-destructive text-[15px] text-white"
               onClick={async () => {
                 setSigningOut(true);
                 setShowSignOutDialog(false);
@@ -378,10 +223,33 @@ export function PerfilPage() {
               }}
             >
               {signingOut ? <Loader2 className="size-4 animate-spin" /> : t("auth.logoutButton")}
-            </Button>
+            </GlassButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2.5">
+      <h2 className="section-label px-2">{title}</h2>
+      <GlassCard className="overflow-hidden">
+        <div className="divide-y divide-black/[0.07]">{children}</div>
+      </GlassCard>
+    </section>
+  );
+}
+
+function RowIcon({ Icon, danger }: { Icon: typeof Crown; danger?: boolean }) {
+  return (
+    <div
+      className={`size-10 rounded-xl flex items-center justify-center shrink-0 ${
+        danger ? "bg-destructive/10 text-destructive" : "bg-black/[0.05] text-black"
+      }`}
+    >
+      <Icon className="size-5" />
     </div>
   );
 }
@@ -390,54 +258,32 @@ function Row({
   to,
   Icon,
   label,
-  sub,
-  premium,
   badge,
-  badgeColor = "bg-primary text-white",
   danger,
 }: {
   to: string;
   Icon: typeof Crown;
   label: string;
-  sub: string;
-  premium?: boolean;
   badge?: string;
-  badgeColor?: string;
   danger?: boolean;
 }) {
   return (
     <Link
       to={to}
-      className="pressable block transition-colors hover:bg-black/[0.03] active:bg-black/[0.05]"
+      className="pressable flex items-center gap-4 px-5 py-4 transition-colors hover:bg-black/[0.03] active:bg-black/[0.05]"
     >
-      <div className="px-5 py-4 flex items-center gap-4">
-        <div
-          className={`size-10 rounded-xl flex items-center justify-center shrink-0 ${
-            danger ? "bg-destructive/10 text-destructive" : "bg-black/[0.05] text-black"
-          }`}
-        >
-          <Icon className="size-5" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div
-            className={`font-medium text-base flex items-center gap-2 ${
-              danger ? "text-destructive" : "text-black"
-            }`}
-          >
-            <span className="truncate">{label}</span>
-            {premium && <Crown className="size-4 text-primary shrink-0" />}
-            {badge && (
-              <span
-                className={`text-[11px] font-semibold rounded-full px-2 py-0.5 shrink-0 ${badgeColor}`}
-              >
-                {badge}
-              </span>
-            )}
-          </div>
-          <div className="text-[13px] text-black/55 truncate mt-0.5">{sub}</div>
-        </div>
-        <ChevronRight className="size-5 text-black/35 shrink-0" />
-      </div>
+      <RowIcon Icon={Icon} danger={danger} />
+      <span
+        className={`flex-1 min-w-0 truncate font-medium text-base ${
+          danger ? "text-destructive" : "text-black"
+        }`}
+      >
+        {label}
+      </span>
+      {badge && (
+        <GlassBadge className="!w-10 shrink-0 bg-primary text-[11px] text-white">{badge}</GlassBadge>
+      )}
+      <ChevronRight className="size-5 text-black/35 shrink-0" />
     </Link>
   );
 }

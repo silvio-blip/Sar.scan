@@ -2,8 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { GlassBadge, GlassButton, GlassCard } from "@/components/liquid-glass";
 import { ArrowLeft, Gift, Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useState } from "react";
@@ -54,40 +53,40 @@ function RecompensasPage() {
   return (
     <div className="space-y-7 pb-4 animate-in fade-in duration-500">
       <header className="space-y-4 pt-1">
-        <Link
-          to="/perfil"
-          className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
-        >
-          <ArrowLeft className="size-5" />
-        </Link>
-        <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">
-          <Gift className="size-7 shrink-0 text-primary" /> {t("subpages.rewards.title")}
-        </h1>
+        <GlassButton asChild aria-label={t("common.back")} className="text-neutral-900" style={{ width: 44, height: 44, padding: 0 }}>
+          <Link to="/perfil">
+            <ArrowLeft className="size-5" />
+          </Link>
+        </GlassButton>
+        <h1 className="ios-large-title text-neutral-900">{t("subpages.rewards.title")}</h1>
       </header>
 
       {isLoading && <Loader2 className="mx-auto my-10 block size-6 animate-spin text-primary" />}
       {!isLoading && (!rewards || rewards.length === 0) && (
-        <Card className="glass-card space-y-3 p-10 text-center text-sm text-black/55">
-          <Gift className="mx-auto size-8 text-black/40" />
-          <p>{t("subpages.rewards.empty")}</p>
-        </Card>
+        <GlassCard className="p-10 text-center text-sm text-black/55">
+          <div className="space-y-3">
+            <Gift className="mx-auto size-8 text-black/40" />
+            <p>{t("subpages.rewards.empty")}</p>
+          </div>
+        </GlassCard>
       )}
-      <div className="space-y-3">
+      <GlassCard className="overflow-hidden">
+        <div className="divide-y divide-black/[0.07]">
         {rewards?.map((r) => {
           const claimed = !!(r as { bonus_aplicado?: boolean }).bonus_aplicado;
           return (
-            <Card
+            <div
               key={r.id}
-              className={`glass-card p-5 text-neutral-900 transition-opacity ${claimed ? "opacity-55" : ""}`}
+              className={`p-5 text-neutral-900 transition-opacity ${claimed ? "opacity-55" : ""}`}
             >
               <div className="flex items-start justify-between gap-4">
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-neutral-900">
                     {r.titulo}
                     {!r.lida && (
-                      <span className="rounded-full bg-neutral-900 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                      <GlassBadge className="!w-14 bg-neutral-900 text-[10px] uppercase text-white">
                         NOVA
-                      </span>
+                      </GlassBadge>
                     )}
                   </div>
                   {r.descricao && (
@@ -106,21 +105,22 @@ function RecompensasPage() {
                     <Check className="size-4 text-primary" strokeWidth={3} /> {t("subpages.rewards.claimed")}
                   </div>
                 ) : (
-                  <Button
-                    size="sm"
+                  <GlassButton
+                    material="tinted"
                     disabled={busyId === r.id}
                     onClick={() => claim(r.id, r.bonus_scans)}
-                    className="pressable h-10 shrink-0 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+                    className="shrink-0 bg-primary text-sm text-primary-foreground"
                   >
-                    {busyId === r.id && <Loader2 className="size-3.5 animate-spin mr-1.5" />}
+                    {busyId === r.id && <Loader2 className="size-3.5 animate-spin" />}
                     {t("subpages.rewards.claim")}
-                  </Button>
+                  </GlassButton>
                 )}
               </div>
-              </Card>
-            );
+            </div>
+          );
         })}
-      </div>
+        </div>
+      </GlassCard>
     </div>
   );
 }

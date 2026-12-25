@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, type ReactNode } from "react";
 import { motion, useMotionValue, useTransform, animate } from "motion/react";
 import { RefreshCw } from "lucide-react";
+import { ELASTIC_RELOAD_THRESHOLD, rubberBand } from "./page-elastic";
 
 // Efeito elástico sem scroll nas páginas de autenticação (Zerox, 2026-12-25):
 // a página tem altura fixa (h-dvh) e nunca faz scroll; ao puxar para baixo
@@ -10,15 +11,8 @@ import { RefreshCw } from "lucide-react";
 // interna faz scroll — nunca a página. O gesto não bloqueia cliques nem
 // escrita: começa apenas fora de inputs/botões/links e com movimento
 // vertical claro.
-const RELOAD_THRESHOLD = 90; // px de esticão (já com damping) para recarregar
-const MAX_STRETCH = 150;
-const DAMPING = 0.45;
-
-function rubberBand(delta: number) {
-  const sign = Math.sign(delta);
-  const abs = Math.abs(delta) * DAMPING;
-  return sign * (abs > MAX_STRETCH ? MAX_STRETCH + (abs - MAX_STRETCH) * 0.15 : abs);
-}
+// Limiar e rubber-band partilhados com o PageElastic (páginas internas).
+const RELOAD_THRESHOLD = ELASTIC_RELOAD_THRESHOLD;
 
 export function AuthElastic({ children }: { children: ReactNode }) {
   const y = useMotionValue(0);
