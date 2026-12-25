@@ -94,8 +94,8 @@ export function ObjetivoEditor({
               onClick={() => setObjetivo(id)}
               className={`relative flex w-full min-w-0 items-center gap-4 rounded-[22px] border p-4 text-left transition-colors duration-200 [[data-glass-moving]_&]:transition-none ${
                 active
-                  ? "border-primary/25"
-                  : "border-black/[0.06] bg-black/[0.03] hover:bg-black/[0.05]"
+                  ? "shadow-[0_10px_28px_rgba(0,0,0,0.10)]"
+                  : "bg-black/[0.03] shadow-[0_6px_18px_rgba(0,0,0,0.05)] hover:bg-black/[0.05]"
               }`}
             >
               {active && (

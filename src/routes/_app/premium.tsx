@@ -89,7 +89,7 @@ function PremiumPlanSkeleton({ highlight = false }: { highlight?: boolean }) {
   return (
     <div
       className={`glass-card relative w-full overflow-hidden p-6 text-left ${
-        highlight ? "[outline:2px_solid_oklch(0.36_0.05_135/0.55)]" : ""
+        highlight ? "shadow-[0_22px_48px_rgba(0,0,0,0.16)]" : ""
       }`}
     >
       <div className="mb-5 flex items-start justify-between gap-4">
@@ -839,7 +839,7 @@ export function PremiumPage() {
                 style={{ animationDelay: `${120 + planIdx * 80}ms` }}
                 className={`glass-card pressable relative w-full cursor-pointer overflow-hidden p-6 text-left transition-all duration-300 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards] ${
                   isCurrentActivePlan || active
-                    ? "[outline:2px_solid_oklch(0.36_0.05_135/0.55)] shadow-[0_22px_48px_rgba(0,0,0,0.12)] scale-[1.01]"
+                    ? "shadow-[0_22px_48px_rgba(0,0,0,0.16)] scale-[1.01]"
                     : ""
                 }`}
               >

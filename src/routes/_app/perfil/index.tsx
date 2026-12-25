@@ -87,7 +87,7 @@ export function PerfilPage() {
           aria-label={t("profile.editProfile")}
           className="pressable flex items-center gap-4 p-5"
         >
-        <Avatar className="size-[68px] shrink-0 overflow-hidden ring-1 ring-black/[0.08]">
+        <Avatar className="size-[68px] shrink-0 overflow-hidden shadow-[0_10px_28px_rgba(0,0,0,0.10)]">
           {profile?.avatar_url && (
             <AvatarImage
               src={profile.avatar_url}

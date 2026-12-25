@@ -80,6 +80,7 @@ export function GlassGrowModal({
   );
   const [contentIn, setContentIn] = useState(false);
   const [entered, setEntered] = useState(false);
+  const [settled, setSettled] = useState(false);
   const [anchorRect, setAnchorRect] = useState<GlassGrowOrigin>(origin);
 
   const panelRef = useRef<HTMLDivElement>(null);
@@ -99,6 +100,7 @@ export function GlassGrowModal({
     externalCloseRef.current = false;
     onRequestCloseRef.current?.();
     setEntered(false);
+    setSettled(false);
     setPhase("closing");
   }, []);
 
@@ -115,6 +117,7 @@ export function GlassGrowModal({
     } else if (phaseRef.current === "open") {
       externalCloseRef.current = true;
       setEntered(false);
+      setSettled(false);
       setPhase("closing");
     }
     // origin só interessa no momento de abrir
@@ -129,7 +132,10 @@ export function GlassGrowModal({
       setEntered(true);
       panelRef.current?.focus({ preventScroll: true });
     });
-    return () => cancelAnimationFrame(raf);
+    // Blur de fundo só depois do grow assentar: backdrop-blur de ecrã
+    // inteiro durante a abertura era o maior custo e travava o líquido.
+    const settleTimer = window.setTimeout(() => setSettled(true), 430);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(settleTimer); };
   }, [phase]);
 
   // Conteúdo já dentro desde o primeiro frame, colado como papel ao
@@ -269,7 +275,7 @@ export function GlassGrowModal({
         data-glass-skip=""
         aria-label={closeLabel}
         onClick={requestClose}
-        className={`absolute inset-0 bg-black/45 backdrop-blur-[14px] backdrop-saturate-150 transition-opacity duration-200 motion-reduce:transition-none ${
+        className={`absolute inset-0 bg-black/45 transition-opacity duration-200 motion-reduce:transition-none ${settled ? "backdrop-blur-[14px] backdrop-saturate-150" : ""} ${
           shown ? "opacity-100" : "opacity-0"
         }`}
       />

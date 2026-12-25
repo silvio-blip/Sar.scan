@@ -153,7 +153,7 @@ function EditarPerfil() {
 
       <div className="flex flex-col items-center gap-3 py-2">
         <div className="relative group">
-          <Avatar className="size-28 overflow-hidden bg-neutral-100 shadow-[0_18px_40px_-16px_rgb(0_0_0/0.25)] ring-1 ring-black/10">
+          <Avatar className="size-28 overflow-hidden bg-neutral-100 shadow-[0_18px_40px_-16px_rgb(0_0_0/0.25)] shadow-[0_10px_28px_rgba(0,0,0,0.10)]">
             {avatarUrl && <AvatarImage src={avatarUrl} alt="avatar" className="object-cover" />}
             <AvatarFallback className="bg-neutral-100 text-3xl font-bold text-neutral-900">
               {initials}

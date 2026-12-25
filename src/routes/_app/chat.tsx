@@ -124,7 +124,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
                     <img
                       src={imgMatch[1]}
                       alt="Prato enviado"
-                      className="rounded-[18px] max-h-52 w-full object-cover border border-black/10 mb-1"
+                      className="rounded-[18px] max-h-52 w-full object-cover shadow-[0_6px_18px_rgba(0,0,0,0.08)] mb-1"
                       loading="lazy"
                     />
                   )}
@@ -156,7 +156,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
                 )}
 
                 {status === "accepted" ? (
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/15 border border-primary/20 shadow-[0_6px_18px_rgba(0,0,0,0.06)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-300">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/15 shadow-[0_6px_18px_rgba(0,0,0,0.06)] shadow-[0_6px_18px_rgba(0,0,0,0.06)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-300">
                     <span>{t("chat.planAcceptedBadge")}</span>
                   </div>
                 ) : status === "rejected" ? (
@@ -743,7 +743,7 @@ export function ChatPage() {
               <h1 className="text-[17px] font-bold tracking-tight text-black truncate">
                 {t("chat.title")}
               </h1>
-              <GlassBadge className="bg-primary! text-white w-14! text-[10px]">PRO</GlassBadge>
+              <GlassBadge tint={0.55} className="bg-primary! text-white w-14! text-[10px]">PRO</GlassBadge>
             </div>
             <p className="text-xs text-black/55 flex items-center gap-1.5 truncate mt-0.5">
               <span className="size-1.5 rounded-full bg-primary skeleton-pulse shrink-0" />
@@ -805,7 +805,7 @@ export function ChatPage() {
               </strong>
             </p>
           </div>
-          <span className="bg-primary/15 border border-primary/20 text-primary text-[10px] font-bold rounded-full shrink-0 py-1 px-2.5">
+          <span className="bg-primary/15 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-primary text-[10px] font-bold rounded-full shrink-0 py-1 px-2.5">
             {t("chat.campaignBadge")}
           </span>
         </div>
@@ -975,7 +975,7 @@ export function ChatPage() {
                   <img
                     src={selectedImage}
                     alt="Preview"
-                    className="size-16 rounded-[20px] object-cover border border-black/[0.08] shadow-[0_12px_28px_rgba(0,0,0,0.16)]"
+                    className="size-16 rounded-[20px] object-cover shadow-[0_6px_18px_rgba(0,0,0,0.06)] shadow-[0_12px_28px_rgba(0,0,0,0.16)]"
                   />
                   <button
                     onClick={() => setSelectedImage(null)}

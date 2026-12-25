@@ -304,21 +304,21 @@ export function AssinaturaPage() {
             <h2 className="pt-1 text-[22px] font-bold tracking-tight text-neutral-900">{planDetails.title}</h2>
           </div>
 
-          <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] border border-primary/20 bg-primary/10 text-primary">
+          <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-primary/10 text-primary">
             <Crown className="size-7" />
           </div>
         </div>
 
         {/* Detalhes de Preço e Vigência */}
         <div className="grid grid-cols-2 gap-3 border-t border-black/[0.06] pt-5">
-          <div className="space-y-1 rounded-[20px] border border-black/[0.05] bg-black/[0.04] p-4">
+          <div className="space-y-1 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.04] p-4">
             <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
               {t("shop.totalToday")}
             </div>
             <div className="text-[15px] font-semibold text-neutral-900">{planDetails.priceText}</div>
           </div>
 
-          <div className="space-y-1 rounded-[20px] border border-black/[0.05] bg-black/[0.04] p-4">
+          <div className="space-y-1 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.04] p-4">
             <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
               {t("shop.subStatus")}
             </div>
@@ -339,7 +339,7 @@ export function AssinaturaPage() {
             </div>
           </div>
 
-          <div className="space-y-1 rounded-[20px] border border-black/[0.05] bg-black/[0.04] p-4">
+          <div className="space-y-1 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.04] p-4">
             <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
               {t("home.remainingScans")}
             </div>
@@ -348,7 +348,7 @@ export function AssinaturaPage() {
             </div>
           </div>
 
-          <div className="space-y-1 rounded-[20px] border border-black/[0.05] bg-black/[0.04] p-4">
+          <div className="space-y-1 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.04] p-4">
             <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
               {isTrial ? t("shop.freeTrialBadge") : t("shop.validUntil")}
             </div>
@@ -359,7 +359,7 @@ export function AssinaturaPage() {
         </div>
 
         {(isGooglePlaySub || isStripeSub) && (
-          <div className="flex items-center justify-between rounded-[20px] border border-black/[0.05] bg-black/[0.03] px-4 py-3.5 text-[13px]">
+          <div className="flex items-center justify-between rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.03] px-4 py-3.5 text-[13px]">
             <span className="font-medium text-black/55">{t("shop.accountDetails")}</span>
             <span className="flex items-center gap-1 font-semibold text-neutral-900">
               {isGooglePlaySub ? "Google Play Billing" : "Stripe / Card"}

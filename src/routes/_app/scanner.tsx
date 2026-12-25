@@ -56,7 +56,6 @@ import { CreditDisplay } from "@/components/credit-display";
 import { GlassBadge } from "@/components/liquid-glass/glass-badge";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { sweepPage } from "@/components/liquid-glass/glass-sweep";
-import { usePerfTier } from "@/lib/perf-tier";
 
 export const Route = createFileRoute("/_app/scanner")({ component: ScannerPage });
 
@@ -85,7 +84,6 @@ function cleanApiKey(val: string | undefined | null): string | null {
 }
 
 export function ScannerPage() {
-  const perfTier = usePerfTier();
   const reduceMotion = useReducedMotion();
   // Entrada escalonada (só transform/opacity); sem movimento se o sistema pedir.
   const rise = (delay: number) => ({
@@ -1125,45 +1123,28 @@ export function ScannerPage() {
                         {displayName}
                       </span>
                       {/* tag Liquid com texto a passar (kcal/macros), sempre a correr */}
-                      {perfTier === "weak" ? (
-                        <span className="liquid-tag mt-2 flex h-6 w-full max-w-[168px] items-center overflow-hidden rounded-full text-[11px] font-semibold whitespace-nowrap text-white">
-                          <span className="suggestion-marquee" style={{ animationDelay: `${i * 0.7}s` }}>
-                            {[0, 1].map((k) => (
-                              <span key={k} aria-hidden={k === 1} className="pr-6">
-                                {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g ·`}
-                              </span>
-                            ))}
-                          </span>
-                        </span>
-                      ) : (
-                        <GlassBadge
-                          speed={0.25}
-                          className="mt-2 h-6! w-full! max-w-[168px] overflow-hidden bg-primary! text-[11px] font-semibold whitespace-nowrap text-white"
-                        >
-                          <span className="suggestion-marquee" style={{ animationDelay: `${i * 0.7}s` }}>
-                            {[0, 1].map((k) => (
-                              <span key={k} aria-hidden={k === 1} className="pr-6">
-                                {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g ·`}
-                              </span>
-                            ))}
-                          </span>
-                        </GlassBadge>
-                      )}
+                      <GlassBadge
+                        speed={0.25}
+                        tint={0.55}
+                        className="mt-2 h-6! w-full! max-w-[168px] bg-primary! text-[11px] font-semibold whitespace-nowrap text-white"
+                      >
+                        {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g`}
+                      </GlassBadge>
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
-                      <span className="w-10 rounded-2xl border border-primary/15 bg-primary/[0.07] px-1 py-1.5 text-center sm:w-11">
+                      <span className="w-10 rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-primary/[0.07] px-1 py-1.5 text-center sm:w-11">
                         <span className="block text-[8px] font-bold tracking-wide text-primary/70 uppercase">P</span>
                         <span className="mt-0.5 block text-[11px] leading-none font-bold text-primary">
                           {Math.round(f.prot)}g
                         </span>
                       </span>
-                      <span className="w-10 rounded-2xl border border-black/[0.05] bg-white/60 px-1 py-1.5 text-center sm:w-11">
+                      <span className="w-10 rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-white/60 px-1 py-1.5 text-center sm:w-11">
                         <span className="block text-[8px] font-bold tracking-wide text-black/40 uppercase">C</span>
                         <span className="mt-0.5 block text-[11px] leading-none font-bold text-black">
                           {Math.round(f.carb)}g
                         </span>
                       </span>
-                      <span className="w-10 rounded-2xl border border-black/[0.05] bg-white/60 px-1 py-1.5 text-center sm:w-11">
+                      <span className="w-10 rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-white/60 px-1 py-1.5 text-center sm:w-11">
                         <span className="block text-[8px] font-bold tracking-wide text-black/40 uppercase">G</span>
                         <span className="mt-0.5 block text-[11px] leading-none font-bold text-black">
                           {Math.round(f.gord)}g

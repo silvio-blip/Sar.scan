@@ -410,7 +410,7 @@ export function CalibracaoMaoPage() {
                 </p>
               </div>
 
-              <div className="divide-y divide-black/[0.06] rounded-[20px] border border-black/[0.05] bg-black/[0.02] px-4">
+              <div className="divide-y divide-black/[0.06] rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.02] px-4">
                 <div className="flex items-start gap-3.5 py-4">
                   <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[13px] font-bold text-white">
                     1
@@ -554,7 +554,7 @@ export function CalibracaoMaoPage() {
               </div>
             </div>
 
-            <div className="flex items-start gap-3 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4 text-[13px] leading-relaxed text-neutral-900/85">
+            <div className="flex items-start gap-3 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.03] p-4 text-[13px] leading-relaxed text-neutral-900/85">
               <Info className="mt-0.5 size-4 shrink-0 text-primary" />
               <span>
                 <strong>{t("calibration.photoTip")}</strong> {t("calibration.photoTipDesc")} (
@@ -601,7 +601,7 @@ export function CalibracaoMaoPage() {
             exit={{ opacity: 0, scale: 0.98 }}
             className="space-y-4"
           >
-            <div className="relative aspect-[3/4] w-full overflow-hidden rounded-[32px] border border-black/10 bg-black shadow-2xl">
+            <div className="relative aspect-[3/4] w-full overflow-hidden rounded-[32px] shadow-[0_6px_18px_rgba(0,0,0,0.08)] bg-black shadow-2xl">
               <video
                 ref={videoRef}
                 autoPlay
@@ -693,7 +693,7 @@ export function CalibracaoMaoPage() {
             </div>
 
             {capturedImage && (
-              <div className="mx-auto size-32 overflow-hidden rounded-[24px] border border-black/10 shadow-lg">
+              <div className="mx-auto size-32 overflow-hidden rounded-[24px] shadow-[0_6px_18px_rgba(0,0,0,0.08)] shadow-lg">
                 <img src={capturedImage} alt="Amostra" className="w-full h-full object-cover" />
               </div>
             )}
@@ -739,7 +739,7 @@ export function CalibracaoMaoPage() {
 
               {/* Grid de Medidas */}
               <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4">
+                <div className="space-y-1 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.03] p-4">
                   <span className="flex items-center gap-1 truncate text-xs font-medium text-black/55">
                     <Ruler className="size-3 text-primary shrink-0" /> {t("calibration.handLength")}
                   </span>
@@ -752,7 +752,7 @@ export function CalibracaoMaoPage() {
                   </span>
                 </div>
 
-                <div className="space-y-1 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4">
+                <div className="space-y-1 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.03] p-4">
                   <span className="flex items-center gap-1 truncate text-xs font-medium text-black/55">
                     🖐️ {t("calibration.palmWidth")}
                   </span>
@@ -769,7 +769,7 @@ export function CalibracaoMaoPage() {
               </div>
 
               {/* Mensagem e Dicas */}
-              <div className="space-y-1.5 rounded-[20px] border border-primary/15 bg-primary/[0.06] p-4">
+              <div className="space-y-1.5 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-primary/[0.06] p-4">
                 <div className="flex items-center gap-1.5 text-sm font-semibold text-primary">
                   <Sparkles className="size-3.5 shrink-0" /> {t("calibration.howToUseDaily")}
                 </div>
@@ -845,7 +845,7 @@ export function CalibracaoMaoPage() {
 
               {/* Foto enviada com Badge */}
               {errorInfo?.imagemUrl && (
-                <div className="relative flex aspect-[16/9] max-h-40 items-center justify-center overflow-hidden rounded-[20px] border border-black/10 bg-black/40">
+                <div className="relative flex aspect-[16/9] max-h-40 items-center justify-center overflow-hidden rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.08)] bg-black/40">
                   <img
                     src={errorInfo.imagemUrl}
                     alt="Foto enviada"
@@ -871,7 +871,7 @@ export function CalibracaoMaoPage() {
               </div>
 
               {/* Dicas e Ação Corretiva */}
-              <div className="space-y-1.5 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4">
+              <div className="space-y-1.5 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.03] p-4">
                 <div className="flex items-center gap-1.5 text-sm font-semibold text-neutral-900">
                   <Lightbulb className="size-4 shrink-0 text-primary" /> {t("calibration.howToResolve")}
                 </div>
