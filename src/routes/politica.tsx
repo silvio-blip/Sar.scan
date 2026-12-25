@@ -1,11 +1,9 @@
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import React from "react";
 
+// /politica é só um atalho: abre Direitos e Privacidade já no separador
+// da privacidade, sem recarregar a página.
 export const Route = createFileRoute("/politica")({
-  component: () => {
-    if (typeof window !== "undefined") {
-      window.location.replace("/direitos-privacidade?tab=privacidade");
-    }
-    return null;
-  },
+  component: () => (
+    <Navigate to="/direitos-privacidade" search={{ tab: "privacidade" }} replace />
+  ),
 });

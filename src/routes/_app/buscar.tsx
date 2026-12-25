@@ -281,7 +281,9 @@ export function BuscarPage() {
   // (Antes era um GlassTabs único: a lente põe touch-action:pan-y e arrastar
   // movia/selecionava a lente em vez de fazer scroll — daí não dar para
   // arrastar para as outras categorias.)
-  // Toque: scroll nativo (pan-x). Rato: pressionar e arrastar faz scroll.
+  // Toque: scroll nativo só horizontal (pan-x; eixo vertical fechado com
+  // overflow-y-hidden + overscroll contido — a faixa nunca move cima/baixo
+  // nem arrasta a página). Rato: pressionar e arrastar faz scroll.
   // Arrastar > 8px não seleciona; toque simples seleciona.
   const categoryBarRef = useRef<HTMLDivElement>(null);
   const categoryDragRef = useRef<{
@@ -333,7 +335,17 @@ export function BuscarPage() {
     if (suppressCategoryClickRef.current) return;
     setSelectedCategory(category);
     setVariants(null);
-    el.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+    // Centrar o chip só no eixo horizontal da faixa (scrollIntoView podia
+    // mexer também no scroll vertical da página).
+    const bar = categoryBarRef.current;
+    if (bar) {
+      const barRect = bar.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      bar.scrollBy({
+        left: elRect.left + elRect.width / 2 - (barRect.left + barRect.width / 2),
+        behavior: "smooth",
+      });
+    }
   };
 
   return (
@@ -381,7 +393,7 @@ export function BuscarPage() {
               e.stopPropagation();
             }
           }}
-          className="no-swipe -mx-3.5 flex cursor-grab items-center gap-2 overflow-x-auto overscroll-x-contain px-3.5 py-1.5 no-scrollbar [touch-action:pan-x_pan-y] active:cursor-grabbing sm:-mx-5 sm:px-5"
+          className="no-swipe -mx-3.5 flex cursor-grab items-center gap-2 overflow-x-auto overflow-y-hidden overscroll-contain px-3.5 py-1.5 no-scrollbar [touch-action:pan-x] active:cursor-grabbing sm:-mx-5 sm:px-5"
         >
           {FOOD_CATEGORIES.map((cat) => {
             const active = selectedCategory === cat.id;
@@ -395,7 +407,7 @@ export function BuscarPage() {
                 onClick={(e) => selectCategory(cat.id, e.currentTarget)}
                 icon={<span className="text-sm leading-none">{cat.emoji}</span>}
                 iconPosition="start"
-                className={`shrink-0 ${
+                className={`shrink-0 touch-pan-x ${
                   active ? "bg-primary text-white" : "text-black"
                 }`}
               >

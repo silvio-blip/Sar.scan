@@ -1,7 +1,5 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import React, { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import {
   ShieldAlert,
   FileText,
@@ -20,317 +18,199 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { useTranslation } from "@/lib/strings";
+import { GlassButton } from "@/components/liquid-glass";
+
+type Tab = "termos" | "privacidade";
 
 export const Route = createFileRoute("/direitos-privacidade")({
+  // ?tab=privacidade (ex.: vindo de /politica) abre logo na privacidade.
+  validateSearch: (search: Record<string, unknown>): { tab?: Tab } => ({
+    tab: search.tab === "privacidade" || search.tab === "termos" ? search.tab : undefined,
+  }),
   component: DireitosPrivacidadePage,
 });
 
+/**
+ * Termos e privacidade no mesmo design do resto da app: paleta 70/20/10
+ * (creme dominante, moss nos títulos/ícones/ações, accent só em realces),
+ * cada secção no seu glass-card, texto legível e zero scroll horizontal.
+ */
 function DireitosPrivacidadePage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState<"termos" | "privacidade">(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const tab = params.get("tab");
-      if (tab === "privacidade" || tab === "termos") {
-        return tab;
-      }
-    }
-    return "termos";
-  });
+  const { tab } = Route.useSearch();
+  const activeTab: Tab = tab ?? "termos";
   const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const copyLink = () => {
-    const url = window.location.href;
-    navigator.clipboard.writeText(url);
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+  }, []);
+
+  const setActiveTab = (next: Tab) =>
+    navigate({ to: "/direitos-privacidade", search: { tab: next }, replace: true });
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+    } catch {
+      return;
+    }
     setCopied(true);
     toast.success(t("direitos.copied"));
-    setTimeout(() => setCopied(false), 2000);
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleBack = () => {
-    if (user) {
-      navigate({ to: "/perfil" });
-    } else {
-      navigate({ to: "/login" });
-    }
-  };
+  const handleBack = () => navigate({ to: user ? "/perfil" : "/login" });
+
+  const sections =
+    activeTab === "termos"
+      ? [
+          { Icon: Scale, title: t("direitos.terms.introTitle"), text: t("direitos.terms.introText") },
+          { Icon: Database, title: t("direitos.terms.serviceTitle"), text: t("direitos.terms.serviceText") },
+          { Icon: AlertOctagon, title: t("direitos.terms.accountTitle"), text: t("direitos.terms.accountText") },
+          { Icon: LifeBuoy, title: t("direitos.terms.ipTitle"), text: t("direitos.terms.ipText") },
+        ]
+      : [
+          { Icon: Database, title: t("direitos.privacy.introTitle"), text: t("direitos.privacy.introText") },
+          { Icon: Lock, title: t("direitos.privacy.processingTitle"), text: t("direitos.privacy.processingText") },
+          { Icon: UserCheck, title: t("direitos.privacy.storageTitle"), text: t("direitos.privacy.storageText") },
+          { Icon: Shield, title: t("direitos.privacy.rightsTitle"), text: t("direitos.privacy.rightsText") },
+        ];
+
+  const tabs: { id: Tab; label: string; Icon: typeof FileText }[] = [
+    { id: "termos", label: t("direitos.termsTab"), Icon: FileText },
+    { id: "privacidade", label: t("direitos.privacyTab"), Icon: Shield },
+  ];
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-start px-4 py-8 md:py-12 relative overflow-hidden">
-      {/* Decorative background blobs */}
-      <div className="absolute top-[-10%] left-[-20%] w-[80vw] h-[80vw] sm:w-[50vw] sm:h-[50vw] rounded-full bg-primary/5 blur-[100px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-20%] w-[80vw] h-[80vw] sm:w-[50vw] sm:h-[50vw] rounded-full bg-accent/5 blur-[100px] pointer-events-none" />
-
-      <div className="w-full max-w-3xl space-y-6 md:space-y-8 z-10">
-        {/* Header Bar */}
-        <div className="flex items-center justify-between">
-          <Button
-            variant="ghost"
-            size="icon"
+    <div className="min-h-dvh w-full min-w-0 overflow-x-clip px-4 py-8 text-foreground md:py-12">
+      <div className="mx-auto w-full min-w-0 max-w-2xl space-y-6">
+        {/* Barra: voltar | marca | copiar link (ícone só, nunca transborda) */}
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <GlassButton
+            aria-label={t("common.back")}
             onClick={handleBack}
-            className="rounded-full bg-card/65 border border-border shadow-sm hover:bg-secondary size-10 flex items-center justify-center transition-all"
-            id="back-button"
+            className="shrink-0 text-neutral-900"
+            style={{ width: 44, height: 44, padding: 0 }}
           >
             <ArrowLeft className="size-5" />
-          </Button>
-
-          <div className="flex items-center gap-2">
-            <img
-              src="https://i.imgur.com/pwXdv52.png"
-              alt="Logo"
-              className="size-6 rounded-full object-cover shadow-sm"
-            />
-            <span
-              className="font-black text-xs uppercase tracking-[0.2em] text-primary"
-              style={{ fontFamily: "'Plus Jakarta Sans', 'Montserrat', sans-serif" }}
-            >
-              Sar scan
-            </span>
-          </div>
-
-          <Button
-            variant="outline"
-            size="sm"
+          </GlassButton>
+          <span className="min-w-0 truncate text-xs font-black uppercase tracking-[0.2em] text-primary">
+            Sar scan
+          </span>
+          <GlassButton
+            aria-label={t("direitos.copyLink")}
             onClick={copyLink}
-            className="rounded-full bg-card border border-border shadow-sm hover:bg-secondary h-10 px-4 flex items-center gap-2 text-xs font-bold transition-all text-primary"
-            id="copy-link-button"
+            className="shrink-0 text-primary"
+            style={{ width: 44, height: 44, padding: 0 }}
           >
-            {copied ? (
-              <>
-                <Check className="size-4 text-emerald-500 animate-pulse" />
-                <span>{t("direitos.copied")}</span>
-              </>
-            ) : (
-              <>
-                <Copy className="size-4" />
-                <span>{t("direitos.copyLink")}</span>
-              </>
-            )}
-          </Button>
+            {copied ? <Check className="size-5" /> : <Copy className="size-5" />}
+          </GlassButton>
         </div>
 
-        {/* Hero Section */}
-        <div className="text-center space-y-3 py-4">
-          <h1
-            className="text-3xl md:text-4xl font-black text-foreground tracking-tight leading-tight"
-            style={{ fontFamily: "'Plus Jakarta Sans', 'Montserrat', sans-serif" }}
-          >
-            {t("direitos.title")}
-          </h1>
-          <p className="text-sm md:text-base text-muted-foreground max-w-xl mx-auto font-medium leading-relaxed">
+        <header className="space-y-2.5 pt-1 text-center">
+          <h1 className="ios-large-title text-balance text-neutral-900">{t("direitos.title")}</h1>
+          <p className="mx-auto max-w-xl text-[15px] font-medium leading-relaxed text-black/55">
             {activeTab === "termos" ? t("direitos.rightsTitle") : t("direitos.privacyTitle")}
           </p>
+        </header>
+
+        {/* Separadores líquidos: a pílula desliza com mola entre os dois */}
+        <div
+          role="tablist"
+          aria-label={t("direitos.title")}
+          className="glass-card grid grid-cols-2 gap-1.5 overflow-hidden p-1.5"
+        >
+          {tabs.map(({ id, label, Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(id)}
+                className={`pressable relative flex min-w-0 items-center justify-center gap-2 rounded-[22px] px-2 py-3 text-[13px] font-bold transition-colors duration-300 ${
+                  active ? "text-white" : "text-black/55 hover:text-black"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="direitos-tab-pill"
+                    transition={{ type: "spring", stiffness: 380, damping: 34 }}
+                    className="absolute inset-0 rounded-[22px] bg-primary"
+                  />
+                )}
+                <Icon className="relative size-4 shrink-0" />
+                <span className="relative min-w-0 truncate">{label}</span>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Tab Selection */}
-        <div className="grid grid-cols-2 p-1.5 bg-secondary/80 rounded-[28px] border border-border mt-2 shadow-inner">
-          <button
-            onClick={() => setActiveTab("termos")}
-            className={`flex items-center justify-center gap-2.5 py-3 rounded-[22px] text-xs font-bold uppercase tracking-wider transition-all duration-300 ${
-              activeTab === "termos"
-                ? "bg-card text-foreground shadow-[0_4px_16px_rgba(46,74,59,0.06)] scale-[1.01] font-black"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-            id="tab-terms"
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ type: "spring", stiffness: 300, damping: 32 }}
+            className="space-y-2.5"
           >
-            <FileText className={`size-4.5 ${activeTab === "termos" ? "text-primary" : ""}`} />
-            {t("direitos.termsTab")}
-          </button>
-          <button
-            onClick={() => setActiveTab("privacidade")}
-            className={`flex items-center justify-center gap-2.5 py-3 rounded-[22px] text-xs font-bold uppercase tracking-wider transition-all duration-300 ${
-              activeTab === "privacidade"
-                ? "bg-card text-foreground shadow-[0_4px_16px_rgba(46,74,59,0.06)] scale-[1.01] font-black"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-            id="tab-privacy"
-          >
-            <Shield className={`size-4.5 ${activeTab === "privacidade" ? "text-primary" : ""}`} />
-            {t("direitos.privacyTab")}
-          </button>
-        </div>
-
-        {/* Interactive Documents */}
-        <AnimatePresence mode="wait">
-          {activeTab === "termos" ? (
-            <motion.div
-              key="termos"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.3 }}
-              className="space-y-6"
-            >
-              {/* Alert Warning box */}
-              <Card className="bg-amber-500/5 rounded-[28px] p-5 border border-amber-500/15 flex items-start gap-4">
-                <ShieldAlert className="size-6 text-amber-600 mt-0.5 shrink-0" />
-                <div className="space-y-1">
-                  <h4 className="font-display font-bold text-xs uppercase tracking-wider text-amber-800">
+            {activeTab === "termos" && (
+              <div className="glass-card flex min-w-0 items-start gap-3.5 overflow-hidden border-accent/25 p-5">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                  <ShieldAlert className="size-5" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h2 className="text-[13px] font-bold uppercase tracking-wider text-neutral-900">
                     {t("direitos.terms.disclaimerTitle")}
-                  </h4>
-                  <p className="text-[11px] font-semibold text-amber-700/95 leading-relaxed">
+                  </h2>
+                  <p className="text-sm font-medium leading-relaxed text-black/65 [overflow-wrap:anywhere]">
                     {t("direitos.terms.disclaimerText")}
                   </p>
                 </div>
-              </Card>
+              </div>
+            )}
 
-              {/* Terms Details */}
-              <Card className="bg-card rounded-[36px] p-6 md:p-8 space-y-6 md:space-y-8 border border-border shadow-sm">
-                <div className="space-y-6 text-sm font-medium leading-relaxed text-muted-foreground">
-                  {/* Section 1 */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                        <Scale className="size-4.5 text-primary" />
-                      </div>
-                      <h2 className="font-display font-extrabold text-base text-foreground">
-                        {t("direitos.terms.introTitle")}
-                      </h2>
-                    </div>
-                    <p className="pl-10 text-xs md:text-sm">{t("direitos.terms.introText")}</p>
+            {/* Cada secção legal no seu próprio card */}
+            {sections.map(({ Icon, title, text }) => (
+              <article key={title} className="glass-card min-w-0 overflow-hidden p-5 sm:p-6">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/[0.08] text-primary">
+                    <Icon className="size-5" />
                   </div>
-
-                  {/* Section 2 */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                        <Database className="size-4.5 text-primary" />
-                      </div>
-                      <h2 className="font-display font-extrabold text-base text-foreground">
-                        {t("direitos.terms.serviceTitle")}
-                      </h2>
-                    </div>
-                    <div className="pl-10 space-y-2 text-xs md:text-sm">
-                      <p>{t("direitos.terms.serviceText")}</p>
-                    </div>
-                  </div>
-
-                  {/* Section 3 */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                        <AlertOctagon className="size-4.5 text-primary" />
-                      </div>
-                      <h2 className="font-display font-extrabold text-base text-foreground">
-                        {t("direitos.terms.accountTitle")}
-                      </h2>
-                    </div>
-                    <div className="pl-10 space-y-2 text-xs md:text-sm">
-                      <p>{t("direitos.terms.accountText")}</p>
-                    </div>
-                  </div>
-
-                  {/* Section 4 */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                        <LifeBuoy className="size-4.5 text-primary" />
-                      </div>
-                      <h2 className="font-display font-extrabold text-base text-foreground">
-                        {t("direitos.terms.ipTitle")}
-                      </h2>
-                    </div>
-                    <p className="pl-10 text-xs md:text-sm">{t("direitos.terms.ipText")}</p>
-                  </div>
+                  <h2 className="min-w-0 text-base font-bold leading-snug text-neutral-900">
+                    {title}
+                  </h2>
                 </div>
+                <p className="mt-3 text-[15px] font-medium leading-7 text-black/65 [overflow-wrap:anywhere]">
+                  {text}
+                </p>
+              </article>
+            ))}
 
-                <div className="border-t border-border pt-4 text-[10px] md:text-xs text-center font-bold text-muted-foreground flex justify-between items-center px-2">
-                  <span>{t("direitos.lastUpdated")}</span>
-                  <span className="text-primary font-black">SAR SCAN</span>
-                </div>
-              </Card>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="privacidade"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.3 }}
-              className="space-y-6"
-            >
-              <Card className="bg-card rounded-[36px] p-6 md:p-8 space-y-6 md:space-y-8 border border-border shadow-sm">
-                <div className="space-y-6 text-sm font-medium leading-relaxed text-muted-foreground">
-                  {/* Secao 1 */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                        <Database className="size-4.5 text-primary" />
-                      </div>
-                      <h2 className="font-display font-extrabold text-base text-foreground">
-                        {t("direitos.privacy.introTitle")}
-                      </h2>
-                    </div>
-                    <div className="pl-10 space-y-2 text-xs md:text-sm">
-                      <p>{t("direitos.privacy.introText")}</p>
-                    </div>
-                  </div>
-
-                  {/* Secao 2 */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                        <Lock className="size-4.5 text-primary" />
-                      </div>
-                      <h2 className="font-display font-extrabold text-base text-foreground">
-                        {t("direitos.privacy.processingTitle")}
-                      </h2>
-                    </div>
-                    <div className="pl-10 space-y-2 text-xs md:text-sm">
-                      <p>{t("direitos.privacy.processingText")}</p>
-                    </div>
-                  </div>
-
-                  {/* Secao 3 */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                        <UserCheck className="size-4.5 text-primary" />
-                      </div>
-                      <h2 className="font-display font-extrabold text-base text-foreground">
-                        {t("direitos.privacy.storageTitle")}
-                      </h2>
-                    </div>
-                    <p className="pl-10 text-xs md:text-sm">{t("direitos.privacy.storageText")}</p>
-                  </div>
-
-                  {/* Secao 4 */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                        <Shield className="size-4.5 text-primary" />
-                      </div>
-                      <h2 className="font-display font-extrabold text-base text-foreground">
-                        {t("direitos.privacy.rightsTitle")}
-                      </h2>
-                    </div>
-                    <p className="pl-10 text-xs md:text-sm">{t("direitos.privacy.rightsText")}</p>
-                  </div>
-                </div>
-
-                <div className="border-t border-border pt-4 text-[10px] md:text-xs text-center font-bold text-muted-foreground flex justify-between items-center px-2">
-                  <span>{t("direitos.lastUpdated")}</span>
-                  <span className="text-primary font-black font-display text-[9px] uppercase tracking-wider">
-                    SAR SCAN SECURITY
-                  </span>
-                </div>
-              </Card>
-            </motion.div>
-          )}
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-2 pt-2 text-xs font-semibold text-black/45">
+              <span>{t("direitos.lastUpdated")}</span>
+              <span className="font-black uppercase tracking-wider text-primary">
+                {activeTab === "termos" ? "Sar Scan" : "Sar Scan Security"}
+              </span>
+            </div>
+          </motion.div>
         </AnimatePresence>
 
-        {/* Back to Profile bottom button */}
-        <div className="w-full text-center pt-2">
-          <Button
-            onClick={handleBack}
-            className="rounded-[28px] h-12 w-full max-w-sm font-bold uppercase tracking-widest text-[10px] bg-primary text-primary-foreground hover:scale-[1.02] active:scale-95 transition-all shadow-[0_8px_20px_rgba(46,74,59,0.15)]"
-            id="back-profile-btn"
-          >
-            {t("direitos.backToProfile")}
-          </Button>
-        </div>
+        <GlassButton
+          material="tinted"
+          size="lg"
+          onClick={handleBack}
+          className="mx-auto flex w-full max-w-sm bg-primary text-[15px] text-primary-foreground"
+          style={{ height: 52 }}
+        >
+          {t("direitos.backToProfile")}
+        </GlassButton>
       </div>
     </div>
   );

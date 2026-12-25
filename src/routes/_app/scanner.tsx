@@ -1143,6 +1143,19 @@ export function ScannerPage() {
               })}
         </div>
       </section>
+
+      {/* Desfoque subtil em gradiente na borda inferior, mesmo princípio do
+          chat: só backdrop-blur leve (6px, sem fundo/cor/card), mascarado de
+          transparente no topo a cheio junto à barra — o conteúdo desfoca ao
+          passar por baixo da barra de navegação. Fixo à coluna de 500px
+          (inset-x-0 + max-w, nunca 100vw: zero overflow), z-30 abaixo da
+          barra (z-40 no shell) e pointer-events-none: não rouba toques nem
+          trava o scroll. Altura = barra (~67px + respiro inferior dela) +
+          ~44px de transição acima dela. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto h-[calc(111px+var(--android-nav-bottom,12px)+env(safe-area-inset-bottom,0px))] w-full max-w-[500px] transform-gpu backdrop-blur-[6px] [mask-image:linear-gradient(to_bottom,transparent,black_38%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent,black_38%)]"
+      />
     </div>
   );
 }

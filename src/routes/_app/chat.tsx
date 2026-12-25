@@ -665,6 +665,15 @@ export function ChatPage() {
     }
   });
 
+  // Respiro inferior do composer (única fonte para composer, desfoque e
+  // espaçador da lista): teclado aberto = curto, logo acima dele; fechado =
+  // safe-area normal. O composer flutua sobre as mensagens (sem fundo/card/
+  // barra atrás — só campo, botão de imagem e botão de enviar), por isso a
+  // lista ocupa a altura toda e passa por baixo dele.
+  const composerClearance = viewport?.keyboardOpen
+    ? "12px"
+    : "max(16px, env(safe-area-inset-bottom, 16px))";
+
   const quickPrompts = [
     {
       icon: Flame,
@@ -829,12 +838,16 @@ export function ChatPage() {
               stickToBottomRef.current =
                 el.scrollHeight - el.scrollTop - el.clientHeight < 80;
             }}
-            className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-5 space-y-3 no-scrollbar"
+            className="absolute inset-0 overflow-y-auto overscroll-contain px-4 sm:px-5 pt-5 space-y-3 no-scrollbar"
           >
             {loadingMsgs && allMessages.length === 0 ? (
               <ChatHistorySkeleton />
             ) : allMessages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center min-h-full text-center py-6 space-y-6 animate-in fade-in duration-300">
+              <div
+                // Centrado acima do composer flutuante, nunca atrás dele.
+                style={{ paddingBottom: `calc(72px + ${composerClearance})` }}
+                className="flex flex-col items-center justify-center min-h-full text-center pt-6 space-y-6 animate-in fade-in duration-300"
+              >
                 <div className="space-y-4">
                   <SarAiAvatar size={84} withAura className="mx-auto animate-in fade-in zoom-in-90 duration-500 [animation-fill-mode:backwards]" />
                   <div className="space-y-1.5 max-w-xs mx-auto">
@@ -912,20 +925,40 @@ export function ChatPage() {
               </motion.div>
             )}
 
-            <div aria-hidden="true" className="h-1" />
+            {/* Espaçador final: no fundo do scroll a última mensagem fica
+                inteira acima do composer (pt-2 + campo 48px + respiro +
+                16px de folga; +74px com a prévia da imagem). O space-y-3
+                já dá 12px destes. Sem isto ela ficava escondida atrás. */}
+            <div
+              aria-hidden="true"
+              style={{
+                height: `calc(${selectedImage ? 134 : 60}px + ${composerClearance})`,
+              }}
+            />
           </div>
 
-          {/* Input flutuante em pill de vidro */}
+          {/* Desfoque subtil em gradiente na borda inferior: só
+              backdrop-blur leve (6px, sem fundo/cor/card), mascarado de
+              transparente no topo a cheio junto ao composer — as mensagens
+              desfocam ao passar por baixo do campo/botões. Altura = composer
+              + ~48px de transição. pointer-events-none: nunca rouba toques
+              nem trava o scroll da lista. */}
+          <div
+            aria-hidden="true"
+            style={{ height: `calc(104px + ${composerClearance})` }}
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] transform-gpu backdrop-blur-[6px] [mask-image:linear-gradient(to_bottom,transparent,black_42%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent,black_42%)]"
+          />
+
+          {/* Composer flutuante SEM fundo: só botão de imagem, campo de
+              escrita e botão de enviar sobre as mensagens desfocadas. */}
           <div
             style={{
               // Com o teclado aberto a safe-area inferior está tapada por
               // ele: respiro curto e fixo logo acima do teclado. Fechado,
               // safe-area normal — volta exatamente ao sítio.
-              paddingBottom: viewport?.keyboardOpen
-                ? "12px"
-                : "max(16px, env(safe-area-inset-bottom, 16px))",
+              paddingBottom: composerClearance,
             }}
-            className="px-4 pt-2 shrink-0"
+            className="absolute inset-x-0 bottom-0 z-10 px-4 pt-2"
           >
             <div className="space-y-2.5">
               {selectedImage && (
