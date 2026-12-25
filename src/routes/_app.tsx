@@ -12,8 +12,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { Camera, Search, User, Sparkles, ShoppingBag, Loader2 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { Camera, Search, User, Sparkles, ShoppingBag } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { PageElastic } from "@/components/page-elastic";
 import { App } from "@capacitor/app";
 import { useTranslation } from "@/lib/strings";
@@ -61,6 +61,78 @@ const ROOT_ALLOWED_PATHS = new Set([
   "/premium/",
 ]);
 
+/**
+ * Skeletons (regra Zerox): estrutura conhecida a carregar = skeleton com a
+ * mesma estrutura, nunca spin. Spin/indicador próprio só quando não se sabe
+ * o que vem a seguir (ex.: resposta da IA a gerar, no chat).
+ * Só opacity (animate-pulse), paleta branco/preto/verde, sem vidro pesado.
+ */
+function PageSkeleton() {
+  return (
+    <div aria-busy="true" className="w-full animate-pulse space-y-4 py-2 motion-reduce:animate-none">
+      <div className="h-8 w-2/5 rounded-full bg-black/[0.08]" />
+      <div className="h-4 w-3/5 rounded-full bg-black/[0.06]" />
+      <div className="h-44 w-full rounded-[28px] border border-black/[0.06] bg-primary/[0.07]" />
+      <div className="grid grid-cols-2 gap-3">
+        <div className="h-32 rounded-[24px] border border-black/[0.06] bg-black/[0.04]" />
+        <div className="h-32 rounded-[24px] border border-black/[0.06] bg-black/[0.04]" />
+      </div>
+      <div className="space-y-3">
+        <div className="h-16 w-full rounded-[24px] border border-black/[0.06] bg-black/[0.04]" />
+        <div className="h-16 w-full rounded-[24px] border border-black/[0.06] bg-black/[0.04]" />
+      </div>
+    </div>
+  );
+}
+
+function AppShellSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      className="flex min-h-[100dvh] flex-col items-center bg-background font-sans"
+    >
+      <main className="relative flex w-full max-w-[500px] flex-1 flex-col border-x border-border bg-card px-3.5 pt-[max(1.75rem,env(safe-area-inset-top,28px))] shadow-xl sm:px-5">
+        <PageSkeleton />
+      </main>
+      {/* Barra inferior com a mesma estrutura da real (scanner dentro dela). */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[500px]"
+      >
+        <div
+          style={{
+            paddingBottom:
+              "calc(var(--android-nav-bottom, 12px) + env(safe-area-inset-bottom, 0px))",
+          }}
+          className="w-full rounded-t-[24px] border-t border-black/[0.08] bg-white shadow-[0_-10px_28px_rgba(0,0,0,0.08)]"
+        >
+          <div className="grid w-full animate-pulse grid-cols-5 items-start px-2 pt-2 motion-reduce:animate-none">
+            {[0, 1, 2, 3, 4].map((i) =>
+              i === 2 ? (
+                <div key={i} className="flex flex-col items-center gap-1 px-1 py-1">
+                  <span className="grid h-7 w-12 place-items-center">
+                    <span className="size-7 rounded-full bg-primary/30" />
+                  </span>
+                  <span className="h-2.5 w-10 rounded-full bg-black/[0.08]" />
+                  <span className="size-1" />
+                </div>
+              ) : (
+                <div key={i} className="flex flex-col items-center gap-1 px-1 py-1">
+                  <span className="grid h-7 w-12 place-items-center">
+                    <span className="size-[22px] rounded-full bg-black/[0.08]" />
+                  </span>
+                  <span className="h-2.5 w-10 rounded-full bg-black/[0.08]" />
+                  <span className="size-1" />
+                </div>
+              ),
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AppLayout() {
   const { user, profile, loading } = useAuth();
   const { t } = useTranslation();
@@ -68,7 +140,7 @@ function AppLayout() {
   const router = useRouter();
   const navigate = useNavigate();
 
-  // Scanner ao centro, destacado; a ordem visual é também a do swipe.
+  // Scanner ao centro, destacado dentro da barra; a ordem visual é também a do swipe.
   const tabs = [
     { to: "/buscar", label: t("nav.search"), Icon: Search },
     { to: "/premium", label: t("nav.shop"), Icon: ShoppingBag },
@@ -93,6 +165,17 @@ function AppLayout() {
 
   // Bottom navigation is hidden on chat page (which has its own back button)
   const isNavVisible = !isChatRoute;
+
+  // Ondulação da barra: a gota (layoutId) desliza/expande com spring com
+  // overshoot, a secção ativa sobe e fica mais cheia, as vizinhas sobem um
+  // pouco (crista da onda). A ondulação (anel a expandir) só dispara quando
+  // a secção muda de facto, não no primeiro render.
+  const reduceMotion = useReducedMotion();
+  const prevTabIdxRef = useRef(currentTabIdx);
+  const tabJustChanged = prevTabIdxRef.current !== currentTabIdx;
+  useEffect(() => {
+    prevTabIdxRef.current = currentTabIdx;
+  }, [currentTabIdx]);
 
   // Touch tracking for top-level tab horizontal swipe gestures
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
@@ -200,16 +283,17 @@ function AppLayout() {
 
     // Barra sólida ancorada em baixo: --android-nav-bottom é o respiro
     // interior sob os labels (além da safe-area) e --main-padding-bottom
-    // reserva a altura da barra + scanner elevado no fim do conteúdo.
+    // reserva a altura da barra (scanner dentro dela, sem elevação)
+    // no fim do conteúdo.
     const root = document.documentElement;
     if (mode === "buttons") {
       root.style.setProperty("--android-bottom-offset", "8px");
       root.style.setProperty("--android-nav-bottom", "8px");
-      root.style.setProperty("--main-padding-bottom", "100px");
+      root.style.setProperty("--main-padding-bottom", "84px");
     } else {
       root.style.setProperty("--android-bottom-offset", "14px");
       root.style.setProperty("--android-nav-bottom", "14px");
-      root.style.setProperty("--main-padding-bottom", "108px");
+      root.style.setProperty("--main-padding-bottom", "92px");
     }
   }, []);
 
@@ -296,17 +380,20 @@ function AppLayout() {
     return () => clearTimeout(t);
   }, [router]);
 
-  if (loading)
-    return (
-      <div className="min-h-screen bg-background grid place-items-center">
-        <Loader2 className="size-12 animate-spin text-primary" />
-      </div>
-    );
+  // Estrutura do shell é conhecida: skeleton, não spin.
+  if (loading) return <AppShellSkeleton />;
   if (!user) return <Navigate to="/login" />;
   if (profile && !profile.onboarding_done) return <Navigate to="/onboarding" />;
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col items-center font-sans tracking-tight antialiased selection:bg-primary/20">
+    <div
+      className={`bg-background text-foreground flex flex-col items-center font-sans tracking-tight antialiased selection:bg-primary/20 ${
+        // Chat é fixed ao visualViewport (chat.tsx): o shell atrás dele não
+        // pode ser mais alto que o ecrã, senão a página ganha scroll próprio
+        // e o teclado empurra tudo para cima sem voltar ao sítio.
+        isChatRoute ? "h-[100dvh] overflow-hidden" : "min-h-screen"
+      }`}
+    >
       <main
         ref={mainRef}
         onTouchStart={handleTouchStart}
@@ -319,21 +406,16 @@ function AppLayout() {
         }}
         className={`flex-1 w-full max-w-[500px] bg-card ${
           isChatRoute
-            ? "pt-0 border-none shadow-none"
-            : "pt-4 sm:pt-6 border-x border-border shadow-xl"
-        } relative min-h-screen flex flex-col`}
+            ? "pt-0 border-none shadow-none min-h-0"
+            : "pt-4 sm:pt-6 border-x border-border shadow-xl min-h-screen"
+        } relative flex flex-col`}
       >
         <div
           className={`w-full flex-1 flex flex-col min-h-0 ${isChatRoute ? "px-0" : "px-3.5 sm:px-5"}`}
         >
           <PageElastic disabled={isElasticDisabled} resetKey={loc.pathname}>
-            <Suspense
-              fallback={
-                <div className="flex-1 grid place-items-center py-24">
-                  <Loader2 className="size-8 animate-spin text-primary" />
-                </div>
-              }
-            >
+            {/* Página a carregar: estrutura conhecida = skeleton, não spin. */}
+            <Suspense fallback={<PageSkeleton />}>
               <Outlet />
             </Suspense>
           </PageElastic>
@@ -342,8 +424,9 @@ function AppLayout() {
 
       {/* Barra de navegação inferior: sólida branca, sem vidro.
           Proporção 70% branco / 20% preto / 10% verde existente (#2E4A3B):
-          fundo branco, ícones+labels pretos, verde só no ativo e no
-          scanner central elevado. Ancorada em baixo, alinhada com a
+          fundo branco, ícones+labels pretos, verde só no oval do ativo e
+          no scanner central (botão normal dentro da barra, destacado pelo
+          círculo verde cheio). Ancorada em baixo, alinhada com a
           coluna de 500px, safe-area no respiro inferior.
           Clicável sempre: fixed z-40 (acima do conteúdo elástico, que
           fica em z-0, e do indicador de refresh z-30 pointer-events-none;
@@ -374,11 +457,24 @@ function AppLayout() {
           className="w-full rounded-t-[24px] border-t border-black/[0.08] bg-white text-black shadow-[0_-10px_28px_rgba(0,0,0,0.08)]"
         >
           <div className="grid w-full grid-cols-5 items-start px-2 pt-2">
-            {tabs.map(({ to, Icon, label }) => {
+            {tabs.map(({ to, Icon, label }, idx) => {
               const active =
                 loc.pathname.startsWith(to) ||
                 (to === "/perfil" && loc.pathname.startsWith("/diario"));
               const isScanner = to === "/scanner";
+              // Crista da onda: ativa sobe e enche, vizinhas sobem um
+              // bocadinho, resto fica. Só transform/opacity, com overshoot
+              // suave (cubic-bezier elástico) — sem vidro/WebGL na barra.
+              const distance =
+                currentTabIdx === -1 ? 99 : Math.abs(idx - currentTabIdx);
+              const lift =
+                distance === 0
+                  ? "-translate-y-[3px] scale-110"
+                  : distance === 1
+                    ? "-translate-y-px scale-[1.04]"
+                    : "translate-y-0 scale-100";
+              const liftTransition =
+                "transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] transform-gpu motion-reduce:transition-none";
               return (
                 <Link
                   key={to}
@@ -394,32 +490,61 @@ function AppLayout() {
                   aria-current={active ? "page" : undefined}
                   className="group relative flex flex-col items-center gap-1 rounded-2xl px-1 py-1 outline-none transition-transform duration-150 transform-gpu active:scale-95 focus-visible:ring-2 focus-visible:ring-primary/50"
                 >
-                  {isScanner ? (
-                    <span
-                      className={`-mt-6 grid size-14 place-items-center rounded-full bg-primary text-white ring-4 ring-white transition-shadow duration-150 ${
-                        active
-                          ? "shadow-[0_10px_24px_rgba(46,74,59,0.45)] outline-2 outline-offset-2 outline-primary/40"
-                          : "shadow-[0_8px_20px_rgba(46,74,59,0.35)] group-hover:shadow-[0_10px_24px_rgba(46,74,59,0.45)]"
-                      }`}
-                    >
-                      <Icon className="size-6" strokeWidth={2.4} />
-                    </span>
-                  ) : (
-                    <span className="relative grid h-7 w-12 place-items-center">
-                      {active && (
+                  {/* Oval do ativo: zona da barra mais cheia atrás de
+                      ícone+label, a demarcar onde estamos; desliza
+                      suavemente (spring com overshoot) de secção em
+                      secção — a ondulação. O anel expande e desvanece
+                      uma vez ao mudar de secção. Igual em todas as
+                      secções, scanner incluído. */}
+                  {active && (
+                    <>
+                      <motion.span
+                        aria-hidden="true"
+                        layoutId="active-navbar-indicator"
+                        className="absolute inset-x-0.5 inset-y-0 rounded-full bg-primary/10 ring-1 ring-primary/15"
+                        transition={
+                          reduceMotion
+                            ? { duration: 0 }
+                            : {
+                                type: "spring",
+                                stiffness: 380,
+                                damping: 24,
+                                mass: 0.45,
+                              }
+                        }
+                      />
+                      {tabJustChanged && !reduceMotion && (
                         <motion.span
-                          layoutId="active-navbar-indicator"
-                          className="absolute inset-0 rounded-full bg-primary/10"
-                          transition={{
-                            type: "spring",
-                            stiffness: 460,
-                            damping: 34,
-                            mass: 0.4,
-                          }}
+                          aria-hidden="true"
+                          key={loc.pathname}
+                          initial={{ scale: 0.82, opacity: 0.45 }}
+                          animate={{ scale: 1.14, opacity: 0 }}
+                          transition={{ duration: 0.55, ease: "easeOut" }}
+                          className="pointer-events-none absolute inset-x-0.5 inset-y-0 rounded-full border border-primary/35"
                         />
                       )}
+                    </>
+                  )}
+                  {isScanner ? (
+                    <span
+                      className={`relative z-10 grid h-7 w-12 place-items-center ${liftTransition} ${lift}`}
+                    >
+                      <span
+                        className={`grid size-7 place-items-center rounded-full bg-primary text-white transition-shadow duration-300 ${
+                          active
+                            ? "shadow-[0_6px_16px_rgba(46,74,59,0.45)]"
+                            : "shadow-[0_4px_12px_rgba(46,74,59,0.35)] group-hover:shadow-[0_6px_16px_rgba(46,74,59,0.45)]"
+                        }`}
+                      >
+                        <Icon className="block size-[17px]" strokeWidth={2.4} />
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      className={`relative z-10 grid h-7 w-12 place-items-center ${liftTransition} ${lift}`}
+                    >
                       <Icon
-                        className={`relative z-10 size-[22px] transition-colors duration-150 ${
+                        className={`block size-[22px] transition-colors duration-150 ${
                           active ? "text-primary" : "text-black/55 group-hover:text-black"
                         }`}
                         strokeWidth={active ? 2.6 : 2.1}
@@ -427,9 +552,9 @@ function AppLayout() {
                     </span>
                   )}
                   <span
-                    className={`max-w-full truncate text-[11px] leading-none transition-colors duration-150 ${
+                    className={`relative z-10 max-w-full truncate text-[11px] leading-none transition-[color,transform] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] transform-gpu motion-reduce:transition-none ${
                       active
-                        ? "font-semibold text-primary"
+                        ? "-translate-y-px scale-105 font-semibold text-primary"
                         : isScanner
                           ? "font-semibold text-black/70"
                           : "font-medium text-black/55 group-hover:text-black"
@@ -439,7 +564,7 @@ function AppLayout() {
                   </span>
                   <span
                     aria-hidden="true"
-                    className={`size-1 rounded-full transition-opacity duration-150 ${
+                    className={`relative z-10 size-1 rounded-full transition-opacity duration-200 ${
                       active ? "bg-primary opacity-100" : "bg-transparent opacity-0"
                     }`}
                   />

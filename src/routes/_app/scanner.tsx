@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import React, { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { isInstalledApp, getApiUrl } from "@/lib/utils";
@@ -49,7 +49,10 @@ import { WaterTracker } from "@/components/water-tracker";
 import { NutritionTip } from "@/components/nutrition-tip";
 import { useTranslation } from "@/lib/strings";
 
+import { flushSync } from "react-dom";
 import { CreditDisplay } from "@/components/credit-display";
+import { GlassBadge, GlassButton } from "@/components/liquid-glass";
+import { sweepPage } from "@/components/liquid-glass/glass-sweep";
 
 export const Route = createFileRoute("/_app/scanner")({ component: ScannerPage });
 
@@ -78,6 +81,13 @@ function cleanApiKey(val: string | undefined | null): string | null {
 }
 
 export function ScannerPage() {
+  const reduceMotion = useReducedMotion();
+  // Entrada escalonada (só transform/opacity); sem movimento se o sistema pedir.
+  const rise = (delay: number) => ({
+    initial: reduceMotion ? false : { opacity: 0, y: 18 },
+    animate: { opacity: 1, y: 0 },
+    transition: { delay, type: "spring" as const, stiffness: 260, damping: 30, mass: 0.9 },
+  });
   const { user, isPremium, isUnlimited, subscription, refresh, profile } = useAuth();
   const { t, lang, translateFoodName } = useTranslation();
   const qc = useQueryClient();
@@ -185,7 +195,7 @@ export function ScannerPage() {
     };
   }, [stream]);
 
-  const { data: usage } = useQuery({
+  const { data: usage, isLoading: usageLoading } = useQuery({
     queryKey: ["scan_usage", user?.id],
     enabled: !!user,
     queryFn: async () => {
@@ -199,7 +209,7 @@ export function ScannerPage() {
     },
   });
 
-  const { data: water } = useQuery({
+  const { data: water, isLoading: waterLoading } = useQuery({
     queryKey: ["water", user?.id, today()],
     enabled: !!user,
     queryFn: async () => {
@@ -212,7 +222,7 @@ export function ScannerPage() {
     },
   });
 
-  const { data: consumption } = useQuery({
+  const { data: consumption, isLoading: consumptionLoading } = useQuery({
     queryKey: ["consumption", user?.id, today()],
     enabled: !!user,
     queryFn: async () => {
@@ -225,7 +235,7 @@ export function ScannerPage() {
     },
   });
 
-  const { data: sugestoes } = useQuery({
+  const { data: sugestoes, isLoading: sugestoesLoading } = useQuery({
     queryKey: ["foods_sugestoes"],
     staleTime: 1000 * 60 * 60,
     queryFn: async () => {
@@ -614,7 +624,11 @@ export function ScannerPage() {
     }
   };
 
-  const confirmar = async (items: (ScannedFood & { porcoes: number })[]) => {
+  // Uma confirmação de cada vez: o fecho do resultado espera pela onda Liquid
+  // Glass (abaixo), e nesse intervalo um segundo toque não pode registar outra vez.
+  const aConfirmarRef = useRef(false);
+
+  const confirmarScan = async (items: (ScannedFood & { porcoes: number })[]) => {
     if (!user || items.length === 0) return;
     let uploadedPhotoUrl: string | null = null;
     if (scanPhoto?.startsWith("data:")) {
@@ -653,6 +667,7 @@ export function ScannerPage() {
     if (insertErr) {
       console.error("Erro ao salvar alimento no diário:", insertErr);
       toast.error("Erro ao adicionar alimentos ao histórico");
+      aConfirmarRef.current = false;
       return;
     }
     if (insertedData && feedbackMeta) {
@@ -673,8 +688,44 @@ export function ScannerPage() {
       qc.invalidateQueries({ queryKey: ["scan_usage"] }),
     ]);
     toast.success(`${items.length} alimento(s) adicionado(s)`);
-    setDetected(null);
-    setScanPhoto(null);
+    // Scan confirmado e adicionado: a onda Liquid Glass (sweepPage) atravessa e
+    // faz vibrar a página inteira uma única vez, a partir do centro do ecrã,
+    // revelando o scanner por trás do modal — o fecho vai no `change`, flushed
+    // já, para a página nova existir quando a onda passa. Sem loop: é o disparo
+    // único da biblioteca, que por si só não toca com prefers-reduced-motion,
+    // sem WebGL ou sem View Transitions; nesses casos fecha-se direto, como antes.
+    // Erro/cancelar nunca chegam aqui (insertErr e onClose não disparam nada).
+    const fecharResultado = () => {
+      aConfirmarRef.current = false;
+      flushSync(() => {
+        setDetected(null);
+        setScanPhoto(null);
+      });
+    };
+    let varreu = false;
+    try {
+      varreu = sweepPage({
+        at: { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+        from: "center",
+        work: Promise.resolve(),
+        change: fecharResultado,
+      });
+    } catch {
+      varreu = false;
+    }
+    if (!varreu) fecharResultado();
+  };
+
+  const confirmar = async (items: (ScannedFood & { porcoes: number })[]) => {
+    if (!user || items.length === 0 || aConfirmarRef.current) return;
+    aConfirmarRef.current = true;
+    try {
+      await confirmarScan(items);
+    } catch (e) {
+      // Falha inesperada: liberta a trava para poder tentar outra vez.
+      aConfirmarRef.current = false;
+      throw e;
+    }
   };
 
   const adicionarSugestao = async (food: NutritionFood, p: number, fotoUrl: string | null) => {
@@ -708,102 +759,119 @@ export function ScannerPage() {
   };
 
   return (
-    <div className="flex flex-col gap-4 select-none transform-gpu">
+    <div className="flex w-full max-w-full flex-col gap-5 overflow-x-clip select-none">
       {/* Top Header */}
-      <header className="flex items-center justify-between px-2 pt-2">
+      <motion.header {...rise(0)} className="flex items-center justify-between px-1 pt-1">
         <SarLogo size="sm" align="left" />
-        <div className="flex flex-col items-end">
-          <div className="text-[9px] font-black uppercase tracking-[0.2em] text-muted-foreground/80">
-            {t("home.remainingScans")}
+        <div className="glass-pill flex items-center gap-2.5 py-2 pr-4 pl-4 shadow-[0_8px_24px_rgba(0,0,0,0.06)]">
+          <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
+          <div className="flex flex-col">
+            <span className="text-[9px] leading-none font-semibold tracking-[0.14em] text-black/45 uppercase">
+              {t("home.remainingScans")}
+            </span>
+            {usageLoading ? (
+              <span className="mt-1.5 h-3.5 w-10 animate-pulse rounded-full bg-black/10" aria-hidden />
+            ) : (
+              <span className="mt-0.5 text-sm leading-none font-bold tracking-tight text-black">
+                <CreditDisplay value={remaining} />
+              </span>
+            )}
           </div>
-          <div className="text-sm font-display font-black text-foreground mt-0.5">
-            <CreditDisplay value={remaining} />
-          </div>
         </div>
-      </header>
+      </motion.header>
 
-      {/* Main Container - Warm sand aesthetic */}
-      <section className="p-2 pb-6 flex flex-col items-center gap-6 relative overflow-hidden">
-        {/* Metas Gauge - Smaller and warm */}
-        <div className="w-full flex flex-col items-center transform scale-[0.85] mt-1 relative z-10">
-          <Gauge
-            current={Math.round(consumption ?? 0)}
-            target={profile?.meta_calorias ?? 2000}
-            label={t("home.caloriesToday")}
-          />
-        </div>
-
-        {/* Water Tracker */}
-        <div className="w-full relative z-10 -mt-4">
-          <WaterTracker
-            currentMl={water ?? 0}
-            targetMl={profile?.meta_agua ?? 2000}
-            onAdd={addWater}
-          />
-        </div>
+      <section className="relative flex flex-col items-center gap-5 pb-2">
+        {/* Resumo do dia — cartão grande em CSS .glass-card (sem WebGL) */}
+        <motion.div {...rise(0.06)} className="glass-card w-full px-4 pt-5 pb-4" aria-busy={consumptionLoading || waterLoading}>
+          {consumptionLoading || waterLoading ? (
+            /* Skeleton com a mesma estrutura do resumo (gauge + água), sem spin */
+            <div className="flex flex-col items-center" aria-hidden>
+              <div className="flex h-[136px] w-full flex-col items-center justify-end">
+                <div className="relative h-28 w-56 max-w-full animate-pulse rounded-t-full border-[14px] border-b-0 border-black/[0.07]" />
+                <div className="-mt-12 h-7 w-24 animate-pulse rounded-full bg-black/[0.08]" />
+                <div className="mt-2 h-2.5 w-32 animate-pulse rounded-full bg-black/[0.06]" />
+              </div>
+              <div className="mt-5 flex w-full items-center justify-center gap-3">
+                <div className="h-7 w-28 animate-pulse rounded-full bg-black/[0.08]" />
+              </div>
+              <div className="mt-4 flex w-full items-center justify-center gap-1.5 px-4">
+                {Array.from({ length: 10 }).map((_, i) => (
+                  <div key={i} className="h-3 w-2 animate-pulse rounded-full bg-black/[0.07]" />
+                ))}
+              </div>
+              <div className="mt-3 h-3 w-20 animate-pulse rounded-full bg-black/[0.06]" />
+            </div>
+          ) : (
+            <>
+              <div className="flex w-full origin-top scale-[0.85] flex-col items-center">
+                <Gauge
+                  current={Math.round(consumption ?? 0)}
+                  target={profile?.meta_calorias ?? 2000}
+                  label={t("home.caloriesToday")}
+                />
+              </div>
+              <div className="-mt-6 w-full">
+                <WaterTracker
+                  currentMl={water ?? 0}
+                  targetMl={profile?.meta_agua ?? 2000}
+                  onAdd={addWater}
+                />
+              </div>
+            </>
+          )}
+        </motion.div>
 
         {/* Tip of the Day */}
-        <div className="w-full relative z-10">
+        <motion.div {...rise(0.12)} className="w-full">
           <NutritionTip />
-        </div>
+        </motion.div>
 
         {/* Banner de Calibração Biométrica da Mão */}
-        <div className="w-full relative z-10">
+        <motion.div {...rise(0.16)} className="w-full">
           {handCalibration ? (
-            <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="size-8 rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <Ruler className="size-4" />
+            <div className="glass-card flex items-center justify-between gap-3 rounded-[26px]! p-3.5">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                  <Ruler className="size-[18px]" />
                 </div>
                 <div className="min-w-0">
-                  <span className="font-bold text-foreground block truncate">
+                  <span className="block truncate text-sm font-semibold tracking-tight text-black">
                     {t("scanner.handCalibratedBadge")} ({handCalibration.comprimento_cm} cm)
                   </span>
-                  <span className="text-[11px] text-muted-foreground block truncate">
+                  <span className="block truncate text-xs text-black/50">
                     {t("scanner.handCalibratedDesc")}
                   </span>
                 </div>
               </div>
-              <Link
-                to="/perfil/calibracao-mao"
-                className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 hover:bg-emerald-500/25 px-2.5 py-1.5 rounded-xl shrink-0 transition"
-              >
-                {t("scanner.adjust")}
-              </Link>
+              <GlassButton asChild size="sm" className="shrink-0 text-[12px]">
+                <Link to="/perfil/calibracao-mao">{t("scanner.adjust")}</Link>
+              </GlassButton>
             </div>
           ) : (
-            <Link
-              to="/perfil/calibracao-mao"
-              className="p-3 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-between gap-3 text-xs hover:bg-primary/15 transition active:scale-[0.99] block"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="size-8 rounded-xl bg-primary/20 text-primary flex items-center justify-center shrink-0">
-                  <Sparkles className="size-4" />
+            <div className="glass-card flex items-center justify-between gap-3 rounded-[26px]! p-3.5">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-white">
+                  <Sparkles className="size-[18px]" />
                 </div>
-                <div>
-                  <span className="font-bold text-foreground block">
+                <div className="min-w-0">
+                  <span className="block truncate text-sm font-semibold tracking-tight text-black">
                     {t("scanner.calibrateHandPrompt")}
                   </span>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="block truncate text-xs text-black/50">
                     {t("scanner.calibrateHandDesc")}
                   </span>
                 </div>
               </div>
-              <span className="text-[10px] font-bold text-primary bg-primary/20 px-2.5 py-1.5 rounded-xl shrink-0">
-                {t("scanner.calibrate")}
-              </span>
-            </Link>
+              <GlassButton asChild material="tinted" size="sm" className="shrink-0 bg-primary text-[12px] text-white">
+                <Link to="/perfil/calibracao-mao">{t("scanner.calibrate")}</Link>
+              </GlassButton>
+            </div>
           )}
-        </div>
+        </motion.div>
 
         {/* Camera/Results View Area */}
-        <div className="w-full relative min-h-[360px]">
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="relative w-full aspect-square rounded-[36px] bg-secondary/35 overflow-hidden border border-border shadow-inner group"
-          >
+        <motion.div {...rise(0.2)} className="relative min-h-[360px] w-full">
+          <div className="group relative aspect-square w-full overflow-hidden rounded-[38px] bg-black shadow-[0_24px_60px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(255,255,255,0.14)]">
             {/* Camera View */}
             <video
               ref={videoRef}
@@ -828,7 +896,7 @@ export function ScannerPage() {
                 type="button"
                 onClick={toggleCamera}
                 disabled={isSwitching}
-                className="absolute top-4 right-4 z-30 p-3 bg-zinc-950/75 hover:bg-zinc-950 disabled:opacity-75 disabled:cursor-wait backdrop-blur-md rounded-full border border-white/20 text-white transition-all active:scale-90 duration-200 cursor-pointer shadow-lg flex items-center justify-center group/btn"
+                className="group/btn absolute top-4 right-4 z-30 flex size-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white shadow-lg backdrop-blur-xl transition-transform duration-200 active:scale-90 disabled:cursor-wait disabled:opacity-75"
                 title={isSwitching ? "Virando câmera..." : "Alternar câmera frontal/traseira"}
               >
                 <RefreshCw
@@ -855,10 +923,10 @@ export function ScannerPage() {
 
             {/* Brackets (Organic Green instead of cold white) */}
             <div className="absolute inset-5 pointer-events-none z-20">
-              <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-primary rounded-tl-2xl opacity-60" />
-              <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-primary rounded-tr-2xl opacity-60" />
-              <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-primary rounded-bl-2xl opacity-60" />
-              <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-primary rounded-br-2xl opacity-60" />
+              <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-white/85 rounded-tl-[20px]" />
+              <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-white/85 rounded-tr-[20px]" />
+              <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-white/85 rounded-bl-[20px]" />
+              <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-white/85 rounded-br-[20px]" />
 
               {/* Scanning Green Line (GPU accelerated transform) */}
               <motion.div
@@ -885,53 +953,58 @@ export function ScannerPage() {
                 className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 backdrop-blur-sm z-10 cursor-pointer active:bg-zinc-950 transition-all duration-300 group"
                 title="Clique para tentar ativar a câmera"
               >
-                <Camera className="size-10 text-accent mb-3 animate-pulse group-hover:scale-110 transition-transform" />
-                <span className="text-[10px] font-black uppercase tracking-widest text-[#FAF7F2]/60 text-center px-8 leading-loose">
+                <Camera className="size-10 text-white mb-3 animate-pulse group-hover:scale-110 transition-transform" />
+                <span className="text-[10px] font-black uppercase tracking-widest text-white/60 text-center px-8 leading-loose">
                   {isInstalledApp()
                     ? "Câmera indisponível. Verifique as permissões de câmara nas Definições do telemóvel."
                     : "Câmera Desabilitada"}
                   <br />
-                  <span className="text-accent font-black text-xs">
+                  <span className="text-primary font-black text-xs">
                     {isInstalledApp() ? "Toque aqui" : "Clique aqui"}
                   </span>{" "}
                   para {isInstalledApp() ? "tentar reativar" : "tentar reativar o acesso"}
                 </span>
               </div>
             )}
-          </motion.div>
-        </div>
+          </div>
+        </motion.div>
 
-        {/* Capture Buttons */}
+        {/* Capture Buttons — laterais Liquid Glass reais (pequenos), obturador CSS */}
         {!detected && !picked && (
-          <div className="flex items-center justify-center gap-8 mt-1">
-            <button
+          <motion.div {...rise(0.26)} className="mt-1 flex items-center justify-center gap-9">
+            <GlassButton
+              size="md"
               onClick={handleGalleryUpload}
               disabled={scanning}
-              className="size-13 rounded-[20px] bg-secondary hover:bg-muted border border-border flex items-center justify-center transition-all active:scale-90 disabled:opacity-30"
+              icon={<Upload className="size-5 text-black/70" />}
+              className="size-13! shrink-0 rounded-[20px]! px-0!"
               title="Upload da Galeria"
-            >
-              <Upload className="size-5 text-muted-foreground" />
-            </button>
-
+              aria-label="Upload da Galeria"
+            />
             <button
+              type="button"
               onClick={captureAndScan}
               disabled={scanning || !streamOn}
-              className="group relative size-20 rounded-full flex items-center justify-center transition-all duration-500 active:scale-95 disabled:opacity-30"
+              aria-label={t("nav.scanner")}
+              className="group relative flex size-20 shrink-0 items-center justify-center rounded-full transition-transform duration-300 active:scale-95 disabled:opacity-30"
             >
-              <div className="absolute inset-0 rounded-full bg-primary/10 blur-xl group-hover:scale-110 transition-transform opacity-100" />
-              <div className="size-18 rounded-full bg-primary text-primary-foreground shadow-md flex items-center justify-center z-10 transition-transform group-hover:scale-105">
-                <div className="size-14 rounded-full border-2 border-primary-foreground/30" />
-              </div>
+              <span className="absolute inset-0 rounded-full bg-primary/15 blur-xl transition-transform duration-300 group-hover:scale-110" aria-hidden />
+              <span className="z-10 flex size-[72px] items-center justify-center rounded-full bg-black shadow-[0_16px_36px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.25)] transition-transform duration-300 group-hover:scale-[1.03]">
+                <span className="size-14 rounded-full border-[3px] border-white/90" aria-hidden />
+              </span>
+              <span className="absolute right-1 bottom-1 z-20 size-3.5 rounded-full border-2 border-white bg-primary" aria-hidden />
             </button>
-
-            <Link
-              to="/diario"
-              className="size-13 rounded-[20px] bg-secondary hover:bg-muted border border-border flex items-center justify-center transition-all active:scale-90"
+            <GlassButton
+              asChild
+              size="md"
+              icon={<History className="size-5 text-black/70" />}
+              className="size-13! shrink-0 rounded-[20px]! px-0!"
               title="Registros Recentes"
+              aria-label="Registros Recentes"
             >
-              <History className="size-5 text-muted-foreground" />
-            </Link>
-          </div>
+              <Link to="/diario" aria-label="Registros Recentes" />
+            </GlassButton>
+          </motion.div>
         )}
       </section>
 
@@ -977,77 +1050,97 @@ export function ScannerPage() {
         onChange={onPickGallery}
       />
 
-      {/* Suggested Section - Humanized Journal lists */}
-      <section className="w-full space-y-5 pt-8 border-t border-border">
-        <div className="flex items-center justify-between px-2">
-          <h2 className="font-display font-black text-2xl text-foreground tracking-tight">
-            {t("home.suggestions")}
-          </h2>
-          <Link
-            to="/buscar"
-            className="text-[10px] text-primary font-black uppercase tracking-[0.2em] hover:opacity-80 transition-all"
-          >
-            {t("home.viewAll")}
-          </Link>
-        </div>
+      {/* Sugestões — cartão CSS .glass-card + badge Liquid Glass real (pequeno) */}
+      <section className="w-full space-y-4 pt-2" aria-busy={sugestoesLoading}>
+        <motion.div {...rise(0.3)} className="flex items-end justify-between px-1">
+          <h2 className="ios-title text-black">{t("home.suggestions")}</h2>
+          <GlassButton asChild size="sm" className="shrink-0 text-[12px]">
+            <Link to="/buscar">{t("home.viewAll")}</Link>
+          </GlassButton>
+        </motion.div>
         <div className="flex flex-col gap-3">
-          {sugestoes?.slice(0, 5).map((f, i) => {
-            const displayName = translateFoodName(f.nome, lang);
-            return (
-              <motion.button
-                key={`${f.nome}-${i}`}
-                initial={{ opacity: 0, x: -12 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.12 + i * 0.04 }}
-                onClick={() => setPicked(f)}
-                className="content-auto-item will-change-transform gpu-fast w-full bg-card rounded-[22px] p-3 hover:bg-secondary/20 active:scale-[0.99] border border-border/80 shadow-[0_2px_8px_-3px_rgba(0,0,0,0.05),0_1px_3px_-1px_rgba(0,0,0,0.04)] hover:shadow-md transition-all duration-300 flex items-center gap-3.5 group relative overflow-hidden text-left"
-              >
-                {/* Left Side: Soft circle with centered large Emoji */}
-                <div className="size-12 shrink-0 rounded-2xl bg-primary/5 group-hover:bg-primary/10 flex items-center justify-center text-2xl shadow-inner border border-primary/5 transition-colors">
-                  <FoodIcon name={f.nome} sizeClassName="text-2xl" />
-                </div>
-
-                {/* Center Side: Food Name & Highlighted Calories */}
-                <div className="flex-1 min-w-0 pr-1 flex flex-col justify-center">
-                  <span className="font-bold text-sm tracking-tight text-foreground truncate block leading-tight">
-                    {displayName}
-                  </span>
-                  <span className="text-xs font-black text-rose-500/90 mt-1 flex items-center gap-1">
-                    <span className="size-1.5 rounded-full bg-rose-500 animate-pulse inline-block" />
-                    {Math.round(f.cal)} kcal
-                  </span>
-                </div>
-
-                {/* Right Side: Cleanly mapped macronutrient values */}
-                <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
-                  <div className="bg-emerald-500/5 px-2 py-1.5 rounded-xl border border-emerald-500/10 text-center min-w-[34px] sm:min-w-[40px]">
-                    <span className="block text-[8px] font-black uppercase text-emerald-600/80 tracking-wide">
-                      P
-                    </span>
-                    <span className="block text-[11px] font-black leading-none text-emerald-700 mt-0.5">
-                      {Math.round(f.prot)}g
-                    </span>
+          {sugestoesLoading
+            ? /* Skeleton: mesma estrutura dos cards (ícone, nome, badge, macros) */
+              Array.from({ length: 5 }).map((_, i) => (
+                <div
+                  key={i}
+                  aria-hidden
+                  className="glass-card flex w-full items-center gap-3.5 rounded-[26px]! p-3.5"
+                  style={{ opacity: 1 - i * 0.13 }}
+                >
+                  <div className="size-13 shrink-0 animate-pulse rounded-[18px] bg-black/[0.06]" />
+                  <div className="min-w-0 flex-1">
+                    <div className="h-4 w-2/3 max-w-44 animate-pulse rounded-full bg-black/[0.09]" />
+                    <div className="mt-2.5 h-6 w-[74px] animate-pulse rounded-full bg-primary/15" />
                   </div>
-                  <div className="bg-amber-500/5 px-2 py-1.5 rounded-xl border border-amber-500/10 text-center min-w-[34px] sm:min-w-[40px]">
-                    <span className="block text-[8px] font-black uppercase text-amber-600/80 tracking-wide">
-                      C
-                    </span>
-                    <span className="block text-[11px] font-black leading-none text-amber-700 mt-0.5">
-                      {Math.round(f.carb)}g
-                    </span>
-                  </div>
-                  <div className="bg-indigo-500/5 px-2 py-1.5 rounded-xl border border-indigo-500/10 text-center min-w-[34px] sm:min-w-[40px]">
-                    <span className="block text-[8px] font-black uppercase text-indigo-600/80 tracking-wide">
-                      G
-                    </span>
-                    <span className="block text-[11px] font-black leading-none text-indigo-700 mt-0.5">
-                      {Math.round(f.gord)}g
-                    </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {[0, 1, 2].map((j) => (
+                      <div key={j} className="h-[42px] w-10 animate-pulse rounded-2xl bg-black/[0.05] sm:w-11" />
+                    ))}
                   </div>
                 </div>
-              </motion.button>
-            );
-          })}
+              ))
+            : sugestoes?.slice(0, 5).map((f, i) => {
+                const displayName = translateFoodName(f.nome, lang);
+                return (
+                  <motion.button
+                    key={`${f.nome}-${i}`}
+                    type="button"
+                    initial={reduceMotion ? false : { opacity: 0, y: 22, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{
+                      delay: 0.34 + i * 0.07,
+                      type: "spring",
+                      stiffness: 300,
+                      damping: 28,
+                      mass: 0.9,
+                    }}
+                    whileTap={reduceMotion ? undefined : { scale: 0.965 }}
+                    onClick={() => setPicked(f)}
+                    className="glass-card group relative flex w-full items-center gap-3.5 overflow-hidden rounded-[26px]! p-3.5 text-left"
+                  >
+                    {/* brilho que atravessa no toque/hover (só transform) */}
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/50 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[420%] group-active:translate-x-[420%]"
+                    />
+                    <span className="flex size-13 shrink-0 items-center justify-center rounded-[18px] border border-white/70 bg-white/65 text-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_8px_20px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:scale-105 group-active:scale-95">
+                      <FoodIcon name={f.nome} sizeClassName="text-2xl" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-black">
+                        {displayName}
+                      </span>
+                      <GlassBadge
+                        speed={0.25}
+                        className="mt-2 h-6! w-[74px]! bg-primary! text-[11px] text-white"
+                      >
+                        {`${Math.round(f.cal)} kcal`}
+                      </GlassBadge>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="w-10 rounded-2xl border border-primary/15 bg-primary/[0.07] px-1 py-1.5 text-center sm:w-11">
+                        <span className="block text-[8px] font-bold tracking-wide text-primary/70 uppercase">P</span>
+                        <span className="mt-0.5 block text-[11px] leading-none font-bold text-primary">
+                          {Math.round(f.prot)}g
+                        </span>
+                      </span>
+                      <span className="w-10 rounded-2xl border border-black/[0.05] bg-white/60 px-1 py-1.5 text-center sm:w-11">
+                        <span className="block text-[8px] font-bold tracking-wide text-black/40 uppercase">C</span>
+                        <span className="mt-0.5 block text-[11px] leading-none font-bold text-black">
+                          {Math.round(f.carb)}g
+                        </span>
+                      </span>
+                      <span className="w-10 rounded-2xl border border-black/[0.05] bg-white/60 px-1 py-1.5 text-center sm:w-11">
+                        <span className="block text-[8px] font-bold tracking-wide text-black/40 uppercase">G</span>
+                        <span className="mt-0.5 block text-[11px] leading-none font-bold text-black">
+                          {Math.round(f.gord)}g
+                        </span>
+                      </span>
+                    </span>
+                  </motion.button>
+                );
+              })}
         </div>
       </section>
     </div>

@@ -1,13 +1,26 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState, useCallback, memo, useEffect } from "react";
+import {
+  useMemo,
+  useState,
+  useCallback,
+  memo,
+  useEffect,
+  useRef,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
-import { GlassButton, GlassTabs } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
-import { Search, Sparkles, Loader2, ChevronRight } from "lucide-react";
+import { Search, Sparkles, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
-import { NutritionModal, type NutritionFood } from "@/components/nutrition-modal";
+import type { NutritionFood } from "@/components/nutrition-modal";
+import {
+  SearchFoodGlassDetail,
+  type GlassDetailOrigin,
+} from "@/components/search-food-glass-detail";
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { FoodIcon } from "@/components/food-icon";
@@ -23,7 +36,7 @@ type Food = NutritionFood & { porcao?: string };
 
 interface FoodListItemProps {
   food: Food;
-  onSelect: (food: Food) => void;
+  onSelect: (food: Food, origin: GlassDetailOrigin) => void;
   lang: string;
   translateFoodName: (name: string, lang: string) => string;
 }
@@ -34,9 +47,13 @@ const FoodListItem = memo(function FoodListItem({
   lang,
   translateFoodName,
 }: FoodListItemProps) {
-  const handleClick = useCallback(() => {
-    onSelect(food);
-  }, [food, onSelect]);
+  const handleClick = useCallback(
+    (e: ReactMouseEvent<HTMLButtonElement>) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      onSelect(food, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    },
+    [food, onSelect],
+  );
 
   const displayName = translateFoodName(food.nome, lang);
 
@@ -67,6 +84,32 @@ const FoodListItem = memo(function FoodListItem({
   );
 });
 
+function FoodListSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <div
+      className="glass-card overflow-hidden animate-in fade-in duration-500"
+      aria-hidden
+    >
+      <div className="divide-y divide-black/[0.07]">
+        {Array.from({ length: rows }).map((_, i) => (
+          <div
+            key={i}
+            className="flex items-center gap-4 px-5 py-4 animate-pulse motion-reduce:animate-none"
+          >
+            <div className="size-12 shrink-0 rounded-2xl bg-black/[0.07]" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="h-4 w-2/3 rounded-full bg-black/[0.07]" />
+              <div className="h-3 w-1/3 rounded-full bg-black/[0.05]" />
+            </div>
+            <div className="h-11 w-14 shrink-0 rounded-[16px] bg-black/[0.06]" />
+            <div className="size-8 shrink-0 rounded-full bg-black/[0.05]" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function BuscarPage() {
   const { user } = useAuth();
   const { t, lang, translateFoodName } = useTranslation();
@@ -74,6 +117,11 @@ export function BuscarPage() {
   const [q, setQ] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<FoodCategory>("all");
   const [selected, setSelected] = useState<Food | null>(null);
+  const [detailOrigin, setDetailOrigin] = useState<GlassDetailOrigin>(null);
+  const openDetail = useCallback((food: Food, origin: GlassDetailOrigin) => {
+    setDetailOrigin(origin);
+    setSelected(food);
+  }, []);
   const [aiBusy, setAiBusy] = useState(false);
   const [variants, setVariants] = useState<Food[] | null>(null);
 
@@ -146,7 +194,7 @@ export function BuscarPage() {
   }, [showList, displayLimit]);
 
   const adicionar = async (food: NutritionFood, p: number, fotoUrl?: string | null) => {
-    if (!user) return;
+    if (!user) return false;
     const finalPhoto = fotoUrl !== undefined ? fotoUrl : (food.foto_url ?? null);
     const todayStr = today();
     const nowIso = new Date().toISOString();
@@ -165,7 +213,7 @@ export function BuscarPage() {
     if (error) {
       console.error("Erro ao salvar alimento no diário:", error);
       toast.error(t("common.error"));
-      return;
+      return false;
     }
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["entries"] }),
@@ -173,7 +221,7 @@ export function BuscarPage() {
       qc.invalidateQueries({ queryKey: ["weekly"] }),
     ]);
     toast.success(t("scanner.addMealSuccess"));
-    setSelected(null);
+    return true;
   };
 
   const buscarIA = async () => {
@@ -229,6 +277,65 @@ export function BuscarPage() {
     }
   };
 
+  // Categorias: chips individuais numa faixa com scroll horizontal.
+  // (Antes era um GlassTabs único: a lente põe touch-action:pan-y e arrastar
+  // movia/selecionava a lente em vez de fazer scroll — daí não dar para
+  // arrastar para as outras categorias.)
+  // Toque: scroll nativo (pan-x). Rato: pressionar e arrastar faz scroll.
+  // Arrastar > 8px não seleciona; toque simples seleciona.
+  const categoryBarRef = useRef<HTMLDivElement>(null);
+  const categoryDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScroll: number;
+    dragging: boolean;
+    mouse: boolean;
+  } | null>(null);
+  const suppressCategoryClickRef = useRef(false);
+
+  const onCategoryPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const bar = categoryBarRef.current;
+    if (!bar || (e.pointerType === "mouse" && e.button !== 0)) return;
+    categoryDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startScroll: bar.scrollLeft,
+      dragging: false,
+      mouse: e.pointerType !== "touch",
+    };
+  };
+  const onCategoryPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = categoryDragRef.current;
+    const bar = categoryBarRef.current;
+    if (!drag || !bar || e.pointerId !== drag.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    if (!drag.dragging && Math.abs(dx) > 8) {
+      drag.dragging = true;
+      suppressCategoryClickRef.current = true;
+      if (drag.mouse) {
+        try {
+          bar.setPointerCapture(e.pointerId);
+        } catch {
+          // sem captura: o clique continua suprimido pelo ref
+        }
+      }
+    }
+    if (drag.dragging && drag.mouse) bar.scrollLeft = drag.startScroll - dx;
+  };
+  const endCategoryDrag = () => {
+    categoryDragRef.current = null;
+    // O clique (se vier) chega logo a seguir ao pointerup; libertar depois.
+    window.setTimeout(() => {
+      suppressCategoryClickRef.current = false;
+    }, 80);
+  };
+  const selectCategory = (category: FoodCategory, el: HTMLElement) => {
+    if (suppressCategoryClickRef.current) return;
+    setSelectedCategory(category);
+    setVariants(null);
+    el.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+  };
+
   return (
     <div className="space-y-5 pb-8 select-none">
       <header className="pt-1 animate-in fade-in slide-in-from-top-2 duration-500 [animation-fill-mode:backwards]">
@@ -256,30 +363,46 @@ export function BuscarPage() {
           className="w-full"
         />
 
-        {/* Quick Category Chips with gesture stop propagation */}
+        {/* Categorias: chips Liquid Glass individuais, faixa arrastável.
+            Sem máscara/overlay por cima; vidro claro e legível. */}
         <div
+          ref={categoryBarRef}
           data-no-swipe="true"
           data-category-bar="true"
-          onTouchStart={(e) => e.stopPropagation()}
-          onTouchMove={(e) => e.stopPropagation()}
-          onTouchEnd={(e) => e.stopPropagation()}
-          className="no-swipe flex items-center gap-2 overflow-x-auto no-scrollbar -mx-3.5 px-3.5 sm:-mx-5 sm:px-5 py-0.5 touch-pan-x"
+          role="group"
+          aria-label="Categorias"
+          onPointerDown={onCategoryPointerDown}
+          onPointerMove={onCategoryPointerMove}
+          onPointerUp={endCategoryDrag}
+          onPointerCancel={endCategoryDrag}
+          onClickCapture={(e) => {
+            if (suppressCategoryClickRef.current) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
+          className="no-swipe -mx-3.5 flex cursor-grab items-center gap-2 overflow-x-auto overscroll-x-contain px-3.5 py-1.5 no-scrollbar [touch-action:pan-x_pan-y] active:cursor-grabbing sm:-mx-5 sm:px-5"
         >
-          <GlassTabs
-            aria-label="Categorias"
-            size="lg"
-            value={selectedCategory}
-            onValueChange={(category) => {
-              setSelectedCategory(category);
-              setVariants(null);
-            }}
-            highlightClassName="bg-primary/30"
-            options={FOOD_CATEGORIES.map((cat) => ({
-              value: cat.id,
-              label: t(`search.categories.${cat.id}`) || cat.label,
-              icon: <span className="text-sm leading-none">{cat.emoji}</span>,
-            }))}
-          />
+          {FOOD_CATEGORIES.map((cat) => {
+            const active = selectedCategory === cat.id;
+            return (
+              <GlassButton
+                key={cat.id}
+                pull={false}
+                size="md"
+                material={active ? "tinted" : "clear"}
+                aria-pressed={active}
+                onClick={(e) => selectCategory(cat.id, e.currentTarget)}
+                icon={<span className="text-sm leading-none">{cat.emoji}</span>}
+                iconPosition="start"
+                className={`shrink-0 ${
+                  active ? "bg-primary text-white" : "text-black"
+                }`}
+              >
+                {t(`search.categories.${cat.id}`) || cat.label}
+              </GlassButton>
+            );
+          })}
         </div>
 
         {q.trim() && (
@@ -288,13 +411,7 @@ export function BuscarPage() {
             size="lg"
             onClick={buscarIA}
             disabled={aiBusy}
-            icon={
-              aiBusy ? (
-                <Loader2 className="size-5 animate-spin" />
-              ) : (
-                <Sparkles className="size-5" />
-              )
-            }
+            icon={<Sparkles className="size-5" />}
             iconPosition="start"
             className="w-full bg-primary text-white animate-in fade-in slide-in-from-bottom-2"
           >
@@ -313,30 +430,16 @@ export function BuscarPage() {
         )}
       </div>
 
-      {isLoading && (
-        <div className="glass-card overflow-hidden animate-in fade-in duration-500" aria-hidden>
-          <div className="divide-y divide-black/[0.07]">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-4 px-5 py-4 animate-pulse">
-              <div className="size-12 rounded-2xl bg-black/[0.07] shrink-0" />
-              <div className="flex-1 space-y-2">
-                <div className="h-4 bg-black/[0.07] rounded-full w-2/3" />
-                <div className="h-3 bg-black/[0.05] rounded-full w-1/3" />
-              </div>
-            </div>
-          ))}
-          </div>
-        </div>
-      )}
+      {(isLoading || aiBusy) && <FoodListSkeleton rows={aiBusy ? 3 : 5} />}
 
-      {visibleList.length > 0 && (
+      {!aiBusy && visibleList.length > 0 && (
         <div className="glass-card overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:120ms] [animation-fill-mode:backwards]">
           <div className="divide-y divide-black/[0.07]">
             {visibleList.map((f, i) => (
               <FoodListItem
                 key={`${f.nome}-${i}`}
                 food={f}
-                onSelect={setSelected}
+                onSelect={openDetail}
                 lang={lang}
                 translateFoodName={translateFoodName}
               />
@@ -345,7 +448,7 @@ export function BuscarPage() {
         </div>
       )}
 
-      {displayLimit < showList.length && (
+      {!aiBusy && displayLimit < showList.length && (
         <div className="text-center">
           <GlassButton
             size="lg"
@@ -357,13 +460,18 @@ export function BuscarPage() {
         </div>
       )}
 
-      {!isLoading && showList.length === 0 && q.trim() && !variants && (
+      {!isLoading && !aiBusy && showList.length === 0 && q.trim() && !variants && (
         <div className="glass-card px-6 py-12 text-center animate-in fade-in zoom-in-95 duration-500">
           <p className="text-sm text-black/55">{t("search.noResults")}</p>
         </div>
       )}
 
-      <NutritionModal food={selected} onClose={() => setSelected(null)} onAdd={adicionar} />
+      <SearchFoodGlassDetail
+        food={selected}
+        origin={detailOrigin}
+        onClose={() => setSelected(null)}
+        onAdd={adicionar}
+      />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Flame,
   Languages,
@@ -16,6 +17,7 @@ import {
   LogOut,
   Trash2,
   ChevronRight,
+  ChevronDown,
   History,
   Bell,
   Ruler,
@@ -33,12 +35,13 @@ import { useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
 import { GlassBadge, GlassButton, GlassTabs } from "@/components/liquid-glass";
 import { Switch } from "@/components/liquid-glass/controls/Switch";
 import { WaterReminderScheduler } from "@/components/water-reminder-scheduler";
+import { MetasEditor } from "./metas";
 import { useTranslation, SUPPORTED_LANGUAGES } from "@/lib/strings";
 
 export const Route = createFileRoute("/_app/perfil/")({ component: PerfilPage });
 
 export function PerfilPage() {
-  const { user, profile, isAdmin, signOut } = useAuth();
+  const { user, profile, isAdmin, loading, signOut } = useAuth();
   const { t, lang, setLanguage } = useTranslation();
   useRewardsRealtime(user?.id);
 
@@ -46,6 +49,7 @@ export function PerfilPage() {
     () => localStorage.getItem("push_notifications_active") !== "false",
   );
 
+  const [metasOpen, setMetasOpen] = useState(false);
   const [showSignOutDialog, setShowSignOutDialog] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -65,6 +69,9 @@ export function PerfilPage() {
 
   const novas = rewards?.filter((r) => !r.lida).length ?? 0;
   const initials = (profile?.nome || profile?.email || "U").slice(0, 2).toUpperCase();
+
+  // Estrutura conhecida a carregar = skeleton com essa estrutura, nunca spin.
+  if (loading && !profile) return <PerfilSkeleton />;
 
 
   return (
@@ -112,9 +119,42 @@ export function PerfilPage() {
         <Row to="/diario" Icon={History} label={t("profile.history")} />
       </Section>
 
-      {/* Saúde — metas, objetivo, dados físicos e calibração, cada um na sua página */}
+      {/* Saúde — metas diárias abrem e editam aqui mesmo; o resto nas suas páginas */}
       <Section title={t("profile.sectionGoals")}>
-        <Row to="/perfil/metas" Icon={Flame} label={t("profile.goals")} />
+        <div>
+          <button
+            type="button"
+            aria-expanded={metasOpen}
+            onClick={() => setMetasOpen((open) => !open)}
+            className="pressable flex w-full items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-black/[0.03] active:bg-black/[0.05]"
+          >
+            <RowIcon Icon={Flame} />
+            <span className="flex-1 min-w-0 truncate font-medium text-base text-black">
+              {t("profile.goals")}
+            </span>
+            <ChevronDown
+              className={`size-5 shrink-0 text-black/35 transition-transform duration-300 ${
+                metasOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+          <AnimatePresence initial={false}>
+            {metasOpen && (
+              <motion.div
+                key="metas"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.38, ease: [0.32, 0.72, 0, 1] }}
+                className="overflow-hidden"
+              >
+                <div className="px-5 pb-5 pt-1">
+                  <MetasEditor embedded onSaved={() => setMetasOpen(false)} />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
         <Row to="/perfil/objetivo" Icon={Target} label={t("profile.objective")} />
         <Row to="/perfil/dados-fisicos" Icon={Activity} label={t("profile.physicalData")} />
         <Row to="/perfil/calibracao-mao" Icon={Ruler} label={t("profile.handCalibration")} />
@@ -227,6 +267,48 @@ export function PerfilPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/** Skeleton do perfil com a estrutura real: título, identidade e secções de linhas. */
+function PerfilSkeleton() {
+  const bar = "animate-pulse rounded-full bg-black/[0.07]";
+  const row = (
+    <div className="flex items-center gap-4 px-5 py-4">
+      <div className="size-10 shrink-0 animate-pulse rounded-xl bg-black/[0.06]" />
+      <div className={`${bar} h-4 w-36`} />
+    </div>
+  );
+  const section = (rows: number) => (
+    <section className="space-y-2.5">
+      <div className={`${bar} ml-2 h-3 w-28`} />
+      <div className="glass-card overflow-hidden">
+        <div className="divide-y divide-black/[0.07]">
+          {Array.from({ length: rows }, (_, i) => (
+            <div key={i}>{row}</div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+  return (
+    <div className="space-y-7 pb-8" aria-busy="true" aria-hidden="true">
+      <div className="pt-1">
+        <div className={`${bar} h-9 w-32`} />
+      </div>
+      <div className="glass-card overflow-hidden">
+        <div className="flex items-center gap-4 p-5">
+          <div className="size-[68px] shrink-0 animate-pulse rounded-full bg-black/[0.06]" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className={`${bar} h-5 w-40 max-w-full`} />
+            <div className={`${bar} h-3.5 w-52 max-w-full`} />
+          </div>
+        </div>
+      </div>
+      {section(3)}
+      {section(4)}
+      {section(3)}
     </div>
   );
 }

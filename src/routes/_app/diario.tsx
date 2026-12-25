@@ -11,7 +11,6 @@ import {
   Trash2,
   Camera,
   Image as ImageIcon,
-  Loader2,
   ArrowLeft,
   Sparkles,
   Volume2,
@@ -19,6 +18,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { FoodImage } from "@/components/food-image";
+import { PageSkeleton, SkeletonBlock } from "@/components/page-skeleton";
 import { speakText, stopSpeech } from "@/lib/tts";
 import { uploadFoodPhoto } from "@/lib/upload-food-photo";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
@@ -85,8 +85,84 @@ const DiarioEntryCard = React.memo(function DiarioEntryCard({
   );
 });
 
+// Skeletons do diário (estrutura conhecida = forma da página, sem spin):
+// cada um imita exatamente a secção que substitui enquanto a query carrega,
+// para não piscar "0 kcal / sem refeições" antes de os dados chegarem.
+// Em refetch com dados já no ecrã não aparecem — o conteúdo fica como está.
+
+function DiarioSummarySkeleton() {
+  return (
+    <PageSkeleton label="A carregar o resumo de hoje…">
+      <div className="glass-card p-6 text-center">
+        <SkeletonBlock className="mx-auto h-3 w-24 rounded-full" tone="soft" />
+        <SkeletonBlock className="mx-auto mt-3 h-16 w-36 rounded-2xl" />
+        <SkeletonBlock className="mx-auto mt-2 h-3.5 w-28 rounded-full" tone="soft" />
+        <div className="my-6 h-px bg-black/[0.07]" />
+        <div className="grid w-full grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="mx-1 flex flex-col items-center gap-1 rounded-[20px] border border-white/70 bg-white/55 px-2 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md"
+            >
+              <SkeletonBlock className="h-3 w-10 rounded-full" tone="soft" />
+              <SkeletonBlock
+                className="h-6 w-12 rounded-lg"
+                tone={i === 1 ? "green" : "dark"}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+    </PageSkeleton>
+  );
+}
+
+function DiarioMealsSkeleton() {
+  return (
+    <PageSkeleton label="A carregar as refeições de hoje…">
+      <div className="glass-card overflow-hidden">
+        <div className="divide-y divide-black/[0.07]">
+          {["w-3/5", "w-2/5", "w-1/2"].map((titleWidth, i) => (
+            <div key={i} className="flex items-center gap-4 px-5 py-4">
+              <SkeletonBlock className="size-14 rounded-[18px]" tone={i === 0 ? "green" : "dark"} />
+              <div className="min-w-0 flex-1 space-y-2.5">
+                <SkeletonBlock className={`h-4 ${titleWidth} rounded-full`} />
+                <div className="flex items-center gap-2">
+                  <SkeletonBlock className="h-5 w-20 rounded-full" tone="light" />
+                  <SkeletonBlock className="h-3.5 w-16 rounded-full" tone="soft" />
+                </div>
+              </div>
+              <SkeletonBlock className="size-8 rounded-full" tone="light" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </PageSkeleton>
+  );
+}
+
+function DiarioChartSkeleton({ tone, label }: { tone: "green" | "black"; label: string }) {
+  return (
+    <PageSkeleton label={label}>
+      <div className="flex h-48 items-end justify-between px-1">
+        {[38, 62, 45, 78, 55, 88, 66].map((height, i) => (
+          <div key={i} className="flex h-full flex-col items-center justify-end gap-2.5">
+            {/* Altura em % da área do gráfico, como as barras reais. */}
+            <SkeletonBlock
+              className="w-[22px] rounded-[7px]"
+              tone={tone}
+              style={{ height: `${height}%` }}
+            />
+            <SkeletonBlock className="h-2.5 w-6 rounded-full" tone="soft" />
+          </div>
+        ))}
+      </div>
+    </PageSkeleton>
+  );
+}
+
 export function DiarioPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { t, lang } = useTranslation();
   const qc = useQueryClient();
   const [open, setOpen] = useState<Entry | null>(null);
@@ -125,7 +201,7 @@ export function DiarioPage() {
     await speakText(text, () => setIsPlayingAudio(false));
   };
 
-  const { data: entries } = useQuery({
+  const { data: entries, isLoading: entriesLoading } = useQuery({
     queryKey: ["entries", user?.id, today()],
     enabled: !!user,
     queryFn: async () => {
@@ -179,7 +255,7 @@ export function DiarioPage() {
     };
   }, [user, qc]);
 
-  const { data: weekly } = useQuery({
+  const { data: weekly, isLoading: weeklyLoading } = useQuery({
     queryKey: ["weekly", user?.id],
     enabled: !!user,
     queryFn: async () => {
@@ -204,7 +280,7 @@ export function DiarioPage() {
     },
   });
 
-  const { data: weeklyWater } = useQuery({
+  const { data: weeklyWater, isLoading: weeklyWaterLoading } = useQuery({
     queryKey: ["weekly_water", user?.id],
     enabled: !!user,
     queryFn: async () => {
@@ -245,6 +321,38 @@ export function DiarioPage() {
     toast.success(t("common.success"));
   };
 
+  // Sessão ainda a carregar: a página inteira em skeleton (mesma estrutura),
+  // nunca spin nem um diário vazio a piscar.
+  if (authLoading) {
+    return (
+      <div className="space-y-6 select-none pb-8">
+        <PageSkeleton label="A carregar o diário…">
+          <div className="flex items-end justify-between gap-4 pt-1">
+            <div className="min-w-0 space-y-2.5">
+              <SkeletonBlock className="h-3 w-36 max-w-full rounded-full" tone="soft" />
+              <SkeletonBlock className="h-9 w-32 rounded-xl" />
+            </div>
+            <SkeletonBlock className="h-10 w-24 rounded-full" tone="light" />
+          </div>
+        </PageSkeleton>
+        <DiarioSummarySkeleton />
+        <section className="space-y-3">
+          <div className="flex items-center justify-between px-2">
+            <SkeletonBlock className="h-3 w-32 rounded-full" tone="soft" />
+            <SkeletonBlock className="h-6 w-16 rounded-full" tone="light" />
+          </div>
+          <DiarioMealsSkeleton />
+        </section>
+        <section className="space-y-3">
+          <SkeletonBlock className="ml-2 h-3 w-28 rounded-full" tone="soft" />
+          <div className="glass-card p-5">
+            <DiarioChartSkeleton tone="green" label="A carregar o gráfico de calorias…" />
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 select-none pb-8">
       <header className="flex items-end justify-between gap-4 pt-1 animate-in fade-in slide-in-from-top-2 duration-500 [animation-fill-mode:backwards]">
@@ -265,7 +373,10 @@ export function DiarioPage() {
         </GlassButton>
       </header>
 
-      {/* Main Focus: Daily Total */}
+      {/* Main Focus: Daily Total — skeleton enquanto as entradas carregam */}
+      {entriesLoading ? (
+        <DiarioSummarySkeleton />
+      ) : (
       <div className="glass-card p-6 text-center animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
         <p className="section-label">{t("home.todaySummary")}</p>
         <div className="text-[64px] leading-none font-extrabold tracking-tight text-black mt-3">
@@ -304,16 +415,23 @@ export function DiarioPage() {
           ))}
         </div>
       </div>
+      )}
 
       <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:120ms] [animation-fill-mode:backwards]">
         <div className="flex items-baseline justify-between px-2">
           <h2 className="section-label">{t("home.recentMeals")}</h2>
-          <span className="glass-pill px-3 py-1 text-xs font-semibold text-black/60">
-            {entries?.length ?? 0} {entries?.length === 1 ? "ITEM" : "ITEMS"}
-          </span>
+          {entriesLoading ? (
+            <SkeletonBlock className="h-6 w-16 rounded-full" tone="light" />
+          ) : (
+            <span className="glass-pill px-3 py-1 text-xs font-semibold text-black/60">
+              {entries?.length ?? 0} {entries?.length === 1 ? "ITEM" : "ITEMS"}
+            </span>
+          )}
         </div>
 
-        {entries && entries.length > 0 ? (
+        {entriesLoading ? (
+          <DiarioMealsSkeleton />
+        ) : entries && entries.length > 0 ? (
           <div className="glass-card overflow-hidden">
             <div className="divide-y divide-black/[0.07]">
               {entries.map((e) => (
@@ -332,6 +450,9 @@ export function DiarioPage() {
       <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:180ms] [animation-fill-mode:backwards]">
         <h2 className="section-label px-2">{t("home.calories")} (kcal)</h2>
         <div className="glass-card p-5">
+          {weeklyLoading ? (
+            <DiarioChartSkeleton tone="green" label="A carregar o gráfico de calorias…" />
+          ) : (
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weekly ?? []}>
@@ -374,12 +495,16 @@ export function DiarioPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
+          )}
         </div>
       </section>
 
       <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:240ms] [animation-fill-mode:backwards]">
         <h2 className="section-label px-2">{t("home.water")} (ml)</h2>
         <div className="glass-card p-5">
+          {weeklyWaterLoading ? (
+            <DiarioChartSkeleton tone="black" label="A carregar o gráfico de água…" />
+          ) : (
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weeklyWater ?? []}>
@@ -422,6 +547,7 @@ export function DiarioPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
+          )}
         </div>
       </section>
 

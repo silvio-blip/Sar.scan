@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState, type ReactNode } from "react";
+import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useMotionValue, useTransform, animate } from "motion/react";
 import { RefreshCw } from "lucide-react";
+import { GenericPageSkeleton } from "./page-skeleton";
 
 // Efeito elástico reutilizável (Zerox, 2026-12-25), adaptado do AuthElastic:
 // envolve o conteúdo scrollável das páginas internas (shell _app).
@@ -20,6 +21,11 @@ import { RefreshCw } from "lucide-react";
 //   horizontais que verticais são ignorados (swipe entre tabs do shell).
 // - Sem overflow escondido a cortar: é só translateY do conteúdo, que
 //   regressa sempre a 0 (spring) ou recarrega; nunca fica preso.
+// - Ao atualizar (regra skeleton vs spin): a estrutura da página já se
+//   conhece, por isso mostra-se um skeleton com essa forma por cima do
+//   conteúdo (que fica montado por baixo) em vez de só spin; o indicador
+//   fica discreto e sem rodar. O reload espera um instante para o skeleton
+//   pintar — com reload imediato ele nunca chegava a aparecer.
 // Quem usa decide onde desligar (prop `disabled`): no shell fica desligado
 // no scanner (home/câmara intocada) e no chat (scroll e composer próprios).
 export const ELASTIC_RELOAD_THRESHOLD = 90; // px de esticão (já com damping) para recarregar
@@ -64,6 +70,15 @@ export function PageElastic({
   const controls = useRef<ReturnType<typeof animate> | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const refreshingRef = useRef(false);
+  const reloadTimer = useRef<number | null>(null);
+  const restoreTimer = useRef<number | null>(null);
+
+  const clearRefreshTimers = useCallback(() => {
+    if (reloadTimer.current !== null) window.clearTimeout(reloadTimer.current);
+    if (restoreTimer.current !== null) window.clearTimeout(restoreTimer.current);
+    reloadTimer.current = null;
+    restoreTimer.current = null;
+  }, []);
 
   const indicatorOpacity = useTransform(y, [10, ELASTIC_RELOAD_THRESHOLD], [0, 1]);
   const indicatorRotate = useTransform(y, [0, ELASTIC_RELOAD_THRESHOLD], [0, 180]);
@@ -74,10 +89,14 @@ export function PageElastic({
   useEffect(() => {
     gesture.current = null;
     controls.current?.stop();
+    clearRefreshTimers();
     y.set(0);
     refreshingRef.current = false;
     setRefreshing(false);
-  }, [resetKey, y]);
+  }, [resetKey, y, clearRefreshTimers]);
+
+  // Desmontar a meio de um refresh não deixa timers a recarregar depois.
+  useEffect(() => clearRefreshTimers, [clearRefreshTimers]);
 
   useEffect(() => {
     if (disabled) return;
@@ -207,8 +226,26 @@ export function PageElastic({
       if (allowReload && y.get() >= ELASTIC_RELOAD_THRESHOLD) {
         refreshingRef.current = true;
         setRefreshing(true);
-        controls.current = animate(y, 56, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
-        window.location.reload();
+        // O skeleton é o feedback: o conteúdo assenta de volta a 0 para o
+        // skeleton alinhar com o topo da página, em vez de ficar pendurado
+        // a mostrar um spinner.
+        controls.current = animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
+        clearRefreshTimers();
+        // Um instante para o skeleton pintar antes do reload na mesma rota
+        // (lógica de atualização inalterada); sem isto ele nunca aparecia.
+        reloadTimer.current = window.setTimeout(() => window.location.reload(), 450);
+        // Se o reload não acontecer (navegador a impedi-lo), nunca ficar
+        // preso no skeleton: repõe a página tal como estava.
+        restoreTimer.current = window.setTimeout(() => {
+          refreshingRef.current = false;
+          setRefreshing(false);
+          controls.current = animate(y, 0, {
+            type: "spring",
+            stiffness: 260,
+            damping: 24,
+            mass: 0.9,
+          });
+        }, 6000);
         return;
       }
       controls.current = animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
@@ -228,15 +265,16 @@ export function PageElastic({
       html.style.overscrollBehaviorY = prevHtml;
       body.style.overscrollBehaviorY = prevBody;
     };
-  }, [disabled, y]);
+  }, [disabled, y, clearRefreshTimers]);
 
   // Desligado (scanner/chat): conteúdo exatamente como estava, sem wrapper.
   if (disabled) return <>{children}</>;
 
   return (
     <>
-      {/* Indicador de atualizar: aparece ao puxar para baixo, roda e cresce
-          até ao limiar; branco/preto com o verde existente, sem vidro. */}
+      {/* Indicador do gesto: aparece ao puxar para baixo, roda e cresce até
+          ao limiar. Ao atualizar não roda (sem spin): quem mostra o
+          carregamento é o skeleton, o indicador fica só discreto a pulsar. */}
       <motion.div
         aria-hidden="true"
         style={{ opacity: refreshing ? 1 : indicatorOpacity, x: "-50%", y: indicatorY }}
@@ -246,7 +284,10 @@ export function PageElastic({
           style={{ rotate: refreshing ? 0 : indicatorRotate, scale: indicatorScale }}
           className="grid size-10 place-items-center rounded-full border border-black/[0.06] bg-white text-primary shadow-[0_8px_20px_rgba(0,0,0,0.14)]"
         >
-          <RefreshCw className={`size-5 ${refreshing ? "animate-spin" : ""}`} strokeWidth={2.4} />
+          <RefreshCw
+            className={`size-5 ${refreshing ? "animate-pulse motion-reduce:animate-none" : ""}`}
+            strokeWidth={2.4}
+          />
         </motion.span>
       </motion.div>
       {/* relative z-0: o conteúdo esticado (translateY) fica sempre abaixo
@@ -254,6 +295,20 @@ export function PageElastic({
           cobre nem lhe rouba toques, mesmo puxado para baixo. */}
       <motion.div ref={wrapRef} style={{ y }} className={`relative z-0 ${className}`}>
         {children}
+        {/* Skeleton da atualização: por cima do conteúdo (que continua
+            montado e com o estado intacto por baixo), só até à altura do
+            ecrã, sem bloquear toques/scroll nem criar overflow — a página
+            nunca fica presa nem salta de layout. */}
+        {refreshing && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[min(100%,100dvh)] overflow-hidden bg-white/[0.92] backdrop-blur-[3px]"
+          >
+            <GenericPageSkeleton className="h-full" />
+          </motion.div>
+        )}
       </motion.div>
     </>
   );

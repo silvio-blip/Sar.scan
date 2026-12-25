@@ -18,6 +18,7 @@ import { Browser } from "@capacitor/browser";
 import { isInstalledApp, getApiUrl } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { GlassBadge, GlassButton } from "@/components/liquid-glass";
+import { PageSkeleton, SkeletonBlock } from "@/components/page-skeleton";
 import {
   Crown,
   Sparkles,
@@ -77,8 +78,101 @@ type PlanDef = {
   missing: string[];
 };
 
+// Skeletons do premium (estrutura conhecida = forma da página, sem spin):
+// cartão de plano igual ao real para quando a página/sessão ainda carrega, e
+// skeleton só no preço enquanto a Google Play varre preços sem cache — o
+// resto do plano (nome, perks, botão) já se conhece e fica visível.
+// Spin fica nas ações sem estrutura conhecida: checkout e compra de créditos.
+
+function PremiumPlanSkeleton({ highlight = false }: { highlight?: boolean }) {
+  return (
+    <div
+      className={`glass-card relative w-full overflow-hidden p-6 text-left ${
+        highlight ? "[outline:2px_solid_oklch(0.36_0.05_135/0.55)]" : ""
+      }`}
+    >
+      <div className="mb-5 flex items-start justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <SkeletonBlock className="h-3.5 w-20 rounded-full" tone={highlight ? "green" : "soft"} />
+            {highlight && <SkeletonBlock className="h-5 w-[92px] rounded-full" tone="green" />}
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <SkeletonBlock className="h-8 w-24 rounded-lg" />
+            <SkeletonBlock className="h-3.5 w-14 rounded-full" tone="soft" />
+          </div>
+        </div>
+        <SkeletonBlock className="size-7 rounded-full" tone={highlight ? "green" : "light"} />
+      </div>
+      <div className="mb-5 grid grid-cols-2 gap-x-4 gap-y-2.5">
+        {["w-4/5", "w-3/5", "w-3/4", "w-1/2"].map((width, i) => (
+          <div key={i} className="flex items-start gap-2">
+            <SkeletonBlock
+              className="mt-[3px] size-1.5 rounded-full"
+              tone={highlight ? "green" : "soft"}
+            />
+            <SkeletonBlock className={`h-3.5 ${width} rounded-full`} tone="soft" />
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-between gap-3 border-t border-black/[0.06] pt-4">
+        <SkeletonBlock className="h-3.5 w-28 rounded-full" tone="soft" />
+        <SkeletonBlock
+          className="h-11 w-32 rounded-full"
+          tone={highlight ? "green" : "black"}
+        />
+      </div>
+    </div>
+  );
+}
+
+function PremiumPageSkeleton() {
+  return (
+    <PageSkeleton label="A carregar os planos Premium…">
+      <div className="space-y-9 pb-4 pt-2">
+        <div className="flex flex-col items-center gap-6 pt-6 text-center">
+          <SkeletonBlock className="size-[88px] rounded-[28px]" tone="light" />
+          <div className="space-y-2.5">
+            <SkeletonBlock className="mx-auto h-9 w-56 max-w-full rounded-xl" />
+            <SkeletonBlock className="mx-auto h-3.5 w-64 max-w-full rounded-full" tone="soft" />
+          </div>
+        </div>
+        <div className="flex flex-col gap-3.5">
+          <SkeletonBlock className="ml-1 h-3 w-28 rounded-full" tone="soft" />
+          <div className="grid grid-cols-1 gap-3">
+            <PremiumPlanSkeleton />
+            <PremiumPlanSkeleton highlight />
+            <PremiumPlanSkeleton />
+          </div>
+        </div>
+        <div className="flex flex-col gap-3.5">
+          <SkeletonBlock className="ml-1 h-3 w-32 rounded-full" tone="soft" />
+          <div className="glass-card overflow-hidden p-6 text-left">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <SkeletonBlock className="h-3.5 w-24 rounded-full" tone="soft" />
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <SkeletonBlock className="h-8 w-24 rounded-lg" />
+                  <SkeletonBlock className="h-3.5 w-16 rounded-full" tone="soft" />
+                </div>
+              </div>
+              <SkeletonBlock className="size-11 rounded-full" tone="light" />
+            </div>
+            <SkeletonBlock className="mb-2 h-3.5 w-4/5 rounded-full" tone="soft" />
+            <SkeletonBlock className="mb-5 h-3.5 w-3/5 rounded-full" tone="soft" />
+            <div className="flex justify-end border-t border-black/[0.06] pt-4">
+              <SkeletonBlock className="h-11 w-36 rounded-full" tone="green" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </PageSkeleton>
+  );
+}
+
 export function PremiumPage() {
-  const { user, session, isPremium, isAdmin, subscription, refresh } = useAuth();
+  const { user, session, isPremium, isAdmin, subscription, refresh, loading: authLoading } =
+    useAuth();
   const { t, lang } = useTranslation();
   const [confirmedCredits, setConfirmedCredits] = useState<number | null>(null);
   const [selected, setSelected] = useState<PlanId>("monthly");
@@ -208,6 +302,38 @@ export function PremiumPage() {
     }
     return "€9,99";
   }, [playPrices]);
+
+  // Preço ainda por confirmar na Google Play (a varrer e sem cache): só o
+  // preço vai a skeleton, sem bloquear o plano nem a compra. Com preço em
+  // cache, ou na web (Stripe), mostra-se logo o preço — sem skeleton.
+  const planPricePending = (planId: PlanId) => {
+    if (!isCapacitor() || !isScanningPlayPrices) return false;
+    const keys =
+      planId === "weekly"
+        ? ["weekly", "semanal", PLAY_PRODUCT_IDS.weekly, "sar_scan_assinatura_semanal", "sar_scan_semanal"]
+        : planId === "yearly"
+          ? ["yearly", "anual", PLAY_PRODUCT_IDS.yearly, "sar_scan_assinatura_anual", "sar_scan_anual"]
+          : [
+              "monthly",
+              "mensal",
+              PLAY_PRODUCT_IDS.monthly,
+              "sar_scan_assinatura",
+              "sar_scan_assinatura_mensal",
+              "sar_scan_mensal",
+            ];
+    return !keys.some((key) => playPrices[key]?.formattedPrice);
+  };
+  const creditsPricePending =
+    isCapacitor() &&
+    isScanningPlayPrices &&
+    ![
+      "credits",
+      PLAY_PRODUCT_IDS.credits,
+      "sar_scan_creditos",
+      "sar_scan_credits",
+      "creditos",
+      "sar_scan_50_creditos",
+    ].some((key) => playPrices[key]?.formattedPrice);
 
   // Verifica se o usuário possui alguma assinatura ativa no momento e que esteja dentro do prazo de validade
   const hasActiveSubscription = useMemo(() => {
@@ -608,6 +734,10 @@ export function PremiumPage() {
     }
   };
 
+  // Sessão ainda a carregar: planos em skeleton com a forma da página,
+  // nunca spin nem preços/estado de assinatura a piscar errados.
+  if (authLoading) return <PremiumPageSkeleton />;
+
   return (
     <div className="space-y-9 pb-4 pt-2">
       <div className="flex flex-col items-center gap-6 pt-6 text-center animate-in fade-in slide-in-from-top-2 duration-500 [animation-fill-mode:backwards]">
@@ -732,12 +862,21 @@ export function PremiumPage() {
                         </GlassBadge>
                       ) : null}
                     </div>
-                    <div className="mt-2 flex items-baseline gap-1.5">
-                      <span className="text-[32px] font-extrabold leading-none tracking-tight text-neutral-900">
-                        {p.price}
-                      </span>
-                      <span className="text-sm font-medium text-black/55">{p.cycle}</span>
-                    </div>
+                    {planPricePending(p.id) ? (
+                      <PageSkeleton label="A carregar o preço…" className="mt-2">
+                        <div className="flex items-baseline gap-1.5">
+                          <SkeletonBlock className="h-8 w-24 rounded-lg" />
+                          <span className="text-sm font-medium text-black/55">{p.cycle}</span>
+                        </div>
+                      </PageSkeleton>
+                    ) : (
+                      <div className="mt-2 flex items-baseline gap-1.5">
+                        <span className="text-[32px] font-extrabold leading-none tracking-tight text-neutral-900">
+                          {p.price}
+                        </span>
+                        <span className="text-sm font-medium text-black/55">{p.cycle}</span>
+                      </div>
+                    )}
                   </div>
                   {isCurrentActivePlan ? (
                     <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_8px_20px_-6px_oklch(0.36_0.05_135/0.6)] animate-in zoom-in-50 duration-300">
@@ -837,14 +976,25 @@ export function PremiumPage() {
               <div className="text-[13px] font-semibold uppercase tracking-wide text-black/55">
                 {t("shop.credits50Title")}
               </div>
-              <div className="mt-2 flex items-baseline gap-1.5">
-                <span className="text-[32px] font-extrabold leading-none tracking-tight text-neutral-900">
-                  {displayCreditsPrice}
-                </span>
-                <span className="text-sm font-medium text-black/55">
-                  {t("shop.oneTimePayment")}
-                </span>
-              </div>
+              {creditsPricePending ? (
+                <PageSkeleton label="A carregar o preço…" className="mt-2">
+                  <div className="flex items-baseline gap-1.5">
+                    <SkeletonBlock className="h-8 w-24 rounded-lg" />
+                    <span className="text-sm font-medium text-black/55">
+                      {t("shop.oneTimePayment")}
+                    </span>
+                  </div>
+                </PageSkeleton>
+              ) : (
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span className="text-[32px] font-extrabold leading-none tracking-tight text-neutral-900">
+                    {displayCreditsPrice}
+                  </span>
+                  <span className="text-sm font-medium text-black/55">
+                    {t("shop.oneTimePayment")}
+                  </span>
+                </div>
+              )}
             </div>
             <div className="flex size-11 shrink-0 items-center justify-center rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] text-neutral-900 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-6">
               <Zap className="size-5" />

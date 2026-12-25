@@ -204,6 +204,37 @@ const ChatMessageItem = memo(function ChatMessageItem({
   );
 });
 
+/**
+ * Skeleton do histórico: a estrutura das mensagens já se conhece, por isso
+ * skeleton com a mesma forma (avatar + bolhas alternadas), nunca spin.
+ * O indicador de "a gerar" da IA mantém-se próprio: aí não se sabe o que
+ * vem a seguir. Só opacity (animate-pulse), branco/preto/verde.
+ */
+function ChatHistorySkeleton() {
+  return (
+    <div aria-busy="true" className="animate-pulse space-y-4 motion-reduce:animate-none">
+      <div className="flex items-end gap-2.5">
+        <span className="size-8 shrink-0 rounded-full bg-primary/15" />
+        <span className="h-16 w-[72%] rounded-[24px] rounded-bl-[6px] border border-black/[0.06] bg-black/[0.04]" />
+      </div>
+      <div className="flex justify-end">
+        <span className="h-12 w-[55%] rounded-[24px] rounded-br-[6px] bg-black/[0.10]" />
+      </div>
+      <div className="flex items-end gap-2.5">
+        <span className="size-8 shrink-0 rounded-full bg-primary/15" />
+        <span className="h-24 w-[80%] rounded-[24px] rounded-bl-[6px] border border-black/[0.06] bg-black/[0.04]" />
+      </div>
+      <div className="flex justify-end">
+        <span className="h-10 w-[42%] rounded-[24px] rounded-br-[6px] bg-black/[0.10]" />
+      </div>
+      <div className="flex items-end gap-2.5">
+        <span className="size-8 shrink-0 rounded-full bg-primary/15" />
+        <span className="h-12 w-[60%] rounded-[24px] rounded-bl-[6px] border border-black/[0.06] bg-black/[0.04]" />
+      </div>
+    </div>
+  );
+}
+
 export function ChatPage() {
   const router = useRouter();
   const navigate = useNavigate();
@@ -347,7 +378,107 @@ export function ChatPage() {
     [user, qc, t],
   );
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
+
+  // Teclado/viewport (causa do "sobe e não desce"): o contentor tinha
+  // h-[100dvh] dentro de uma página com scroll próprio. Ao focar o input,
+  // o browser fazia scroll à PÁGINA para o mostrar (o dvh não encolhe com
+  // o teclado) e, ao fechar o teclado, ninguém repunha esse scroll — a
+  // página ficava deslocada para cima, sem centralizar. Correção: chat
+  // fixed exatamente ao visualViewport (altura + offsetTop), página atrás
+  // sem scroll, e reposição do scroll da janela quando o teclado fecha.
+  // Assim o composer fica sempre logo acima do teclado e, ao fechar, o
+  // layout volta exatamente ao sítio (mesma altura, mesmo scroll interno).
+  const [viewport, setViewport] = useState<{
+    height: number;
+    offsetTop: number;
+    keyboardOpen: boolean;
+  } | null>(null);
+  const maxViewportHeightRef = useRef(0);
+  const viewportWidthRef = useRef(0);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    let raf = 0;
+    const update = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const height = vv?.height ?? window.innerHeight;
+        const offsetTop = vv?.offsetTop ?? 0;
+        const width = vv?.width ?? window.innerWidth;
+        if (Math.abs(width - viewportWidthRef.current) > 2) {
+          // Rotação/resize real: a altura máxima de referência recomeça.
+          viewportWidthRef.current = width;
+          maxViewportHeightRef.current = height;
+        }
+        maxViewportHeightRef.current = Math.max(maxViewportHeightRef.current, height);
+        const keyboardOpen = maxViewportHeightRef.current - height > 120;
+        // Teclado fechado mas página deslocada pelo foco: repõe já.
+        if (!keyboardOpen && height >= window.innerHeight - 2 && window.scrollY !== 0) {
+          window.scrollTo(0, 0);
+        }
+        setViewport((prev) =>
+          prev &&
+          Math.abs(prev.height - height) < 1 &&
+          Math.abs(prev.offsetTop - offsetTop) < 1 &&
+          prev.keyboardOpen === keyboardOpen
+            ? prev
+            : { height, offsetTop, keyboardOpen },
+        );
+      });
+    };
+    update();
+    vv?.addEventListener("resize", update);
+    vv?.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      cancelAnimationFrame(raf);
+      vv?.removeEventListener("resize", update);
+      vv?.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
+
+  // Página atrás do chat sem scroll próprio enquanto o chat está aberto
+  // (repõe os estilos ao sair). O único scroll é o da lista de mensagens.
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prev = {
+      htmlOverflow: html.style.overflow,
+      bodyOverflow: body.style.overflow,
+      htmlOverscroll: html.style.overscrollBehavior,
+      bodyOverscroll: body.style.overscrollBehavior,
+    };
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    html.style.overscrollBehavior = "none";
+    body.style.overscrollBehavior = "none";
+    if (window.scrollY !== 0) window.scrollTo(0, 0);
+    return () => {
+      html.style.overflow = prev.htmlOverflow;
+      body.style.overflow = prev.bodyOverflow;
+      html.style.overscrollBehavior = prev.htmlOverscroll;
+      body.style.overscrollBehavior = prev.bodyOverscroll;
+    };
+  }, []);
+
+  // Teclado abre/fecha: quem estava colado ao fundo volta a colar (última
+  // mensagem visível, nada cortado); quem estava a ler acima mantém
+  // exatamente a posição — sem scroll preso nem saltos.
+  useEffect(() => {
+    if (!viewport || !stickToBottomRef.current) return;
+    const list = listRef.current;
+    if (!list) return;
+    const raf = requestAnimationFrame(() => {
+      list.scrollTop = list.scrollHeight;
+    });
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewport?.height]);
 
   // Query AI message history
   const { data: rawAiMsgs, isLoading: loadingMsgs } = useQuery({
@@ -424,10 +555,17 @@ export function ChatPage() {
   };
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Só a lista interna. Nunca scrollIntoView: ele faz scroll a todos os
+    // ancestrais com scroll, incluindo a janela — era parte da causa de a
+    // página subir e não voltar ao sítio.
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
   };
 
   useEffect(() => {
+    // Não arrastar para o fundo quem está a ler mensagens antigas.
+    if (!stickToBottomRef.current && !sending) return;
     const timer = setTimeout(() => {
       scrollToBottom();
     }, 100);
@@ -468,6 +606,7 @@ export function ChatPage() {
     const imgToSend = selectedImage;
     const mimeToSend = selectedImageMime;
     setSelectedImage(null);
+    stickToBottomRef.current = true;
     setSending(true);
 
     try {
@@ -553,7 +692,14 @@ export function ChatPage() {
     <div
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="flex flex-col h-[100dvh] w-full bg-white text-black overflow-hidden"
+      style={{
+        height: viewport ? `${viewport.height}px` : "100dvh",
+        transform:
+          viewport && viewport.offsetTop > 0
+            ? `translateY(${viewport.offsetTop}px)`
+            : undefined,
+      }}
+      className="fixed inset-x-0 top-0 z-30 mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-white text-black"
     >
       {/* Header de vidro */}
       <header
@@ -566,8 +712,9 @@ export function ChatPage() {
           <GlassButton
             size="md"
             onClick={handleGoBack}
-            icon={<ArrowLeft className="size-5" />}
-            className="w-10 px-0! shrink-0"
+            pull={false}
+            icon={<ArrowLeft className="block size-5!" />}
+            className="grid! size-10! shrink-0 place-items-center gap-0! p-0!"
             aria-label="Voltar para a tela anterior"
             title="Voltar"
           />
@@ -588,7 +735,12 @@ export function ChatPage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {usageInfo && usageInfo.limit !== -1 ? (
+          {!usageInfo ? (
+            <div
+              aria-busy="true"
+              className="glass-pill h-9 w-[76px] animate-pulse motion-reduce:animate-none"
+            />
+          ) : usageInfo.limit !== -1 ? (
             <div className="glass-pill px-3 py-1.5 flex flex-col items-center">
               <span className="text-[8px] font-semibold tracking-[0.14em] text-black/55 uppercase leading-none">
                 {t("chat.dailyUsage")}
@@ -606,11 +758,12 @@ export function ChatPage() {
           {allMessages.length > 0 && canAccessAI && (
             <GlassButton
               size="md"
-              className="w-10 px-0! shrink-0"
+              pull={false}
+              className="grid! size-10! shrink-0 place-items-center gap-0! p-0!"
               onClick={() => setShowClearConfirm(true)}
               title={t("chat.clearChat")}
               aria-label={t("chat.clearChat")}
-              icon={<RotateCcw className="size-4" />}
+              icon={<RotateCcw className="block size-[18px]!" />}
             />
           )}
         </div>
@@ -669,8 +822,18 @@ export function ChatPage() {
       ) : (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
           {/* Message List */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-3 no-scrollbar">
-            {allMessages.length === 0 && !loadingMsgs ? (
+          <div
+            ref={listRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              stickToBottomRef.current =
+                el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            }}
+            className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-5 space-y-3 no-scrollbar"
+          >
+            {loadingMsgs && allMessages.length === 0 ? (
+              <ChatHistorySkeleton />
+            ) : allMessages.length === 0 ? (
               <div className="flex flex-col items-center justify-center min-h-full text-center py-6 space-y-6 animate-in fade-in duration-300">
                 <div className="space-y-4">
                   <SarAiAvatar size={84} withAura className="mx-auto animate-in fade-in zoom-in-90 duration-500 [animation-fill-mode:backwards]" />
@@ -749,11 +912,21 @@ export function ChatPage() {
               </motion.div>
             )}
 
-            <div ref={messagesEndRef} className="h-1" />
+            <div aria-hidden="true" className="h-1" />
           </div>
 
           {/* Input flutuante em pill de vidro */}
-          <div className="px-4 pt-2 shrink-0 pb-[max(16px,env(safe-area-inset-bottom,16px))]">
+          <div
+            style={{
+              // Com o teclado aberto a safe-area inferior está tapada por
+              // ele: respiro curto e fixo logo acima do teclado. Fechado,
+              // safe-area normal — volta exatamente ao sítio.
+              paddingBottom: viewport?.keyboardOpen
+                ? "12px"
+                : "max(16px, env(safe-area-inset-bottom, 16px))",
+            }}
+            className="px-4 pt-2 shrink-0"
+          >
             <div className="space-y-2.5">
               {selectedImage && (
                 <div className="relative inline-block ml-1 animate-in fade-in zoom-in-90 duration-300">
@@ -764,9 +937,9 @@ export function ChatPage() {
                   />
                   <button
                     onClick={() => setSelectedImage(null)}
-                    className="pressable absolute -top-2 -right-2 size-6 rounded-full bg-destructive text-white flex items-center justify-center shadow-md"
+                    className="pressable absolute -top-2 -right-2 grid size-6 place-items-center rounded-full bg-destructive p-0 leading-none text-white shadow-md"
                   >
-                    <XIcon className="size-3.5" />
+                    <XIcon className="block size-3.5" />
                   </button>
                 </div>
               )}
@@ -782,8 +955,9 @@ export function ChatPage() {
                   size="md"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={sending}
-                  icon={<ImageIcon className="size-5" />}
-                  className="size-11! px-0! shrink-0"
+                  icon={<ImageIcon className="block size-5!" />}
+                  pull={false}
+                  className="grid! size-11! shrink-0 place-items-center gap-0! p-0!"
                   title="Enviar foto (PNG ou JPEG)"
                   aria-label="Enviar foto (PNG ou JPEG)"
                 />
@@ -811,8 +985,9 @@ export function ChatPage() {
                   size="md"
                   onClick={() => sendMessage()}
                   disabled={sending || (!input.trim() && !selectedImage)}
-                  icon={<SendIcon className="size-5" />}
-                  className="size-11! px-0! shrink-0 bg-primary text-white"
+                  icon={<SendIcon className="block size-5! translate-x-[1px]" />}
+                  pull={false}
+                  className="grid! size-11! shrink-0 place-items-center gap-0! p-0! bg-primary text-white"
                   aria-label={t("chat.send")}
                 />
               </div>

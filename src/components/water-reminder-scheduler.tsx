@@ -17,6 +17,7 @@ import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { toast } from "sonner";
 import { GlassButton } from "@/components/liquid-glass";
+import { GlassTimeField } from "@/components/glass-date-time-picker";
 import { Switch } from "@/components/liquid-glass/controls/Switch";
 import { useTranslation } from "@/lib/strings";
 
@@ -350,15 +351,8 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
 
             {/* Custom Time Add Form */}
             <div className="glass-pill h-[52px] pl-5 pr-1.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Clock className="size-5 text-black/55 shrink-0" />
-                <input
-                  type="time"
-                  value={newTime}
-                  onChange={(e) => setNewTime(e.target.value)}
-                  className="bg-transparent text-base font-semibold outline-none text-black cursor-pointer tabular-nums [color-scheme:light]"
-                />
-              </div>
+              {/* Seletor de hora próprio em vidro — nunca o nativo do navegador */}
+              <GlassTimeField value={newTime} onValueChange={setNewTime} />
 
               <GlassButton
                 material="tinted"
