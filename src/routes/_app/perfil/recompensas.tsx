@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { GlassBadge, GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassBadge, GlassButton } from "@/components/liquid-glass";
 import { ArrowLeft, Gift, Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useState } from "react";
@@ -63,14 +63,14 @@ function RecompensasPage() {
 
       {isLoading && <Loader2 className="mx-auto my-10 block size-6 animate-spin text-primary" />}
       {!isLoading && (!rewards || rewards.length === 0) && (
-        <GlassCard className="p-10 text-center text-sm text-black/55">
+        <div className="glass-card p-10 text-center text-sm text-black/55">
           <div className="space-y-3">
             <Gift className="mx-auto size-8 text-black/40" />
             <p>{t("subpages.rewards.empty")}</p>
           </div>
-        </GlassCard>
+        </div>
       )}
-      <GlassCard className="overflow-hidden">
+      <div className="glass-card overflow-hidden">
         <div className="divide-y divide-black/[0.07]">
         {rewards?.map((r) => {
           const claimed = !!(r as { bonus_aplicado?: boolean }).bonus_aplicado;
@@ -120,7 +120,7 @@ function RecompensasPage() {
           );
         })}
         </div>
-      </GlassCard>
+      </div>
     </div>
   );
 }

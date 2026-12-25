@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { Label } from "@/components/ui/label";
-import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -48,7 +48,7 @@ function DadosPage() {
         <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">{t("subpages.physicalData.title")}</h1>
       </header>
 
-      <GlassCard className="p-5">
+      <div className="glass-card p-5">
         <div className="space-y-5">
         <div className="space-y-2">
           <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
@@ -96,7 +96,7 @@ function DadosPage() {
           />
         </div>
         </div>
-      </GlassCard>
+      </div>
 
       <GlassButton
         material="tinted"

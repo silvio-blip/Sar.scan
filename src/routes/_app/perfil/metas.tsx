@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { Label } from "@/components/ui/label";
-import { GlassBadge, GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassBadge, GlassButton } from "@/components/liquid-glass";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import {
   ArrowLeft,
@@ -117,7 +117,7 @@ function MetasPage() {
       </header>
 
       {!isPremium ? (
-        <GlassCard className="p-8 text-center text-neutral-900">
+        <div className="glass-card p-8 text-center text-neutral-900">
           <div className="space-y-5">
           <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-neutral-100 text-black/55">
             <Lock className="size-7" />
@@ -138,9 +138,9 @@ function MetasPage() {
             <Link to="/premium">{t("shop.subscribeNow")}</Link>
           </GlassButton>
           </div>
-        </GlassCard>
+        </div>
       ) : (
-        <GlassCard className="p-6 text-neutral-900">
+        <div className="glass-card p-6 text-neutral-900">
           <div className="space-y-3">
             <div className="space-y-2">
               <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
@@ -188,7 +188,7 @@ function MetasPage() {
               />
             </div>
           </div>
-        </GlassCard>
+        </div>
       )}
 
       <GlassButton

@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass";
 import { ArrowLeft, TrendingDown, Minus, TrendingUp, Loader2, Check } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@/lib/strings";
@@ -64,7 +64,7 @@ function ObjetivoPage() {
         <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">{t("subpages.objective.title")}</h1>
       </header>
 
-      <GlassCard className="overflow-hidden text-neutral-900">
+      <div className="glass-card overflow-hidden text-neutral-900">
         <div className="divide-y divide-black/[0.06]">
         {objs.map(({ id, label, sub, Icon }) => {
           const active = objetivo === id;
@@ -102,7 +102,7 @@ function ObjetivoPage() {
           );
         })}
         </div>
-      </GlassCard>
+      </div>
 
       <GlassButton
         material="tinted"

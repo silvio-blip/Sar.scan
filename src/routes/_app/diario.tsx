@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { Card } from "@/components/ui/card";
-import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   Trash2,
@@ -266,7 +266,7 @@ export function DiarioPage() {
       </header>
 
       {/* Main Focus: Daily Total */}
-      <GlassCard className="p-6 text-center animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
+      <div className="glass-card p-6 text-center animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
         <p className="section-label">{t("home.todaySummary")}</p>
         <div className="text-[64px] leading-none font-extrabold tracking-tight text-black mt-3">
           {Math.round(totalCal)}
@@ -303,7 +303,7 @@ export function DiarioPage() {
             </div>
           ))}
         </div>
-      </GlassCard>
+      </div>
 
       <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:120ms] [animation-fill-mode:backwards]">
         <div className="flex items-baseline justify-between px-2">
@@ -314,24 +314,24 @@ export function DiarioPage() {
         </div>
 
         {entries && entries.length > 0 ? (
-          <GlassCard className="overflow-hidden">
+          <div className="glass-card overflow-hidden">
             <div className="divide-y divide-black/[0.07]">
               {entries.map((e) => (
                 <DiarioEntryCard key={e.id} entry={e} onOpen={setOpen} lang={lang} />
               ))}
             </div>
-          </GlassCard>
+          </div>
         ) : (
-          <GlassCard className="px-6 py-12 text-center flex flex-col items-center gap-3 animate-in fade-in zoom-in-95 duration-500">
+          <div className="glass-card px-6 py-12 text-center flex flex-col items-center gap-3 animate-in fade-in zoom-in-95 duration-500">
             <div className="glass-pill flex size-12 items-center justify-center"><div className="size-2 rounded-full bg-primary/70 animate-pulse" /></div>
             <p className="text-sm text-black/55">{t("home.noMealsToday")}</p>
-          </GlassCard>
+          </div>
         )}
       </section>
 
       <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:180ms] [animation-fill-mode:backwards]">
         <h2 className="section-label px-2">{t("home.calories")} (kcal)</h2>
-        <GlassCard className="p-5">
+        <div className="glass-card p-5">
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weekly ?? []}>
@@ -374,12 +374,12 @@ export function DiarioPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </GlassCard>
+        </div>
       </section>
 
       <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:240ms] [animation-fill-mode:backwards]">
         <h2 className="section-label px-2">{t("home.water")} (ml)</h2>
-        <GlassCard className="p-5">
+        <div className="glass-card p-5">
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weeklyWater ?? []}>
@@ -422,7 +422,7 @@ export function DiarioPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </GlassCard>
+        </div>
       </section>
 
       <Dialog

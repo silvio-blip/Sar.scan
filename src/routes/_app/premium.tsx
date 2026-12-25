@@ -17,7 +17,7 @@ import { Browser } from "@capacitor/browser";
 
 import { isInstalledApp, getApiUrl } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
-import { GlassBadge, GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassBadge, GlassButton } from "@/components/liquid-glass";
 import {
   Crown,
   Sparkles,
@@ -611,14 +611,14 @@ export function PremiumPage() {
   return (
     <div className="space-y-9 pb-4 pt-2">
       <div className="flex flex-col items-center gap-6 pt-6 text-center animate-in fade-in slide-in-from-top-2 duration-500 [animation-fill-mode:backwards]">
-        <GlassCard className="relative size-[88px] animate-in zoom-in-95 duration-500 [animation-fill-mode:backwards]">
+        <div className="glass-card relative size-[88px] animate-in zoom-in-95 duration-500 [animation-fill-mode:backwards]">
           <div className="flex h-full items-center justify-center">
             <Crown className="size-10 text-primary" />
           </div>
           <div className="absolute -right-1.5 -top-1.5 flex size-8 items-center justify-center rounded-full bg-[linear-gradient(160deg,#262626,#000000)] text-white ring-4 ring-white shadow-[0_10px_24px_rgba(0,0,0,0.22)] animate-pulse [animation-duration:2.4s]">
             <Sparkles className="size-4" />
           </div>
-        </GlassCard>
+        </div>
         <div className="space-y-2">
           <h1 className="ios-large-title text-neutral-900">
             Sar scan Premium
@@ -652,7 +652,7 @@ export function PremiumPage() {
       </div>
 
       {hasActiveSubscription && (
-        <GlassCard className="p-5 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:80ms] [animation-fill-mode:backwards]">
+        <div className="glass-card p-5 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:80ms] [animation-fill-mode:backwards]">
           <div className="flex items-center gap-4">
           <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-[linear-gradient(160deg,#262626,#000000)] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_12px_28px_rgba(0,0,0,0.20)]">
             <Crown className="size-7" strokeWidth={2.5} />
@@ -679,7 +679,7 @@ export function PremiumPage() {
             </div>
           </div>
           </div>
-        </GlassCard>
+        </div>
       )}
 
       <div className="flex flex-col gap-3.5">
@@ -697,7 +697,7 @@ export function PremiumPage() {
               hasActiveSubscription && activePlanId && PLAN_TIERS[p.id] < PLAN_TIERS[activePlanId];
 
             return (
-              <GlassCard
+              <div
                 key={p.id}
                 onClick={() => {
                   if (loading) return;
@@ -706,7 +706,7 @@ export function PremiumPage() {
                   }
                 }}
                 style={{ animationDelay: `${120 + planIdx * 80}ms` }}
-                className={`pressable relative w-full cursor-pointer overflow-hidden p-6 text-left transition-all duration-300 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards] ${
+                className={`glass-card pressable relative w-full cursor-pointer overflow-hidden p-6 text-left transition-all duration-300 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards] ${
                   isCurrentActivePlan || active
                     ? "[outline:2px_solid_oklch(0.36_0.05_135/0.55)] shadow-[0_22px_48px_rgba(0,0,0,0.12)] scale-[1.01]"
                     : ""
@@ -821,7 +821,7 @@ export function PremiumPage() {
                     </GlassButton>
                   )}
                 </div>
-              </GlassCard>
+              </div>
             );
           })}
         </div>
@@ -831,7 +831,7 @@ export function PremiumPage() {
         <h2 className="px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           {t("shop.creditsPackTitle")}
         </h2>
-        <GlassCard className="group relative overflow-hidden p-6 text-left animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:200ms] [animation-fill-mode:backwards]">
+        <div className="glass-card group relative overflow-hidden p-6 text-left animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:200ms] [animation-fill-mode:backwards]">
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
               <div className="text-[13px] font-semibold uppercase tracking-wide text-black/55">
@@ -862,14 +862,14 @@ export function PremiumPage() {
               {buyingCredits ? <Loader2 className="size-4 animate-spin" /> : t("shop.buy50Scans")}
             </GlassButton>
           </div>
-        </GlassCard>
+        </div>
       </div>
 
       <div className="space-y-3.5">
         <h2 className="px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           {t("shop.whyPremium")}
         </h2>
-        <GlassCard className="overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:260ms] [animation-fill-mode:backwards]">
+        <div className="glass-card overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:260ms] [animation-fill-mode:backwards]">
           <div className="divide-y divide-black/[0.06]">
           {[
             {
@@ -910,7 +910,7 @@ export function PremiumPage() {
             </div>
           ))}
           </div>
-        </GlassCard>
+        </div>
       </div>
 
       <Dialog open={!!confirmingPlan} onOpenChange={(open) => !open && setConfirmingPlan(null)}>

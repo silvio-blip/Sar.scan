@@ -30,7 +30,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
-import { GlassBadge, GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
+import { GlassBadge, GlassButton, GlassTabs } from "@/components/liquid-glass";
 import { Switch } from "@/components/liquid-glass/controls/Switch";
 import { WaterReminderScheduler } from "@/components/water-reminder-scheduler";
 import { useTranslation, SUPPORTED_LANGUAGES } from "@/lib/strings";
@@ -74,7 +74,7 @@ export function PerfilPage() {
       </header>
 
       {/* Identidade — único sítio com nome/email; tocar abre Editar Perfil */}
-      <GlassCard className="overflow-hidden">
+      <div className="glass-card overflow-hidden">
         <Link
           to="/perfil/editar"
           aria-label={t("profile.editProfile")}
@@ -98,7 +98,7 @@ export function PerfilPage() {
         </div>
           <ChevronRight className="size-5 shrink-0 text-black/35" />
         </Link>
-      </GlassCard>
+      </div>
 
       {/* Assinatura, recompensas e histórico — detalhe só nas respetivas páginas */}
       <Section title={t("profile.sectionSubscription")}>
@@ -235,9 +235,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-2.5">
       <h2 className="section-label px-2">{title}</h2>
-      <GlassCard className="overflow-hidden">
+      <div className="glass-card overflow-hidden">
         <div className="divide-y divide-black/[0.07]">{children}</div>
-      </GlassCard>
+      </div>
     </section>
   );
 }

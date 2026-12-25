@@ -3,7 +3,7 @@ import { useMemo, useState, useCallback, memo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
-import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
+import { GlassButton, GlassTabs } from "@/components/liquid-glass";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { Search, Sparkles, Loader2, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
@@ -263,7 +263,7 @@ export function BuscarPage() {
           onTouchStart={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
           onTouchEnd={(e) => e.stopPropagation()}
-          className="no-swipe flex items-center gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 py-0.5 touch-pan-x"
+          className="no-swipe flex items-center gap-2 overflow-x-auto no-scrollbar -mx-3.5 px-3.5 sm:-mx-5 sm:px-5 py-0.5 touch-pan-x"
         >
           <GlassTabs
             aria-label="Categorias"
@@ -314,7 +314,7 @@ export function BuscarPage() {
       </div>
 
       {isLoading && (
-        <GlassCard className="overflow-hidden animate-in fade-in duration-500" aria-hidden>
+        <div className="glass-card overflow-hidden animate-in fade-in duration-500" aria-hidden>
           <div className="divide-y divide-black/[0.07]">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="flex items-center gap-4 px-5 py-4 animate-pulse">
@@ -326,11 +326,11 @@ export function BuscarPage() {
             </div>
           ))}
           </div>
-        </GlassCard>
+        </div>
       )}
 
       {visibleList.length > 0 && (
-        <GlassCard className="overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:120ms] [animation-fill-mode:backwards]">
+        <div className="glass-card overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:120ms] [animation-fill-mode:backwards]">
           <div className="divide-y divide-black/[0.07]">
             {visibleList.map((f, i) => (
               <FoodListItem
@@ -342,7 +342,7 @@ export function BuscarPage() {
               />
             ))}
           </div>
-        </GlassCard>
+        </div>
       )}
 
       {displayLimit < showList.length && (
@@ -358,9 +358,9 @@ export function BuscarPage() {
       )}
 
       {!isLoading && showList.length === 0 && q.trim() && !variants && (
-        <GlassCard className="px-6 py-12 text-center animate-in fade-in zoom-in-95 duration-500">
+        <div className="glass-card px-6 py-12 text-center animate-in fade-in zoom-in-95 duration-500">
           <p className="text-sm text-black/55">{t("search.noResults")}</p>
-        </GlassCard>
+        </div>
       )}
 
       <NutritionModal food={selected} onClose={() => setSelected(null)} onAdd={adicionar} />

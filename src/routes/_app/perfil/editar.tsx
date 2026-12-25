@@ -3,7 +3,7 @@ import React, { useState, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { Label } from "@/components/ui/label";
-import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ArrowLeft, Camera, Loader2 } from "lucide-react";
@@ -189,7 +189,7 @@ function EditarPerfil() {
         </GlassButton>
       </div>
 
-      <GlassCard className="p-5">
+      <div className="glass-card p-5">
         <div className="space-y-2">
           <Label
             htmlFor="nome"
@@ -207,7 +207,7 @@ function EditarPerfil() {
             inputClassName="font-medium"
           />
         </div>
-      </GlassCard>
+      </div>
 
       <GlassButton
         material="tinted"

@@ -6,7 +6,7 @@ import { AlertCircle, Eye, EyeOff, ArrowLeft } from "lucide-react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useTranslation } from "@/lib/strings";
-import { GlassButton, GlassCard, GlassSlideToConfirm } from "@/components/liquid-glass";
+import { GlassButton, GlassSlideToConfirm } from "@/components/liquid-glass";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 
 export const Route = createFileRoute("/_app/perfil/excluir-conta")({
@@ -91,7 +91,7 @@ export default function ExcluirContaPage() {
       </header>
 
       {isPendingDeletion ? (
-        <GlassCard className="p-6 [outline:1px_solid_rgb(0_0_0/0.12)]">
+        <div className="glass-card p-6 [outline:1px_solid_rgb(0_0_0/0.12)]">
           <div className="space-y-4">
           <div className="flex size-11 items-center justify-center rounded-full bg-neutral-100 text-neutral-900">
             <AlertCircle className="size-5" />
@@ -109,10 +109,10 @@ export default function ExcluirContaPage() {
             {t("common.cancel")}
           </GlassButton>
           </div>
-        </GlassCard>
+        </div>
       ) : (
         <div className="space-y-4">
-          <GlassCard className="p-6 [outline:1px_solid_oklch(0.58_0.15_25/0.3)]">
+          <div className="glass-card p-6 [outline:1px_solid_oklch(0.58_0.15_25/0.3)]">
             <div className="space-y-3">
             <div className="flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
               <AlertCircle className="size-5" />
@@ -121,7 +121,7 @@ export default function ExcluirContaPage() {
               {t("subpages.deleteAccount.warning")}
             </p>
             </div>
-          </GlassCard>
+          </div>
 
           <div className="space-y-5">
             <div>

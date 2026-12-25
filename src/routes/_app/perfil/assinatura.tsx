@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-context";
-import { GlassBadge, GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassBadge, GlassButton } from "@/components/liquid-glass";
 import {
   ArrowLeft,
   Crown,
@@ -291,7 +291,7 @@ export function AssinaturaPage() {
       </header>
 
       {/* Card Principal de Assinatura */}
-      <GlassCard className="overflow-hidden p-6 text-neutral-900">
+      <div className="glass-card overflow-hidden p-6 text-neutral-900">
         <div className="space-y-6">
         <div className="flex items-start justify-between gap-4 relative z-10">
           <div className="space-y-1">
@@ -366,10 +366,10 @@ export function AssinaturaPage() {
           </div>
         )}
         </div>
-      </GlassCard>
+      </div>
 
       {/* Benefícios Inclusos */}
-      <GlassCard className="p-6 text-neutral-900">
+      <div className="glass-card p-6 text-neutral-900">
         <div className="space-y-5">
         <h3 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55 flex items-center gap-2">
           <Sparkles className="size-4 text-primary" /> {t("shop.planPerksTitle")}
@@ -413,7 +413,7 @@ export function AssinaturaPage() {
           </div>
         </div>
         </div>
-      </GlassCard>
+      </div>
 
       {/* Ações de Gestão */}
       <div className="space-y-3">

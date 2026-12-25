@@ -344,7 +344,13 @@ function AppLayout() {
           Proporção 70% branco / 20% preto / 10% verde existente (#2E4A3B):
           fundo branco, ícones+labels pretos, verde só no ativo e no
           scanner central elevado. Ancorada em baixo, alinhada com a
-          coluna de 500px, safe-area no respiro inferior. */}
+          coluna de 500px, safe-area no respiro inferior.
+          Clicável sempre: fixed z-40 (acima do conteúdo elástico, que
+          fica em z-0, e do indicador de refresh z-30 pointer-events-none;
+          só diálogos z-50 a cobrem, de propósito) e pointer-events-auto
+          explícito — o animate acima só o desliga no chat, onde a barra
+          está escondida fora do ecrã. touch-manipulation evita o atraso
+          de double-tap-zoom nos toques nas abas. */}
       <motion.nav
         initial={false}
         animate={{
@@ -358,7 +364,7 @@ function AppLayout() {
           damping: 32,
           mass: 0.45,
         }}
-        className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[500px] transform-gpu"
+        className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[500px] touch-manipulation transform-gpu"
       >
         <div
           style={{

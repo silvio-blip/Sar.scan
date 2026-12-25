@@ -5,7 +5,7 @@ import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { GlassBadge, GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassBadge, GlassButton } from "@/components/liquid-glass";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import {
   Crown,
@@ -618,7 +618,7 @@ export function ChatPage() {
 
       {/* Campaign Expiry Banner */}
       {isCampaignAiActive && campaignAiExpirationDate && (
-        <GlassCard className="mx-4 mt-3 px-4 py-3 flex items-center justify-between gap-3 z-10 shrink-0 animate-in fade-in slide-in-from-top-2 duration-500">
+        <div className="glass-card mx-4 mt-3 px-4 py-3 flex items-center justify-between gap-3 z-10 shrink-0 animate-in fade-in slide-in-from-top-2 duration-500">
           <div className="flex items-center gap-2.5 min-w-0">
             <Gift className="size-4 text-primary shrink-0" />
             <p className="text-xs text-black/55 truncate">
@@ -637,13 +637,13 @@ export function ChatPage() {
           <span className="bg-primary/15 border border-primary/20 text-primary text-[10px] font-bold rounded-full shrink-0 py-1 px-2.5">
             {t("chat.campaignBadge")}
           </span>
-        </GlassCard>
+        </div>
       )}
 
       {/* Main Container */}
       {!canAccessAI ? (
         <div className="flex-1 flex flex-col items-center justify-center p-5">
-          <GlassCard className="p-8 text-center space-y-6 max-w-sm w-full animate-in fade-in zoom-in-95 duration-500 [animation-fill-mode:backwards]">
+          <div className="glass-card p-8 text-center space-y-6 max-w-sm w-full animate-in fade-in zoom-in-95 duration-500 [animation-fill-mode:backwards]">
             <div className="size-[72px] rounded-full bg-[linear-gradient(160deg,#262626,#000000)] mx-auto flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_16px_40px_rgba(0,0,0,0.20)] text-white animate-in zoom-in-75 duration-500 [animation-delay:100ms] [animation-fill-mode:backwards]">
               <Lock className="size-8" />
             </div>
@@ -664,7 +664,7 @@ export function ChatPage() {
             >
               <Link to="/premium">{t("chat.unlockPremium")}</Link>
             </GlassButton>
-          </GlassCard>
+          </div>
         </div>
       ) : (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
@@ -689,7 +689,7 @@ export function ChatPage() {
                   {quickPrompts.map((qp, idx) => {
                     const Icon = qp.icon;
                     return (
-                      <GlassCard
+                      <div
                         key={idx}
                         role="button"
                         tabIndex={0}
@@ -701,7 +701,7 @@ export function ChatPage() {
                           }
                         }}
                         style={{ animationDelay: `${120 + idx * 70}ms` }}
-                        className="pressable group cursor-pointer p-4 text-left flex items-start gap-3 transition-all duration-300 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards]"
+                        className="glass-card pressable group cursor-pointer p-4 text-left flex items-start gap-3 transition-all duration-300 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards]"
                       >
                         <div className="size-9 rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] text-black flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110">
                           <Icon className="size-4" />
@@ -714,7 +714,7 @@ export function ChatPage() {
                             {qp.prompt}
                           </p>
                         </div>
-                      </GlassCard>
+                      </div>
                     );
                   })}
                 </div>

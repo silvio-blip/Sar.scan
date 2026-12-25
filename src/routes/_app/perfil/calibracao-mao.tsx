@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
+import { GlassButton, GlassTabs } from "@/components/liquid-glass";
 import { toast } from "sonner";
 import {
   REFERENCE_OBJECTS,
@@ -394,7 +394,7 @@ export function CalibracaoMaoPage() {
             exit={{ opacity: 0, y: -10 }}
             className="space-y-4"
           >
-            <GlassCard className="p-6 text-neutral-900">
+            <div className="glass-card p-6 text-neutral-900">
               <div className="space-y-6">
               <div className="mx-auto flex size-16 items-center justify-center rounded-[20px] bg-neutral-100 text-neutral-900">
                 <Ruler className="size-8" />
@@ -457,7 +457,7 @@ export function CalibracaoMaoPage() {
                 {t("calibration.startCalibration")} <ChevronRight className="size-4" />
               </GlassButton>
               </div>
-            </GlassCard>
+            </div>
           </motion.div>
         )}
 
@@ -506,7 +506,7 @@ export function CalibracaoMaoPage() {
             />
 
             {/* List of Reference Objects */}
-            <GlassCard className="overflow-hidden">
+            <div className="glass-card overflow-hidden">
               <div className="divide-y divide-black/[0.06]">
               {filteredObjects.map((obj) => {
                 const isSelected = selectedReference === obj.id;
@@ -550,7 +550,7 @@ export function CalibracaoMaoPage() {
                 );
               })}
               </div>
-            </GlassCard>
+            </div>
 
             <div className="flex items-start gap-3 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4 text-[13px] leading-relaxed text-neutral-900/85">
               <Info className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -708,7 +708,7 @@ export function CalibracaoMaoPage() {
             className="space-y-4"
           >
             {/* Cartão de Identidade Biométrica */}
-            <GlassCard className="p-6 text-neutral-900">
+            <div className="glass-card p-6 text-neutral-900">
               <div className="space-y-5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -811,7 +811,7 @@ export function CalibracaoMaoPage() {
                 </div>
               </div>
               </div>
-            </GlassCard>
+            </div>
           </motion.div>
         )}
 
@@ -824,7 +824,7 @@ export function CalibracaoMaoPage() {
             exit={{ opacity: 0, scale: 0.98 }}
             className="space-y-4"
           >
-            <GlassCard className="p-6 text-neutral-900 [outline:1px_solid_oklch(0.58_0.15_25/0.3)]">
+            <div className="glass-card p-6 text-neutral-900 [outline:1px_solid_oklch(0.58_0.15_25/0.3)]">
               <div className="space-y-5">
               {/* Cabeçalho do Erro */}
               <div className="flex items-start gap-3">
@@ -910,7 +910,7 @@ export function CalibracaoMaoPage() {
                 </div>
               </div>
               </div>
-            </GlassCard>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

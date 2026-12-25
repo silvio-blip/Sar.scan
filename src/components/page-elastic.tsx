@@ -7,6 +7,10 @@ import { RefreshCw } from "lucide-react";
 // - Puxar para baixo já no topo: estica com resistência (rubber-band);
 //   além do limiar, ao largar, atualiza a página (reload na mesma rota).
 // - Puxar para cima já no fundo: estica e volta com spring, sem atualizar.
+//   Só em página realmente scrollável: em página curta (topo e fundo ao
+//   mesmo tempo) puxar para cima NÃO engata nem faz preventDefault —
+//   senão qualquer arrasto vertical ficava preso no elástico e bloqueava
+//   o scroll/taps normais; aí só o puxar-para-baixo (refresh) engata.
 // - No meio da página o scroll é o normal da janela: o elástico só entra
 //   nas extremidades, incluindo quando se chega à extremidade a meio do
 //   mesmo gesto (acumula só o excesso, sem salto).
@@ -91,19 +95,30 @@ export function PageElastic({
     const startsBlocked = (target: EventTarget | null) => {
       if (document.querySelector("[role='dialog'][data-state='open'], [role='alertdialog'][data-state='open']"))
         return true;
-      let node = target instanceof Element ? target : null;
+      const start = target instanceof Element ? target : null;
+      if (!start) return false;
+      // Interativo dentro do wrapper: um único closest() nativo em vez de
+      // matches() em cada ancestral (o contains() exclui ancestrais acima
+      // do wrapper, como antes o ciclo parava em `el`).
+      const interactive = start.closest(INTERACTIVE_SELECTOR);
+      if (interactive && el.contains(interactive)) return true;
+      let node: Element | null = start;
       while (node && node !== el) {
-        if (node.matches(INTERACTIVE_SELECTOR)) return true;
         // Área com scroll próprio (lista, chat, carrossel): não interferir.
+        // Dimensões primeiro: só quem realmente transborda paga o
+        // getComputedStyle (caro, força cálculo de estilo) — a maioria
+        // dos ancestrais de um toque não transborda e salta essa chamada.
         if (node instanceof HTMLElement) {
-          const style = window.getComputedStyle(node);
-          const scrollsY =
-            (style.overflowY === "auto" || style.overflowY === "scroll") &&
-            node.scrollHeight > node.clientHeight + 4;
-          const scrollsX =
-            (style.overflowX === "auto" || style.overflowX === "scroll") &&
-            node.scrollWidth > node.clientWidth + 4;
-          if (scrollsY || scrollsX) return true;
+          const overflowsY = node.scrollHeight > node.clientHeight + 4;
+          const overflowsX = node.scrollWidth > node.clientWidth + 4;
+          if (overflowsY || overflowsX) {
+            const style = window.getComputedStyle(node);
+            const scrollsY =
+              overflowsY && (style.overflowY === "auto" || style.overflowY === "scroll");
+            const scrollsX =
+              overflowsX && (style.overflowX === "auto" || style.overflowX === "scroll");
+            if (scrollsY || scrollsX) return true;
+          }
         }
         node = node.parentElement;
       }
@@ -113,6 +128,10 @@ export function PageElastic({
     const atTop = () => window.scrollY <= 0;
     const atBottom = () =>
       window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+    // Página realmente scrollável (mais alta que o ecrã além da tolerância
+    // do atBottom). Em página curta atTop() e atBottom() são ambos true.
+    const pageScrollable = () =>
+      document.documentElement.scrollHeight > window.innerHeight + 2;
 
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1 || refreshingRef.current || startsBlocked(e.target)) {
@@ -148,7 +167,17 @@ export function PageElastic({
         }
         // Só entra na extremidade e na direção para fora dela; no meio,
         // continua a acompanhar para poder entrar ao chegar ao topo/fundo.
-        if (!((increment > 0 && atTop()) || (increment < 0 && atBottom()))) return;
+        // Puxar para cima só engata se a página for realmente scrollável:
+        // em página curta (atTop e atBottom ao mesmo tempo) esse gesto é
+        // scroll/tap normal e nunca pode levar preventDefault — só o
+        // puxar-para-baixo no topo (refresh) engata aí.
+        if (
+          !(
+            (increment > 0 && atTop()) ||
+            (increment < 0 && atBottom() && pageScrollable())
+          )
+        )
+          return;
         g.engaged = true;
         g.dir = increment > 0 ? 1 : -1;
         g.overscroll = increment;
@@ -156,7 +185,8 @@ export function PageElastic({
         g.overscroll += increment;
         if (g.overscroll * g.dir <= 0) {
           // Empurrou de volta para lá da origem: devolve o scroll à página
-          // (em página curta pode reentrar logo na outra extremidade).
+          // (só reentra na outra extremidade se ela engatar pelas regras
+          // acima — em página curta, puxar para cima nunca reentra).
           g.engaged = false;
           g.overscroll = 0;
           g.startX = touch.clientX;
@@ -219,7 +249,10 @@ export function PageElastic({
           <RefreshCw className={`size-5 ${refreshing ? "animate-spin" : ""}`} strokeWidth={2.4} />
         </motion.span>
       </motion.div>
-      <motion.div ref={wrapRef} style={{ y }} className={className}>
+      {/* relative z-0: o conteúdo esticado (translateY) fica sempre abaixo
+          da barra de navegação inferior (fixed z-40 no shell) e nunca a
+          cobre nem lhe rouba toques, mesmo puxado para baixo. */}
+      <motion.div ref={wrapRef} style={{ y }} className={`relative z-0 ${className}`}>
         {children}
       </motion.div>
     </>
