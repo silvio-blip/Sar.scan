@@ -16,6 +16,7 @@ import {
   Target,
   Loader2,
   Lock,
+  Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@/lib/strings";
@@ -148,164 +149,174 @@ function MetasPage() {
   ];
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-700">
-      <div className="flex items-center gap-4">
+    <div className="space-y-7 pb-4 animate-in fade-in duration-500">
+      <header className="space-y-4 pt-1">
         <Link
           to="/perfil"
-          className="size-12 rounded-[18px] border border-border bg-card flex items-center justify-center hover:bg-secondary transition-all shadow-sm text-foreground"
+          className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
         >
           <ArrowLeft className="size-5" />
         </Link>
-        <div className="flex-1">
-          <h1 className="text-2xl font-display font-black tracking-tight text-foreground">
-            {t("subpages.goals.title")}
-          </h1>
-          <div className="text-[10px] text-primary/80 flex items-center gap-1 font-black uppercase tracking-widest">
-            <Crown className="size-3" /> Premium
-          </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="ios-large-title text-neutral-900">{t("subpages.goals.title")}</h1>
+          <span className="glass-pill flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary">
+            <Crown className="size-3.5" /> Premium
+          </span>
         </div>
-      </div>
+      </header>
 
       {!isPremium ? (
-        <Card className="bg-card rounded-[24px] p-6 border border-border text-center space-y-4 text-foreground shadow-sm">
-          <div className="size-12 rounded-2xl bg-secondary flex items-center justify-center mx-auto">
-            <Lock className="size-6 text-muted-foreground" />
+        <Card className="glass-card space-y-5 p-8 text-center text-neutral-900">
+          <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-neutral-100 text-black/55">
+            <Lock className="size-7" />
           </div>
           <div className="space-y-1">
-            <h3 className="font-bold text-sm text-foreground">{t("shop.featuresTitle")}</h3>
-            <p className="text-xs text-muted-foreground/80 leading-relaxed px-4">
+            <h3 className="ios-title text-neutral-900">{t("shop.featuresTitle")}</h3>
+            <p className="px-2 text-sm leading-relaxed text-black/55">
               {t("shop.subtitle")}
             </p>
           </div>
           <Button
             asChild
-            className="w-full h-10 rounded-xl bg-primary text-primary-foreground hover:bg-primary/95 font-bold uppercase tracking-widest text-[10px] shadow-sm"
+            className="pressable h-[52px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
           >
             <Link to="/premium">{t("shop.subscribeNow")}</Link>
           </Button>
         </Card>
       ) : (
-        <Card className="bg-card rounded-[32px] p-6 space-y-4 border border-border shadow-sm text-foreground">
+        <Card className="glass-card space-y-5 p-6 text-neutral-900">
           <div className="flex items-center justify-between">
-            <h2 className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
               {t("subpages.goals.title")}
             </h2>
-            <Crown className="size-4 text-primary" />
+            <Crown className="size-5 text-primary" />
           </div>
           <div className="space-y-3">
             <div className="space-y-2">
-              <Label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/80">
+              <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("subpages.goals.calories")}
               </Label>
               <Input
                 type="number"
+                inputMode="decimal"
                 value={manualMeta ?? calculatedMeta}
                 onChange={(e) => setManualMeta(+e.target.value)}
-                className="h-14 rounded-2xl bg-secondary/30 border border-border focus:ring-2 ring-primary/20 text-2xl font-display font-black text-foreground"
+                className="glass-pill h-16 px-6 text-2xl font-bold tracking-tight text-neutral-900 shadow-none focus-visible:ring-2 focus-visible:ring-primary/30 md:text-2xl"
                 placeholder={calculatedMeta.toString()}
               />
             </div>
             <div className="space-y-2">
-              <Label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/80">
+              <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("home.water")} (ml)
               </Label>
               <Input
                 type="number"
+                inputMode="decimal"
                 value={metaAgua}
                 onChange={(e) => setMetaAgua(+e.target.value)}
-                className="h-14 rounded-2xl bg-secondary/30 border border-border focus:ring-2 ring-primary/20 text-2xl font-display font-black text-foreground"
+                className="glass-pill h-16 px-6 text-2xl font-bold tracking-tight text-neutral-900 shadow-none focus-visible:ring-2 focus-visible:ring-primary/30 md:text-2xl"
               />
             </div>
             <div className="space-y-2">
-              <Label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/80">
+              <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("common.optional")}
               </Label>
               <Input
                 type="date"
                 value={metaPrazo}
                 onChange={(e) => setMetaPrazo(e.target.value)}
-                className="h-14 rounded-2xl bg-secondary/30 border border-border focus:ring-2 ring-primary/20 text-lg font-bold text-foreground"
+                className="glass-pill h-[52px] px-5 text-[15px] font-medium text-neutral-900 shadow-none focus-visible:ring-2 focus-visible:ring-primary/30 md:text-[15px]"
               />
             </div>
           </div>
         </Card>
       )}
 
-      <div className={isPremium ? "opacity-100" : "opacity-30 pointer-events-none"}>
-        <Card className="bg-card rounded-[32px] p-6 space-y-4 border border-border shadow-sm text-foreground mb-4">
-          <h2 className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">
+      <div className={isPremium ? "space-y-4" : "pointer-events-none space-y-4 opacity-40 saturate-[0.6]"}>
+        <Card className="glass-card space-y-5 p-6 text-neutral-900">
+          <h2 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
             {t("profile.physicalData")}
           </h2>
           <div className="grid grid-cols-1 gap-4">
             <div className="space-y-2">
-              <Label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/80">
+              <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("subpages.physicalData.age")}
               </Label>
               <Input
                 type="number"
+                inputMode="decimal"
                 value={idade}
                 onChange={(e) => setIdade(+e.target.value)}
-                className="h-12 rounded-2xl bg-secondary/30 border border-border focus:ring-2 ring-primary/20 text-foreground font-semibold"
+                className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
               />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/80">
+                <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                   {t("subpages.physicalData.weight")}
                 </Label>
                 <Input
                   type="number"
+                  inputMode="decimal"
                   value={peso}
                   onChange={(e) => setPeso(+e.target.value)}
-                  className="h-12 rounded-2xl bg-secondary/30 border border-border focus:ring-2 ring-primary/20 text-foreground font-semibold"
+                  className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
                 />
               </div>
               <div className="space-y-2">
-                <Label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/80">
+                <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                   {t("subpages.physicalData.height")}
                 </Label>
                 <Input
                   type="number"
+                  inputMode="decimal"
                   value={altura}
                   onChange={(e) => setAltura(+e.target.value)}
-                  className="h-12 rounded-2xl bg-secondary/30 border border-border focus:ring-2 ring-primary/20 text-foreground font-semibold"
+                  className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
                 />
               </div>
             </div>
           </div>
         </Card>
 
-        <Card className="bg-card rounded-[32px] p-6 space-y-4 border border-border shadow-sm text-foreground mb-4">
-          <h2 className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">
+        <Card className="glass-card space-y-5 p-6 text-neutral-900">
+          <h2 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
             {t("profile.objective")}
           </h2>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {objs.map(({ id, label, sub, Icon }) => {
               const active = objetivo === id;
               return (
                 <button
                   key={id}
                   onClick={() => setObjetivo(id)}
-                  className={`w-full text-left rounded-2xl border p-4 flex items-center gap-4 transition-all duration-300 ${
+                  className={`pressable flex w-full items-center gap-4 rounded-[20px] border p-4 text-left transition-colors duration-200 ${
                     active
-                      ? "border-primary bg-primary/10 ring-1 ring-primary/25 shadow-sm"
-                      : "border-border/60 bg-secondary/20 hover:bg-secondary/40"
-                  }`}
+                      ? "border-primary/40 bg-primary/[0.07]"
+                      : "border-black/[0.06] bg-white/50 hover:bg-white/80"
+                }`}
                 >
                   <div
-                    className={`size-12 rounded-2xl flex items-center justify-center transition-colors ${
+                    className={`flex size-11 shrink-0 items-center justify-center rounded-[14px] transition-colors ${
                       active
                         ? "bg-primary text-primary-foreground"
-                        : "bg-secondary text-muted-foreground"
+                        : "bg-neutral-100 text-black/55"
                     }`}
                   >
                     <Icon className="size-5" />
                   </div>
-                  <div>
-                    <div className="font-bold text-sm tracking-tight text-foreground">{label}</div>
-                    <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                      {sub}
-                    </div>
+                  <div className="flex-1">
+                    <div className="text-[15px] font-semibold text-neutral-900">{label}</div>
+                    <div className="mt-0.5 text-[13px] text-black/55">{sub}</div>
+                  </div>
+                  <div
+                    className={`flex size-6 shrink-0 items-center justify-center rounded-full transition-colors ${
+                      active
+                        ? "bg-primary text-primary-foreground"
+                        : "border-2 border-black/15 text-transparent"
+                    }`}
+                  >
+                    <Check className="size-3.5" strokeWidth={3} />
                   </div>
                 </button>
               );
@@ -313,18 +324,18 @@ function MetasPage() {
           </div>
         </Card>
 
-        <Card className="bg-card rounded-[32px] p-8 flex items-center gap-6 border border-border shadow-sm relative overflow-hidden mb-6 text-foreground">
-          <div className="size-16 rounded-full bg-secondary flex items-center justify-center relative z-10 text-primary">
+        <Card className="glass-card flex items-center gap-5 p-6 text-neutral-900">
+          <div className="flex size-16 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-900">
             <Target className="size-8 text-primary" strokeWidth={2.5} />
           </div>
-          <div className="relative z-10">
-            <div className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground mb-1">
+          <div className="min-w-0">
+            <div className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
               {t("subpages.goals.title")}
             </div>
-            <div className="text-4xl font-display font-black text-foreground tracking-tighter">
+            <div className="mt-1 text-[40px] font-extrabold leading-none tracking-tight text-neutral-900">
               {meta}
             </div>
-            <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/80 truncate mt-1">
+            <div className="mt-1.5 text-sm font-medium text-black/55">
               {t("common.kcal")}
             </div>
           </div>
@@ -332,7 +343,7 @@ function MetasPage() {
       </div>
 
       <Button
-        className="w-full h-14 rounded-[24px] bg-primary text-primary-foreground hover:bg-primary/95 font-bold uppercase tracking-widest text-[10px] shadow-sm transition-all active:scale-95"
+        className="pressable w-full h-[54px] rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-[15px] font-semibold shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
         onClick={save}
         disabled={saving}
       >

@@ -80,74 +80,76 @@ export default function ExcluirContaPage() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-700 p-6 max-w-md mx-auto">
-      <div className="flex items-center gap-4">
+    <div className="space-y-7 pb-4 animate-in fade-in duration-500">
+      <header className="space-y-4 pt-1">
         <Link
           to="/perfil"
-          className="size-12 rounded-[18px] border border-border bg-card flex items-center justify-center hover:bg-secondary transition-all shadow-sm text-foreground"
+          className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
         >
           <ArrowLeft className="size-5" />
         </Link>
-        <h1 className="text-2xl font-display font-black tracking-tight text-foreground">
-          {t("subpages.deleteAccount.title")}
-        </h1>
-      </div>
+        <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">{t("subpages.deleteAccount.title")}</h1>
+      </header>
 
       {isPendingDeletion ? (
-        <div className="p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-2xl space-y-4">
-          <div className="flex items-center gap-2 text-yellow-600 dark:text-yellow-400">
-            <AlertCircle className="size-5 shrink-0" />
-            <h2 className="font-semibold text-sm">{t("subpages.deleteAccount.title")}</h2>
+        <div className="glass-card space-y-4 p-6 [outline:1px_solid_rgb(0_0_0/0.12)]">
+          <div className="flex items-center gap-3">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-900">
+              <AlertCircle className="size-5" />
+            </div>
+            <h2 className="ios-title text-neutral-900">{t("subpages.deleteAccount.title")}</h2>
           </div>
-          <p className="text-xs text-muted-foreground leading-relaxed">
+          <p className="text-sm leading-relaxed text-black/55">
             {t("subpages.deleteAccount.warning")}
           </p>
           <Button
             onClick={handleCancelDeletion}
             disabled={loading}
             variant="outline"
-            className="w-full rounded-xl border-yellow-500/30 text-xs font-bold"
+            className="pressable h-[50px] w-full rounded-full border-black/10 bg-white/60 text-[15px] font-semibold text-neutral-900 hover:bg-white/90 hover:text-neutral-900"
           >
             {t("common.cancel")}
           </Button>
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-2xl space-y-2">
-            <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
-              <AlertCircle className="size-5 shrink-0" />
-              <h2 className="font-semibold text-sm">{t("common.error")}</h2>
+          <div className="glass-card space-y-3 p-6 [outline:1px_solid_oklch(0.58_0.15_25/0.3)]">
+            <div className="flex items-center gap-3">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+                <AlertCircle className="size-5" />
+              </div>
+              <h2 className="ios-title text-neutral-900">{t("common.error")}</h2>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
+            <p className="text-sm leading-relaxed text-black/55">
               {t("subpages.deleteAccount.warning")}
             </p>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-5">
             <div>
-              <Label className="text-xs font-bold text-muted-foreground">
+              <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("auth.password")}
               </Label>
-              <div className="relative mt-1">
+              <div className="relative mt-2">
                 <Input
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={t("auth.passwordPlaceholder")}
-                  className="rounded-xl pr-10"
+                  className="glass-pill h-[52px] pl-5 pr-12 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-black/55 transition-colors hover:text-neutral-900"
                 >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
                 </button>
               </div>
             </div>
 
             <div>
-              <Label className="text-xs font-bold text-muted-foreground">
+              <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("auth.confirmPassword")}
               </Label>
               <Input
@@ -155,7 +157,7 @@ export default function ExcluirContaPage() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder={t("auth.confirmPasswordPlaceholder")}
-                className="rounded-xl mt-1"
+                className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30 mt-2"
               />
             </div>
 
@@ -163,9 +165,9 @@ export default function ExcluirContaPage() {
               onClick={handleRequestDeletion}
               disabled={loading || !password || !confirmPassword}
               variant="destructive"
-              className="w-full h-12 rounded-xl text-xs font-black uppercase tracking-wider mt-4"
+              className="pressable mt-2 h-[54px] w-full rounded-full text-[15px] font-semibold shadow-[0_14px_30px_-12px_oklch(0.58_0.15_25/0.5)]"
             >
-              <Trash2 className="size-4 mr-2" />
+              <Trash2 className="size-[18px]" />
               {t("subpages.deleteAccount.confirmButton")}
             </Button>
           </div>

@@ -5,7 +5,6 @@ import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -28,7 +27,6 @@ import {
 } from "lucide-react";
 import { SarAiAvatar } from "@/components/sar-ai-avatar";
 import { motion } from "motion/react";
-import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -98,17 +96,17 @@ const ChatMessageItem = memo(function ChatMessageItem({
 
   return (
     <div
-      className={`content-auto-msg flex items-start gap-2.5 gpu-fast ${
+      className={`content-auto-msg flex items-end gap-2.5 gpu-fast ${
         isUser ? "justify-end" : "justify-start"
       }`}
     >
-      {!isUser && <SarAiAvatar size={34} className="shrink-0 mt-0.5" />}
+      {!isUser && <SarAiAvatar size={32} className="shrink-0" />}
 
       <div
-        className={`max-w-[85%] sm:max-w-[78%] px-4 py-3 rounded-[22px] text-xs sm:text-sm leading-relaxed shadow-sm ${
+        className={`max-w-[82%] sm:max-w-[76%] px-4 py-2.5 text-[15px] leading-snug ${
           isUser
-            ? "bg-primary text-primary-foreground rounded-tr-sm font-medium"
-            : "bg-card border border-border/80 text-foreground rounded-tl-sm"
+            ? "bg-black text-white rounded-[24px] rounded-br-[6px] shadow-[0_10px_28px_rgba(0,0,0,0.18)]"
+            : "glass text-black rounded-[24px] rounded-bl-[6px]"
         }`}
       >
         {isUser ? (
@@ -125,7 +123,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
                     <img
                       src={imgMatch[1]}
                       alt="Prato enviado"
-                      className="rounded-xl max-h-52 w-full object-cover shadow-sm border border-white/20 mb-1"
+                      className="rounded-[18px] max-h-52 w-full object-cover border border-black/10 mb-1"
                       loading="lazy"
                     />
                   )}
@@ -136,40 +134,40 @@ const ChatMessageItem = memo(function ChatMessageItem({
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="prose prose-xs sm:prose-sm dark:prose-invert max-w-none prose-p:my-1 prose-headings:my-2 prose-ul:my-1 prose-li:my-0.5 prose-strong:text-foreground">
+            <div className="prose prose-sm max-w-none prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-black prose-ul:my-1 prose-li:my-0.5 prose-strong:text-black prose-a:text-primary">
               <Markdown remarkPlugins={[remarkGfm]}>{cleanContent}</Markdown>
             </div>
 
             {plan && (
-              <div className="mt-3 p-3 rounded-xl bg-secondary/80 border border-primary/30 space-y-2">
-                <p className="text-xs font-bold text-primary flex items-center gap-1.5">
+              <div className="mt-3 p-3.5 rounded-[20px] bg-black/[0.03] border border-black/[0.07] space-y-2">
+                <p className="text-[13px] font-semibold text-primary flex items-center gap-1.5">
                   <Sparkles className="size-3.5" /> {t("chat.planProposed")}
                 </p>
                 {plan.meta && (
-                  <p className="text-[11px] text-foreground">
-                    <span className="font-bold">{t("chat.planGoal")}</span> {plan.meta}
+                  <p className="text-xs text-black/90 leading-relaxed">
+                    <span className="font-semibold">{t("chat.planGoal")}</span> {plan.meta}
                   </p>
                 )}
                 {plan.dieta && (
-                  <p className="text-[11px] text-foreground">
-                    <span className="font-bold">{t("chat.planStrategy")}</span> {plan.dieta}
+                  <p className="text-xs text-black/90 leading-relaxed">
+                    <span className="font-semibold">{t("chat.planStrategy")}</span> {plan.dieta}
                   </p>
                 )}
 
                 {status === "accepted" ? (
-                  <div className="pt-1 flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-2 rounded-lg">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/15 px-3.5 py-2.5 rounded-full">
                     <span>{t("chat.planAcceptedBadge")}</span>
                   </div>
                 ) : status === "rejected" ? (
-                  <div className="pt-1 flex items-center gap-1.5 text-xs font-bold text-rose-500 bg-rose-500/10 px-3 py-2 rounded-lg">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-destructive bg-destructive/15 px-3.5 py-2.5 rounded-full">
                     <span>{t("chat.planRejectedBadge")}</span>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="grid grid-cols-2 gap-2 pt-1.5">
                     <Button
                       size="sm"
                       onClick={() => onAcceptPlan(msg.id, msg.content, plan)}
-                      className="h-8 rounded-lg bg-primary text-primary-foreground font-bold text-xs shadow-sm hover:bg-primary/95"
+                      className="pressable h-10 rounded-full bg-primary text-white font-semibold text-[13px] hover:bg-primary/95"
                     >
                       {t("chat.acceptPlan")}
                     </Button>
@@ -177,7 +175,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
                       size="sm"
                       variant="outline"
                       onClick={() => onRejectPlan(msg.id, msg.content)}
-                      className="h-8 rounded-lg border-border text-xs font-bold hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
+                      className="pressable h-10 rounded-full border-black/[0.08] bg-white/70 text-[13px] font-semibold hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
                     >
                       {t("chat.rejectPlan")}
                     </Button>
@@ -189,8 +187,8 @@ const ChatMessageItem = memo(function ChatMessageItem({
         )}
 
         <div
-          className={`flex items-center gap-1 mt-1 text-[9px] ${
-            isUser ? "text-primary-foreground/70 justify-end" : "text-muted-foreground"
+          className={`flex items-center gap-1 mt-1.5 text-[10px] tabular-nums ${
+            isUser ? "text-white/60 justify-end" : "text-black/45"
           }`}
         >
           <span>
@@ -556,85 +554,80 @@ export function ChatPage() {
     <div
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="flex flex-col h-[100dvh] w-full bg-background text-foreground overflow-hidden"
+      className="flex flex-col h-[100dvh] w-full bg-white text-black overflow-hidden"
     >
-      {/* Header */}
+      {/* Header de vidro */}
       <header
         style={{
           paddingTop: "max(0.75rem, env(safe-area-inset-top, 24px))",
         }}
-        className="px-3 sm:px-4 pb-3 bg-card/95 backdrop-blur-md border-b border-border/80 flex items-center justify-between shrink-0 z-20 gap-2"
+        className="px-4 pb-3 glass-strong flex items-center justify-between shrink-0 z-20 gap-2"
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Button
-            variant="ghost"
-            size="icon"
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
             onClick={handleGoBack}
-            className="size-9 sm:size-10 rounded-2xl bg-secondary/90 hover:bg-secondary text-foreground shrink-0 border border-border/70 active:scale-95 transition-transform"
+            className="pressable size-10 rounded-full glass flex items-center justify-center text-black shrink-0"
             aria-label="Voltar para a tela anterior"
             title="Voltar"
           >
             <ArrowLeft className="size-5" />
-          </Button>
+          </button>
 
-          <SarAiAvatar size={38} className="shrink-0" />
+          <SarAiAvatar size={40} className="shrink-0" />
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-base sm:text-lg font-display font-black tracking-tight text-foreground truncate">
+              <h1 className="text-[17px] font-bold tracking-tight text-black truncate">
                 {t("chat.title")}
               </h1>
-              <Badge className="text-[9px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-none font-black px-1.5 py-0">
+              <span className="text-[9px] font-bold tracking-wider bg-primary/15 text-primary rounded-full px-2 py-0.5">
                 PRO
-              </Badge>
+              </span>
             </div>
-            <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 font-medium truncate">
-              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+            <p className="text-xs text-black/55 flex items-center gap-1.5 truncate mt-0.5">
+              <span className="size-1.5 rounded-full bg-primary animate-pulse shrink-0" />
               {t("chat.statusOnline")}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {usageInfo && usageInfo.limit !== -1 ? (
-            <div className="px-2.5 py-1 rounded-xl bg-secondary border border-border flex flex-col items-center">
-              <span className="text-[8px] font-black tracking-widest text-muted-foreground uppercase leading-none mb-0.5">
+            <div className="glass-pill px-3 py-1.5 flex flex-col items-center">
+              <span className="text-[8px] font-semibold tracking-[0.14em] text-black/55 uppercase leading-none">
                 {t("chat.dailyUsage")}
               </span>
-              <span className="text-[10px] font-black text-primary leading-none">
+              <span className="text-[11px] font-bold tabular-nums text-primary leading-none mt-1">
                 {usageInfo.count} / {usageInfo.limit}
               </span>
             </div>
           ) : (
-            <Badge
-              variant="outline"
-              className="text-[10px] font-bold border-primary/30 text-primary"
-            >
-              <Zap className="size-3 mr-1 fill-primary" /> {t("chat.unlimited")}
-            </Badge>
+            <span className="glass-pill inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-primary">
+              <Zap className="size-3 fill-primary" /> {t("chat.unlimited")}
+            </span>
           )}
 
           {allMessages.length > 0 && canAccessAI && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-9 rounded-xl text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"
+            <button
+              type="button"
+              className="pressable size-10 rounded-full glass flex items-center justify-center text-black/55 hover:text-destructive"
               onClick={() => setShowClearConfirm(true)}
               title={t("chat.clearChat")}
             >
               <RotateCcw className="size-4" />
-            </Button>
+            </button>
           )}
         </div>
       </header>
 
       {/* Campaign Expiry Banner */}
       {isCampaignAiActive && campaignAiExpirationDate && (
-        <div className="bg-gradient-to-r from-primary/10 via-accent/5 to-primary/5 border-b border-primary/25 px-4 py-2.5 flex items-center justify-between gap-3 text-xs z-10 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Gift className="size-4 text-primary shrink-0 animate-bounce" />
-            <p className="text-[11px] sm:text-xs text-muted-foreground font-medium truncate">
+        <div className="mx-4 mt-3 glass-card px-4 py-3 flex items-center justify-between gap-3 z-10 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Gift className="size-4 text-primary shrink-0" />
+            <p className="text-xs text-black/55 truncate">
               {t("chat.campaignActive")}{" "}
-              <strong className="text-foreground font-bold">
+              <strong className="text-black font-semibold">
                 {campaignAiExpirationDate.toLocaleString("pt-PT", {
                   day: "2-digit",
                   month: "2-digit",
@@ -645,74 +638,72 @@ export function ChatPage() {
               </strong>
             </p>
           </div>
-          <Badge className="bg-primary/20 hover:bg-primary/35 text-primary text-[10px] font-black border-none shrink-0 py-0.5 px-2">
+          <span className="bg-primary/15 text-primary text-[10px] font-bold rounded-full shrink-0 py-1 px-2.5">
             {t("chat.campaignBadge")}
-          </Badge>
+          </span>
         </div>
       )}
 
       {/* Main Container */}
       {!canAccessAI ? (
-        <div className="flex-1 flex flex-col items-center justify-center p-4">
-          <Card className="p-8 text-center space-y-6 bg-gradient-to-br from-primary/10 via-background to-transparent border-primary/20 rounded-[36px] shadow-xl max-w-sm w-full">
-            <div className="size-20 rounded-[28px] bg-gradient-to-tr from-primary to-emerald-500 mx-auto flex items-center justify-center shadow-xl shadow-primary/25 text-white">
-              <Lock className="size-10" />
+        <div className="flex-1 flex flex-col items-center justify-center p-5">
+          <div className="glass-card p-8 text-center space-y-6 max-w-sm w-full">
+            <div className="size-[72px] rounded-full bg-black mx-auto flex items-center justify-center shadow-[0_16px_40px_rgba(0,0,0,0.20)] text-white">
+              <Lock className="size-8" />
             </div>
             <div className="space-y-2">
-              <h2 className="text-2xl font-display font-black text-foreground">
-                {t("chat.exclusiveTitle")}
-              </h2>
-              <p className="text-xs text-muted-foreground leading-relaxed px-2">
+              <h2 className="ios-title text-black">{t("chat.exclusiveTitle")}</h2>
+              <p className="text-[13px] text-black/55 leading-relaxed px-1">
                 {t("chat.exclusiveDesc")}
               </p>
-              <p className="text-[10px] text-primary font-black uppercase tracking-widest pt-1">
-                {t("chat.exclusivePlans")}
-              </p>
+              <p className="text-[13px] font-semibold uppercase tracking-[0.02em] text-primary pt-1">{t("chat.exclusivePlans")}</p>
             </div>
             <Button
               asChild
-              className="w-full h-13 rounded-2xl bg-primary text-primary-foreground hover:bg-primary/95 font-black uppercase tracking-wider shadow-lg shadow-primary/20"
+              className="pressable w-full h-14 rounded-full bg-primary text-white hover:bg-primary/95 text-[15px] font-semibold"
             >
               <Link to="/premium">
                 <Crown className="size-5 mr-2" /> {t("chat.unlockPremium")}
               </Link>
             </Button>
-          </Card>
+          </div>
         </div>
       ) : (
-        <div className="flex-1 flex flex-col min-h-0 bg-background overflow-hidden relative">
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
           {/* Message List */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 custom-scrollbar">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-3 no-scrollbar">
             {allMessages.length === 0 && !loadingMsgs ? (
-              <div className="flex flex-col items-center justify-center h-full text-center py-6 px-4 space-y-5 animate-in fade-in duration-300">
-                <SarAiAvatar size={84} withAura className="mx-auto drop-shadow-xl" />
-                <div className="space-y-1.5 max-w-xs">
-                  <h3 className="text-base font-black text-foreground">
-                    {t("chat.helloUser", { name: profile?.nome || "atleta" })}
-                  </h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    {t("chat.welcomeIntro")}
-                  </p>
+              <div className="flex flex-col items-center justify-center min-h-full text-center py-6 space-y-6 animate-in fade-in duration-300">
+                <div className="space-y-4">
+                  <SarAiAvatar size={84} withAura className="mx-auto" />
+                  <div className="space-y-1.5 max-w-xs mx-auto">
+                    <h3 className="ios-title text-black">
+                      {t("chat.helloUser", { name: profile?.nome || "atleta" })}
+                    </h3>
+                    <p className="text-[13px] text-black/55 leading-relaxed">
+                      {t("chat.welcomeIntro")}
+                    </p>
+                  </div>
                 </div>
 
                 {/* Quick Prompts */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-md pt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-md">
                   {quickPrompts.map((qp, idx) => {
                     const Icon = qp.icon;
                     return (
                       <button
                         key={idx}
                         onClick={() => sendMessage(qp.prompt)}
-                        className="p-3.5 rounded-2xl bg-card border border-border/80 hover:border-primary/50 hover:bg-primary/5 transition-all text-left flex items-start gap-2.5 group shadow-sm active:scale-[0.98]"
+                        className="pressable glass-card p-4 text-left flex items-start gap-3"
                       >
-                        <div className="size-7 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0 group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
-                          <Icon className="size-3.5" />
+                        <div className="size-9 rounded-full bg-black/[0.05] text-black flex items-center justify-center shrink-0">
+                          <Icon className="size-4" />
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors truncate">
+                        <div className="min-w-0 pt-0.5">
+                          <p className="text-[13px] font-semibold text-black truncate">
                             {qp.title}
                           </p>
-                          <p className="text-[10px] text-muted-foreground line-clamp-1 mt-0.5">
+                          <p className="text-xs text-black/55 line-clamp-2 mt-0.5 leading-relaxed">
                             {qp.prompt}
                           </p>
                         </div>
@@ -737,42 +728,42 @@ export function ChatPage() {
               <motion.div
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="flex justify-start items-center gap-2.5"
+                className="flex justify-start items-end gap-2.5"
               >
-                <SarAiAvatar size={34} isThinking={true} className="shrink-0" />
-                <div className="bg-secondary/80 border border-border/80 rounded-[20px] rounded-tl-sm px-4 py-2.5 flex items-center gap-1.5 shadow-sm">
+                <SarAiAvatar size={32} isThinking={true} className="shrink-0" />
+                <div className="glass rounded-[24px] rounded-bl-[6px] px-4 py-3 flex items-center gap-1.5">
                   <span className="size-1.5 bg-primary rounded-full animate-bounce" />
                   <span className="size-1.5 bg-primary rounded-full animate-bounce [animation-delay:0.2s]" />
                   <span className="size-1.5 bg-primary rounded-full animate-bounce [animation-delay:0.4s]" />
-                  <span className="text-[11px] text-muted-foreground font-semibold ml-1.5">
+                  <span className="text-xs text-black/55 ml-1.5">
                     {t("chat.analyzing")}
                   </span>
                 </div>
               </motion.div>
             )}
 
-            <div ref={messagesEndRef} className="h-2" />
+            <div ref={messagesEndRef} className="h-1" />
           </div>
 
-          {/* Input Footer */}
-          <div className="p-3 sm:p-4 bg-card/95 backdrop-blur-md border-t border-border/80 shrink-0 pb-[max(14px,env(safe-area-inset-bottom,14px))]">
-            <div className="max-w-4xl mx-auto space-y-2">
+          {/* Input flutuante em pill de vidro */}
+          <div className="px-4 pt-2 shrink-0 pb-[max(16px,env(safe-area-inset-bottom,16px))]">
+            <div className="space-y-2.5">
               {selectedImage && (
-                <div className="relative inline-block">
+                <div className="relative inline-block ml-1">
                   <img
                     src={selectedImage}
                     alt="Preview"
-                    className="size-16 rounded-xl object-cover border border-border shadow-sm"
+                    className="size-16 rounded-[20px] object-cover border border-black/[0.08]"
                   />
                   <button
                     onClick={() => setSelectedImage(null)}
-                    className="absolute -top-2 -right-2 size-6 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-md hover:bg-rose-600 transition-colors"
+                    className="pressable absolute -top-2 -right-2 size-6 rounded-full bg-destructive text-white flex items-center justify-center shadow-md"
                   >
                     <XIcon className="size-3.5" />
                   </button>
                 </div>
               )}
-              <div className="flex items-center gap-2">
+              <div className="glass-strong rounded-full p-1.5 pl-2 flex items-center gap-1 shadow-[0_18px_44px_rgba(0,0,0,0.14)]">
                 <input
                   type="file"
                   accept="image/png, image/jpeg"
@@ -780,16 +771,15 @@ export function ChatPage() {
                   className="hidden"
                   onChange={handleImageSelect}
                 />
-                <Button
-                  variant="outline"
-                  size="icon"
+                <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={sending}
-                  className="size-12 rounded-2xl border-border/60 bg-secondary/40 shrink-0 text-muted-foreground hover:text-foreground hover:bg-secondary/80 cursor-pointer"
+                  className="pressable size-11 rounded-full flex items-center justify-center shrink-0 text-black/55 hover:text-black hover:bg-black/[0.05] disabled:opacity-40"
                   title="Enviar foto (PNG ou JPEG)"
                 >
                   <ImageIcon className="size-5" />
-                </Button>
+                </button>
 
                 <Input
                   ref={inputRef}
@@ -803,17 +793,18 @@ export function ChatPage() {
                     }
                   }}
                   disabled={sending}
-                  className="bg-secondary/40 border border-border/60 focus-visible:ring-2 focus-visible:ring-primary/20 text-foreground text-xs sm:text-sm h-12 rounded-2xl flex-1 px-4 placeholder:text-muted-foreground/60"
+                  className="bg-transparent border-0 shadow-none focus-visible:ring-0 focus-visible:outline-none text-black text-[15px] h-11 flex-1 px-1.5 placeholder:text-black/40"
                 />
 
-                <Button
+                <button
+                  type="button"
                   onClick={() => sendMessage()}
                   disabled={sending || (!input.trim() && !selectedImage)}
-                  className="size-12 rounded-2xl bg-primary text-primary-foreground hover:bg-primary/95 shadow-md shadow-primary/20 transition-all active:scale-95 flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"
+                  className="pressable size-11 rounded-full bg-primary text-white flex items-center justify-center shrink-0 disabled:opacity-30"
                   aria-label={t("chat.send")}
                 >
                   <SendIcon className="size-5" />
-                </Button>
+                </button>
               </div>
             </div>
           </div>
@@ -822,30 +813,32 @@ export function ChatPage() {
 
       {/* Clear Chat Confirmation Modal */}
       <Dialog open={showClearConfirm} onOpenChange={setShowClearConfirm}>
-        <DialogContent className="max-w-xs bg-card border border-border rounded-[28px] p-6 text-foreground text-center">
+        <DialogContent className="max-w-xs w-[calc(100vw-2.5rem)] glass-strong rounded-[32px] sm:rounded-[32px] p-6 text-black text-center">
           <DialogHeader className="sr-only">
             <DialogTitle>{t("chat.clearChatTitle")}</DialogTitle>
             <DialogDescription>{t("chat.clearChatDesc")}</DialogDescription>
           </DialogHeader>
 
-          <div className="size-12 rounded-2xl bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto mb-2">
+          <div className="size-14 rounded-full bg-destructive/15 text-destructive flex items-center justify-center mx-auto mb-1">
             <Trash2 className="size-6" />
           </div>
 
-          <h3 className="text-base font-black tracking-tight">{t("chat.clearChatTitle")}</h3>
-          <p className="text-xs text-muted-foreground mt-1">{t("chat.clearChatDesc")}</p>
+          <h3 className="text-[17px] font-bold tracking-tight">{t("chat.clearChatTitle")}</h3>
+          <p className="text-[13px] text-black/55 mt-1 leading-relaxed">
+            {t("chat.clearChatDesc")}
+          </p>
 
-          <div className="grid grid-cols-2 gap-2 mt-4">
+          <div className="grid grid-cols-2 gap-2.5 mt-5">
             <Button
               variant="outline"
-              className="rounded-xl h-11 border-border"
+              className="pressable rounded-full h-12 border-black/[0.08] bg-black/[0.04] hover:bg-black/[0.05] hover:text-black font-semibold"
               onClick={() => setShowClearConfirm(false)}
             >
               {t("common.cancel")}
             </Button>
             <Button
               variant="destructive"
-              className="rounded-xl h-11 font-bold"
+              className="pressable rounded-full h-12 font-semibold"
               onClick={handleClearHistory}
             >
               {t("chat.clearConfirmBtn")}
@@ -856,7 +849,7 @@ export function ChatPage() {
 
       {/* Usage Limit Modal */}
       <Dialog open={showLimitModal} onOpenChange={setShowLimitModal}>
-        <DialogContent className="max-w-xs bg-card border border-border rounded-[28px] p-6 text-foreground text-center">
+        <DialogContent className="max-w-xs w-[calc(100vw-2.5rem)] glass-strong rounded-[32px] sm:rounded-[32px] p-6 text-black text-center">
           <DialogHeader className="sr-only">
             <DialogTitle>{t("chat.limitReachedTitle")}</DialogTitle>
             <DialogDescription>
@@ -864,19 +857,19 @@ export function ChatPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="size-12 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center mx-auto mb-2">
+          <div className="size-14 rounded-full bg-black/[0.05] text-black flex items-center justify-center mx-auto mb-1">
             <Zap className="size-6" />
           </div>
 
-          <h3 className="text-base font-black tracking-tight">{t("chat.limitReachedTitle")}</h3>
-          <p className="text-xs text-muted-foreground mt-1">
+          <h3 className="text-[17px] font-bold tracking-tight">{t("chat.limitReachedTitle")}</h3>
+          <p className="text-[13px] text-black/55 mt-1 leading-relaxed">
             {t("chat.limitReachedDesc", { limit: usageLimit.limit })}
           </p>
 
-          <div className="space-y-2 mt-4">
+          <div className="space-y-2.5 mt-5">
             <Button
               asChild
-              className="w-full rounded-xl h-11 bg-primary text-primary-foreground font-black uppercase text-xs tracking-wider"
+              className="pressable w-full rounded-full h-12 bg-primary text-white hover:bg-primary/95 font-semibold text-[15px]"
             >
               <Link to="/premium">
                 <Crown className="size-4 mr-1.5" /> {t("chat.upgradeUnlimited")}
@@ -884,7 +877,7 @@ export function ChatPage() {
             </Button>
             <Button
               variant="outline"
-              className="w-full rounded-xl h-10 border-border text-xs"
+              className="pressable w-full rounded-full h-11 border-black/[0.08] bg-black/[0.04] hover:bg-black/[0.05] hover:text-black text-[13px] font-semibold"
               onClick={() => setShowLimitModal(false)}
             >
               {t("chat.understood")}

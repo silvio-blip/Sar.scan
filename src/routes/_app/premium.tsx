@@ -17,7 +17,6 @@ import { Browser } from "@capacitor/browser";
 
 import { isInstalledApp, getApiUrl } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
   Crown,
@@ -610,19 +609,19 @@ export function PremiumPage() {
   };
 
   return (
-    <div className="space-y-8 pb-10">
-      <div className="flex flex-col items-center text-center gap-6 pt-8">
-        <div className="relative size-24 rounded-full bg-white flex items-center justify-center shadow-[0_20px_50px_rgba(255,255,255,0.2)] ring-8 ring-white/5">
-          <Crown className="size-12 text-black" />
-          <div className="absolute -top-1 -right-1 size-8 rounded-full bg-black border-2 border-white flex items-center justify-center">
-            <Sparkles className="size-4 text-white animate-pulse" />
+    <div className="space-y-9 pb-4 pt-2">
+      <div className="flex flex-col items-center gap-6 pt-6 text-center">
+        <div className="glass-card relative flex size-[88px] items-center justify-center">
+          <Crown className="size-10 text-primary" />
+          <div className="absolute -right-1.5 -top-1.5 flex size-8 items-center justify-center rounded-full bg-neutral-900 text-white ring-4 ring-white">
+            <Sparkles className="size-4" />
           </div>
         </div>
         <div className="space-y-2">
-          <h1 className="text-4xl font-display font-black tracking-tighter text-white">
+          <h1 className="ios-large-title text-neutral-900">
             Sar scan Premium
           </h1>
-          <p className="text-[10px] text-white/30 font-black uppercase tracking-[0.4em]">
+          <p className="text-sm font-medium text-black/55">
             {t("shop.subtitle")}
           </p>
         </div>
@@ -638,9 +637,9 @@ export function PremiumPage() {
                 const weeklyPlan = displayPlans.find((p) => p.id === "weekly") || displayPlans[0];
                 setConfirmingPlan(weeklyPlan);
               }}
-              className="w-full h-16 rounded-full bg-gradient-to-r from-zinc-100 to-white text-black hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 font-black flex flex-col items-center justify-center gap-0 shadow-[0_20px_50px_rgba(255,255,255,0.15)] ring-1 ring-white/50 group"
+              className="pressable group flex h-[54px] w-full flex-col items-center justify-center gap-0 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
             >
-              <div className="flex items-center gap-2 text-sm uppercase tracking-wider">
+              <div className="flex items-center gap-2">
                 {t("shop.startTrial")}
                 <ArrowRight className="size-4 group-hover:translate-x-1 transition-transform" />
               </div>
@@ -650,26 +649,25 @@ export function PremiumPage() {
       </div>
 
       {hasActiveSubscription && (
-        <div className="bg-secondary/40 rounded-[32px] p-6 border border-border flex items-center gap-5 shadow-sm relative overflow-hidden group">
-          <div className="absolute inset-0 bg-gradient-to-r from-primary/[0.02] to-transparent" />
-          <div className="size-16 rounded-[24px] bg-primary text-primary-foreground flex items-center justify-center shadow-md relative z-10 transition-transform group-hover:scale-105 shrink-0">
-            <Crown className="size-8" strokeWidth={2.5} />
+        <div className="glass-card flex items-center gap-4 p-5">
+          <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-neutral-900 text-white">
+            <Crown className="size-7" strokeWidth={2.5} />
           </div>
-          <div className="flex-1 relative z-10">
-            <div className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground mb-1">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
               {t("shop.subStatus")}
             </div>
-            <div className="font-display font-black text-xl text-foreground uppercase tracking-tight flex items-center gap-2">
+            <div className="mt-0.5 flex items-center gap-2 text-[19px] font-bold tracking-tight text-neutral-900">
               {t("shop.statusActive")}{" "}
-              <div className="size-2 rounded-full bg-emerald-600 animate-pulse" />
+              <div className="size-2 rounded-full bg-primary" />
             </div>
-            <div className="text-xs text-muted-foreground font-semibold mt-1">
+            <div className="mt-1 text-[13px] font-medium text-black/55">
               {subscription?.plan
                 ? displayPlans.find((p) => p.id === subscription.plan)?.label || subscription.plan
                 : "Premium"}{" "}
               · {subscription?.scans_credits ?? 0} {t("shop.totalScansAvailable")}
               {subscription?.current_period_end && (
-                <span className="block text-[11px] text-muted-foreground/80 mt-0.5">
+                <span className="mt-0.5 block text-xs text-black/45">
                   {t("shop.validUntil")}{" "}
                   {new Date(subscription.current_period_end).toLocaleDateString()}
                 </span>
@@ -679,9 +677,9 @@ export function PremiumPage() {
         </div>
       )}
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3.5">
         <div className="flex items-center justify-between px-1">
-          <h2 className="text-[11px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60">
+          <h2 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
             {t("shop.benefitsTitle")}
           </h2>
         </div>
@@ -702,71 +700,68 @@ export function PremiumPage() {
                     setSelected(p.id);
                   }
                 }}
-                className={`group relative cursor-pointer overflow-hidden rounded-[32px] border p-6 text-left transition-all duration-500 w-full ${
-                  isCurrentActivePlan
-                    ? "border-emerald-500/40 bg-emerald-500/5 shadow-sm ring-1 ring-emerald-500/30"
-                    : active
-                      ? "border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20"
-                      : "border-border bg-card hover:bg-secondary/40"
+                className={`glass-card relative w-full cursor-pointer overflow-hidden p-6 text-left transition-all duration-300 ${
+                  isCurrentActivePlan || active
+                    ? "[outline:2px_solid_oklch(0.36_0.05_135/0.55)]"
+                    : ""
                 }`}
               >
-                {isCurrentActivePlan ? (
-                  <span className="absolute top-0 right-0 rounded-bl-[16px] bg-emerald-600 px-4 py-1.5 text-[10px] font-black uppercase tracking-widest text-white shadow-sm font-sans">
-                    {t("shop.activePlan")}
-                  </span>
-                ) : p.badge ? (
-                  <span className="absolute top-0 right-0 rounded-bl-[16px] bg-accent px-4 py-1.5 text-[10px] font-black uppercase tracking-widest text-white shadow-sm font-sans">
-                    {p.badge}
-                  </span>
-                ) : null}
-
-                <div className="flex items-center justify-between mb-4">
+                <div className="mb-5 flex items-start justify-between gap-4">
                   <div>
-                    <div
-                      className={`text-xs font-black uppercase tracking-tighter ${
-                        isCurrentActivePlan
-                          ? "text-emerald-400 font-bold"
-                          : active
-                            ? "text-primary font-bold"
-                            : "text-muted-foreground"
-                      }`}
-                    >
-                      {p.label}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`text-[13px] font-semibold uppercase tracking-wide ${
+                          active || isCurrentActivePlan ? "text-primary" : "text-black/55"
+                        }`}
+                      >
+                        {p.label}
+                      </span>
+                      {isCurrentActivePlan ? (
+                        <span className="rounded-full bg-neutral-900 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                          {t("shop.activePlan")}
+                        </span>
+                      ) : p.badge ? (
+                        <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">
+                          {p.badge}
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="mt-1 flex items-baseline gap-1">
-                      <span className="text-3xl font-display font-black tracking-tighter text-foreground">
+                    <div className="mt-2 flex items-baseline gap-1.5">
+                      <span className="text-[32px] font-extrabold leading-none tracking-tight text-neutral-900">
                         {p.price}
                       </span>
-                      <span className="text-xs font-medium text-muted-foreground">{p.cycle}</span>
+                      <span className="text-sm font-medium text-black/55">{p.cycle}</span>
                     </div>
                   </div>
                   {isCurrentActivePlan ? (
-                    <div className="size-8 rounded-full bg-emerald-600 flex items-center justify-center shadow-sm text-white">
-                      <Check className="size-5" strokeWidth={4} />
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                      <Check className="size-4" strokeWidth={3} />
                     </div>
                   ) : active ? (
-                    <div className="size-8 rounded-full bg-primary flex items-center justify-center shadow-sm text-primary-foreground">
-                      <Check className="size-5" strokeWidth={4} />
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                      <Check className="size-4" strokeWidth={3} />
                     </div>
-                  ) : null}
+                  ) : (
+                    <div className="size-7 shrink-0 rounded-full border-2 border-black/15" />
+                  )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-y-2 gap-x-4 mb-4">
+                <div className="mb-5 grid grid-cols-2 gap-x-4 gap-y-2.5">
                   {p.perks.slice(0, 4).map((pk) => (
                     <div
                       key={pk}
-                      className="flex items-center gap-2 text-[11px] font-medium text-foreground/85"
+                      className="flex items-start gap-2 text-[13px] font-medium leading-snug text-neutral-900/85"
                     >
                       <div
-                        className={`size-1.5 rounded-full ${isCurrentActivePlan ? "bg-emerald-500" : "bg-primary/40"}`}
+                        className={`mt-[7px] size-1.5 shrink-0 rounded-full ${isCurrentActivePlan || active ? "bg-primary" : "bg-black/20"}`}
                       />
-                      <span className="line-clamp-1">{pk}</span>
+                      <span>{pk}</span>
                     </div>
                   ))}
                 </div>
 
-                <div className="mt-4 pt-4 border-t border-border flex items-center justify-between">
-                  <span className="text-xs text-muted-foreground font-medium">
+                <div className="flex items-center justify-between gap-3 border-t border-black/[0.06] pt-4">
+                  <span className="text-[13px] font-medium text-black/55">
                     {isCurrentActivePlan
                       ? subscription?.current_period_end
                         ? `${t("shop.validUntil")} ${new Date(subscription.current_period_end).toLocaleDateString()}`
@@ -779,15 +774,15 @@ export function PremiumPage() {
                   {isCurrentActivePlan ? (
                     <Button
                       disabled
-                      className="h-11 px-6 rounded-full font-black text-[11px] uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 cursor-not-allowed opacity-90"
+                      className="h-11 cursor-not-allowed rounded-full border border-primary/25 bg-primary/[0.07] px-5 text-sm font-semibold text-primary opacity-100"
                     >
-                      <Check className="size-4 mr-1.5 text-emerald-400" />
+                      <Check className="size-4" strokeWidth={3} />
                       {t("shop.currentPlan")}
                     </Button>
                   ) : isDowngrade ? (
                     <Button
                       disabled
-                      className="h-11 px-6 rounded-full font-black text-[11px] uppercase tracking-wider bg-secondary text-muted-foreground border border-border cursor-not-allowed opacity-60"
+                      className="h-11 cursor-not-allowed rounded-full border border-black/[0.06] bg-black/[0.04] px-5 text-sm font-semibold text-black/45 opacity-100"
                     >
                       {t("shop.higherPlanActive")}
                     </Button>
@@ -798,11 +793,11 @@ export function PremiumPage() {
                         handlePlanAction(p);
                       }}
                       disabled={loading === p.id}
-                      className={`h-11 px-8 rounded-full font-black text-[11px] uppercase tracking-wider transition-all duration-300 shadow-sm ${
+                      className={`pressable h-11 shrink-0 rounded-full px-6 text-sm font-semibold ${
                         active
-                          ? "bg-primary text-primary-foreground hover:bg-primary/95"
-                          : "bg-secondary text-foreground hover:bg-muted"
-                      }`}
+                          ? "bg-primary text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
+                          : "bg-neutral-900 text-white hover:bg-neutral-800"
+                      }}`
                     >
                       {loading === p.id ? (
                         <Loader2 className="size-4 animate-spin" />
@@ -822,35 +817,35 @@ export function PremiumPage() {
         </div>
       </div>
 
-      <div className="flex flex-col gap-4">
-        <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60">
+      <div className="flex flex-col gap-3.5">
+        <h2 className="px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           {t("shop.creditsPackTitle")}
         </h2>
-        <div className="bg-card rounded-[32px] border border-border p-6 text-left relative overflow-hidden group">
-          <div className="flex items-center justify-between mb-4">
+        <div className="glass-card relative overflow-hidden p-6 text-left">
+          <div className="mb-5 flex items-start justify-between gap-4">
             <div>
-              <div className="text-xs font-black uppercase text-primary font-bold">
+              <div className="text-[13px] font-semibold uppercase tracking-wide text-black/55">
                 {t("shop.credits50Title")}
               </div>
-              <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-3xl font-display font-black tracking-tighter text-foreground">
+              <div className="mt-2 flex items-baseline gap-1.5">
+                <span className="text-[32px] font-extrabold leading-none tracking-tight text-neutral-900">
                   {displayCreditsPrice}
                 </span>
-                <span className="text-xs font-medium text-muted-foreground">
+                <span className="text-sm font-medium text-black/55">
                   {t("shop.oneTimePayment")}
                 </span>
               </div>
             </div>
-            <div className="size-8 rounded-full bg-primary/10 flex items-center justify-center shadow-sm text-primary">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-900">
               <Zap className="size-5" />
             </div>
           </div>
-          <p className="text-xs text-muted-foreground mb-4">{t("shop.credits50Desc")}</p>
-          <div className="flex justify-end pt-2">
+          <p className="mb-5 text-sm leading-relaxed text-black/55">{t("shop.credits50Desc")}</p>
+          <div className="flex justify-end border-t border-black/[0.06] pt-4">
             <Button
               onClick={startCreditsCheckout}
               disabled={buyingCredits}
-              className="h-11 px-8 rounded-full font-black text-[11px] uppercase tracking-wider bg-primary text-primary-foreground hover:bg-primary/95 transition-all duration-300 shadow-sm"
+              className="pressable h-11 rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
             >
               {buyingCredits ? <Loader2 className="size-4 animate-spin" /> : t("shop.buy50Scans")}
             </Button>
@@ -858,11 +853,11 @@ export function PremiumPage() {
         </div>
       </div>
 
-      <div className="space-y-4">
-        <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60">
+      <div className="space-y-3.5">
+        <h2 className="px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           {t("shop.whyPremium")}
         </h2>
-        <div className="grid grid-cols-1 gap-3">
+        <div className="glass-card divide-y divide-black/[0.06] overflow-hidden">
           {[
             {
               Icon: Sparkles,
@@ -887,14 +882,14 @@ export function PremiumPage() {
           ].map(({ Icon, t, d }) => (
             <div
               key={t}
-              className="bg-card rounded-[24px] p-4 flex items-center gap-4 border border-border shadow-sm group"
+              className="flex items-center gap-4 p-4"
             >
-              <div className="size-12 rounded-2xl bg-primary/5 flex items-center justify-center shrink-0 group-hover:bg-primary/10 transition-colors">
-                <Icon className="size-6 text-primary" />
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-neutral-100">
+                <Icon className="size-5 text-neutral-900" />
               </div>
               <div className="min-w-0">
-                <div className="font-bold text-sm text-foreground tracking-tight">{t}</div>
-                <div className="text-[11px] font-medium text-muted-foreground line-clamp-1">
+                <div className="text-[15px] font-semibold text-neutral-900">{t}</div>
+                <div className="mt-0.5 text-[13px] leading-relaxed text-black/55">
                   {d}
                 </div>
               </div>
@@ -904,26 +899,24 @@ export function PremiumPage() {
       </div>
 
       <Dialog open={!!confirmingPlan} onOpenChange={(open) => !open && setConfirmingPlan(null)}>
-        <DialogContent className="max-w-md bg-card border border-border p-0 overflow-hidden rounded-[32px] text-foreground">
+        <DialogContent className="glass-strong w-[calc(100vw-2.5rem)] max-w-[400px] overflow-hidden rounded-[28px] p-0 text-neutral-900 shadow-2xl sm:rounded-[28px]">
           <DialogHeader className="sr-only">
             <DialogTitle>{t("shop.trialModalTitle")}</DialogTitle>
           </DialogHeader>
 
-          <div className="relative p-8 flex flex-col items-center text-center">
-            <div className="absolute inset-x-0 top-0 h-40 bg-secondary/50" />
-
+          <div className="relative flex flex-col items-center p-7 text-center">
             <motion.div
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
-              className="relative z-10 size-20 rounded-[24px] bg-primary text-primary-foreground flex items-center justify-center mb-6 shadow-md"
+              className="relative z-10 mb-6 flex size-[72px] items-center justify-center rounded-[22px] bg-primary text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
             >
               <Gift className="size-10" />
             </motion.div>
 
-            <h2 className="text-2xl font-display font-black tracking-tight text-foreground mb-2 uppercase">
+            <h2 className="mb-2 text-[22px] font-bold tracking-tight text-neutral-900">
               {t("shop.trialModalTitle")}
             </h2>
-            <p className="text-muted-foreground text-sm font-medium mb-6">
+            <p className="mb-6 text-sm leading-relaxed text-black/55">
               {t("shop.trialModalSub", {
                 plan: confirmingPlan?.label || "",
                 days: confirmingPlan?.trialDays || 7,
@@ -931,34 +924,34 @@ export function PremiumPage() {
             </p>
 
             {/* List of perks for the plan */}
-            <div className="w-full text-left space-y-2 mb-6 p-4 rounded-2xl bg-secondary/20 border border-border">
-              <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-1">
+            <div className="mb-6 w-full space-y-2.5 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4 text-left">
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("shop.planPerksTitle")}
               </p>
               {confirmingPlan?.perks.map((pk) => (
                 <div
                   key={pk}
-                  className="flex items-center gap-2 text-xs font-semibold text-foreground/90"
+                  className="flex items-center gap-2.5 text-sm font-medium text-neutral-900/90"
                 >
-                  <div className="size-1.5 rounded-full bg-primary" />
+                  <div className="size-1.5 shrink-0 rounded-full bg-primary" />
                   <span>{pk}</span>
                 </div>
               ))}
             </div>
 
-            <div className="w-full space-y-3 mb-8">
-              <div className="flex items-center justify-between p-4 rounded-2xl bg-secondary/40 border border-border">
+            <div className="mb-8 w-full">
+              <div className="flex items-center justify-between rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4">
                 <div className="text-left">
-                  <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                     {t("shop.totalToday")}
                   </p>
-                  <p className="text-lg font-display font-black text-foreground">€0,00</p>
+                  <p className="mt-0.5 text-lg font-bold tracking-tight text-neutral-900">€0,00</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                     {t("shop.after7Days")}
                   </p>
-                  <p className="text-lg font-display font-black text-foreground">
+                  <p className="mt-0.5 text-lg font-bold tracking-tight text-neutral-900">
                     {confirmingPlan?.price}
                   </p>
                 </div>
@@ -973,14 +966,14 @@ export function PremiumPage() {
                   startCheckout(targetPlan, true);
                 }}
                 disabled={!!loading}
-                className="w-full h-14 rounded-full bg-primary text-primary-foreground hover:bg-primary/95 font-black text-sm shadow-md transition-all"
+                className="pressable h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
               >
                 {loading ? <Loader2 className="size-4 animate-spin" /> : t("shop.activateTrialBtn")}
               </Button>
               <Button
                 variant="ghost"
                 onClick={() => setConfirmingPlan(null)}
-                className="w-full h-12 text-muted-foreground hover:text-foreground hover:bg-secondary/40 font-bold text-xs"
+                className="pressable h-11 w-full rounded-full text-sm font-medium text-black/55 hover:bg-black/[0.04] hover:text-neutral-900"
               >
                 {t("shop.maybeLater")}
               </Button>
@@ -990,19 +983,17 @@ export function PremiumPage() {
       </Dialog>
 
       <Dialog open={showSuccessModal} onOpenChange={setShowSuccessModal}>
-        <DialogContent className="max-w-md bg-zinc-950 border-white/10 p-0 overflow-hidden rounded-[32px]">
+        <DialogContent className="glass-strong w-[calc(100vw-2.5rem)] max-w-[400px] overflow-hidden rounded-[28px] p-0 text-neutral-900 shadow-2xl sm:rounded-[28px]">
           <DialogHeader className="sr-only">
             <DialogTitle>{t("shop.successTitle")}</DialogTitle>
           </DialogHeader>
-          <div className="relative p-8 flex flex-col items-center text-center">
-            <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-white/10 to-transparent" />
-            <div className="absolute top-10 size-40 bg-white/5 rounded-full blur-3xl" />
+          <div className="relative flex flex-col items-center p-7 text-center">
 
             <motion.div
               initial={{ scale: 0, rotate: -20 }}
               animate={{ scale: 1, rotate: 0 }}
               transition={{ type: "spring", stiffness: 260, damping: 20, delay: 0.1 }}
-              className="relative z-10 size-20 rounded-[24px] bg-white text-black flex items-center justify-center shadow-2xl mb-6 font-display font-black text-2xl"
+              className="relative z-10 mb-6 flex size-[72px] items-center justify-center rounded-[22px] bg-primary text-2xl font-extrabold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
             >
               {purchasedPlan?.trialDays ? (
                 "7"
@@ -1017,14 +1008,14 @@ export function PremiumPage() {
               transition={{ delay: 0.3 }}
               className="relative z-10 w-full"
             >
-              <h2 className="text-2xl font-display font-black tracking-tight text-white mb-2 uppercase">
+              <h2 className="mb-2 text-[22px] font-bold tracking-tight text-neutral-900">
                 {purchasedPlan?.trialDays
                   ? t("shop.successTrialTitle")
                   : purchasedPlan?.id === "credits"
                     ? t("shop.successCreditsTitle")
                     : t("shop.successTitle")}
               </h2>
-              <p className="text-white/60 text-sm font-medium mb-6">
+              <p className="mb-6 text-sm leading-relaxed text-black/55">
                 {purchasedPlan?.trialDays
                   ? t("shop.successTrialDesc")
                   : purchasedPlan?.id === "credits"
@@ -1033,7 +1024,7 @@ export function PremiumPage() {
               </p>
 
               <div className="space-y-2.5 mb-8 text-left">
-                <div className="text-[10px] font-black uppercase tracking-[0.3em] text-white/30 mb-2 px-1">
+                <div className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                   {t("shop.accountDetails")}
                 </div>
                 {[
@@ -1054,12 +1045,12 @@ export function PremiumPage() {
                     initial={{ x: -20, opacity: 0 }}
                     animate={{ x: 0, opacity: 1 }}
                     transition={{ delay: 0.5 + i * 0.1 }}
-                    className="flex items-center gap-3 p-3 rounded-2xl bg-white/[0.04] border border-white/5"
+                    className="flex items-center gap-3 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-3.5"
                   >
-                    <div className="size-8 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
-                      <item.icon className="size-4 text-white" />
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <item.icon className="size-4" />
                     </div>
-                    <span className="text-xs font-semibold text-white/90">{item.text}</span>
+                    <span className="text-sm font-medium text-neutral-900">{item.text}</span>
                   </motion.div>
                 ))}
               </div>
@@ -1070,7 +1061,7 @@ export function PremiumPage() {
                     setShowSuccessModal(false);
                     navigate({ to: "/scanner" });
                   }}
-                  className="w-full h-14 rounded-full bg-white text-black hover:bg-zinc-200 font-black text-sm shadow-[0_20px_40px_rgba(255,255,255,0.1)] transition-all group"
+                  className="pressable group h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
                 >
                   {t("shop.startScanningNow")}
                   <ArrowRight className="ml-2 size-4 transition-transform group-hover:translate-x-1" />
@@ -1080,13 +1071,13 @@ export function PremiumPage() {
                   <button
                     type="button"
                     onClick={triggerAppReturnDeepLinks}
-                    className="text-xs font-semibold text-zinc-400 hover:text-white transition-colors py-1 underline underline-offset-4"
+                    className="py-1 text-sm font-medium text-primary transition-colors hover:text-primary/80"
                   >
                     {t("shop.openInApp")}
                   </button>
                 )}
 
-                <p className="text-[10px] text-white/30 font-medium">
+                <p className="text-xs leading-relaxed text-black/45">
                   {purchasedPlan?.trialDays ? t("shop.trialCancelNote") : t("shop.activePerksNote")}
                 </p>
               </div>
@@ -1096,41 +1087,39 @@ export function PremiumPage() {
       </Dialog>
 
       <Dialog open={showCancelModal} onOpenChange={setShowCancelModal}>
-        <DialogContent className="max-w-md bg-zinc-950 border-white/10 p-0 overflow-hidden rounded-[32px]">
+        <DialogContent className="glass-strong w-[calc(100vw-2.5rem)] max-w-[400px] overflow-hidden rounded-[28px] p-0 text-neutral-900 shadow-2xl sm:rounded-[28px]">
           <DialogHeader className="sr-only">
             <DialogTitle>{t("shop.paymentIncomplete")}</DialogTitle>
           </DialogHeader>
-          <div className="relative p-8 flex flex-col items-center text-center">
-            <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-white/5 to-transparent" />
-
+          <div className="relative flex flex-col items-center p-7 text-center">
             <motion.div
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
-              className="relative z-10 size-20 rounded-[24px] bg-zinc-800 text-white/50 flex items-center justify-center mb-6"
+              className="relative z-10 mb-6 flex size-[72px] items-center justify-center rounded-[22px] bg-neutral-100 text-black/45"
             >
               <CircleAlert className="size-10" />
             </motion.div>
 
-            <h2 className="text-2xl font-display font-black tracking-tight text-white mb-2">
+            <h2 className="mb-2 text-[22px] font-bold tracking-tight text-neutral-900">
               {t("shop.paymentIncomplete")}
             </h2>
-            <p className="text-white/60 text-sm font-medium mb-8">
+            <p className="mb-8 text-sm leading-relaxed text-black/55">
               {t("shop.paymentIncompleteDesc")}
             </p>
 
-            <div className="w-full space-y-3 mb-8">
-              <div className="flex items-center gap-3 p-4 rounded-2xl bg-white/[0.03] border border-white/5 text-left">
-                <ShieldQuestion className="size-5 text-white/40 shrink-0" />
+            <div className="mb-8 w-full">
+              <div className="flex items-center gap-3.5 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4 text-left">
+                <ShieldQuestion className="size-5 shrink-0 text-neutral-900" />
                 <div className="text-xs">
-                  <p className="text-white/80 font-bold mb-0.5">{t("shop.planDoubt")}</p>
-                  <p className="text-white/40 font-medium">{t("shop.planDoubtDesc")}</p>
+                  <p className="mb-0.5 text-sm font-semibold text-neutral-900">{t("shop.planDoubt")}</p>
+                  <p className="text-[13px] leading-relaxed text-black/55">{t("shop.planDoubtDesc")}</p>
                 </div>
               </div>
-              <div className="flex items-center gap-3 p-4 rounded-2xl bg-white/[0.03] border border-white/5 text-left">
-                <CreditCard className="size-5 text-white/40 shrink-0" />
+              <div className="flex items-center gap-3.5 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4 text-left">
+                <CreditCard className="size-5 shrink-0 text-neutral-900" />
                 <div className="text-xs">
-                  <p className="text-white/80 font-bold mb-0.5">{t("shop.cardIssue")}</p>
-                  <p className="text-white/40 font-medium">{t("shop.cardIssueDesc")}</p>
+                  <p className="mb-0.5 text-sm font-semibold text-neutral-900">{t("shop.cardIssue")}</p>
+                  <p className="text-[13px] leading-relaxed text-black/55">{t("shop.cardIssueDesc")}</p>
                 </div>
               </div>
             </div>
@@ -1141,7 +1130,7 @@ export function PremiumPage() {
                   setShowCancelModal(false);
                   toast.info(t("shop.tryAgainToast"));
                 }}
-                className="w-full h-14 rounded-full bg-white text-black hover:bg-zinc-200 font-black text-sm shadow-xl transition-all group"
+                className="pressable group h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
               >
                 {t("shop.tryAgain")}
                 <ArrowRight className="ml-2 size-4 group-hover:translate-x-1 transition-transform" />
@@ -1152,7 +1141,7 @@ export function PremiumPage() {
                   setShowCancelModal(false);
                   navigate({ to: "/" });
                 }}
-                className="w-full h-12 text-white/40 hover:text-white hover:bg-white/5 font-bold text-xs"
+                className="pressable h-11 w-full rounded-full text-sm font-medium text-black/55 hover:bg-black/[0.04] hover:text-neutral-900"
               >
                 {t("shop.backToHome")}
               </Button>

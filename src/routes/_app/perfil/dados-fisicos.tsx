@@ -2,7 +2,6 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -39,57 +38,58 @@ function DadosPage() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-700">
-      <div className="flex items-center gap-4">
+    <div className="space-y-7 pb-4 animate-in fade-in duration-500">
+      <header className="space-y-4 pt-1">
         <Link
           to="/perfil"
-          className="size-12 rounded-[18px] border border-border bg-card flex items-center justify-center hover:bg-secondary transition-all shadow-sm text-foreground"
+          className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
         >
           <ArrowLeft className="size-5" />
         </Link>
-        <h1 className="text-2xl font-display font-black tracking-tight text-foreground">
-          {t("subpages.physicalData.title")}
-        </h1>
-      </div>
+        <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">{t("subpages.physicalData.title")}</h1>
+      </header>
 
-      <Card className="bg-card rounded-[32px] p-6 space-y-5 border border-border shadow-sm text-foreground">
+      <div className="space-y-5">
         <div className="space-y-2">
-          <Label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/90">
+          <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
             {t("subpages.physicalData.age")}
           </Label>
           <Input
             type="number"
+            inputMode="decimal"
             value={idade}
             onChange={(e) => setIdade(+e.target.value)}
-            className="h-12 rounded-2xl bg-secondary/30 border border-border focus:ring-2 ring-primary/20 text-foreground font-semibold"
+            className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
           />
         </div>
         <div className="space-y-2">
-          <Label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/90">
+          <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
             {t("subpages.physicalData.weight")}
           </Label>
           <Input
             type="number"
+            inputMode="decimal"
             value={peso}
             onChange={(e) => setPeso(+e.target.value)}
-            className="h-12 rounded-2xl bg-secondary/30 border border-border focus:ring-2 ring-primary/20 text-foreground font-semibold"
+            className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
           />
         </div>
         <div className="space-y-2">
-          <Label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/90">
+          <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
             {t("subpages.physicalData.height")}
           </Label>
           <Input
             type="number"
+            inputMode="decimal"
             value={altura}
             onChange={(e) => setAltura(+e.target.value)}
-            className="h-12 rounded-2xl bg-secondary/30 border border-border focus:ring-2 ring-primary/20 text-foreground font-semibold"
+            className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
           />
         </div>
-      </Card>
+      </div>
 
       <Button
-        className="w-full h-14 rounded-[24px] bg-primary text-primary-foreground hover:bg-primary/95 font-bold uppercase tracking-widest text-[10px] shadow-sm transition-all active:scale-95"
+        className="pressable w-full h-[54px] rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-[15px] font-semibold shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
         onClick={save}
         disabled={saving}
       >

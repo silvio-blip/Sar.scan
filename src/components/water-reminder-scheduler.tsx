@@ -251,21 +251,19 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
   };
 
   return (
-    <div className="bg-card rounded-[32px] p-5 border border-border shadow-sm space-y-5">
+    <div className="space-y-4">
       <div className="flex items-center gap-4">
-        <div className="size-12 rounded-2xl bg-sky-500/10 flex items-center justify-center text-sky-500 shrink-0">
-          <Droplet className="size-6 animate-bounce" />
+        <div className="size-10 rounded-xl bg-black/[0.05] flex items-center justify-center text-black shrink-0">
+          <Droplet className="size-5" />
         </div>
-        <div className="flex-1">
-          <div className="font-bold text-sm text-foreground flex items-center gap-2">
+        <div className="flex-1 min-w-0">
+          <div className="font-medium text-base text-black flex items-center gap-2 flex-wrap">
             {t("waterReminder.title")}
-            <span className="text-[9px] bg-sky-500/10 text-sky-500 rounded-full px-2 py-0.5 font-bold uppercase tracking-wider">
+            <span className="text-[11px] bg-black/[0.05] text-black/60 rounded-full px-2 py-0.5 font-semibold">
               {t("waterReminder.tag")}
             </span>
           </div>
-          <p className="text-[11px] text-muted-foreground font-medium leading-normal">
-            {t("waterReminder.subtitle")}
-          </p>
+          <p className="text-[13px] text-black/55 mt-0.5">{t("waterReminder.subtitle")}</p>
         </div>
         <Switch checked={active} onCheckedChange={setActive} />
       </div>
@@ -277,34 +275,32 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3 }}
-            className="overflow-hidden space-y-4 pt-1"
+            className="overflow-hidden space-y-5"
           >
-            <div className="border-t border-border/60 my-2" />
-
             {/* Quick Presets */}
-            <div className="space-y-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-1">
-                <Sparkles className="size-3 text-amber-500" /> {t("waterReminder.presetsTitle")}
+            <div className="space-y-2.5">
+              <span className="section-label flex items-center gap-1.5">
+                <Sparkles className="size-3.5 text-black/55" /> {t("waterReminder.presetsTitle")}
               </span>
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={() => applyPreset("2h")}
-                  className="px-3 py-1.5 bg-secondary/60 hover:bg-secondary/100 active:scale-95 text-xs font-bold rounded-xl border border-border transition-all text-foreground"
+                  className="glass-pill pressable h-9 px-4 text-[13px] font-semibold text-black"
                 >
                   {t("waterReminder.preset2h")}
                 </button>
                 <button
                   type="button"
                   onClick={() => applyPreset("3h")}
-                  className="px-3 py-1.5 bg-secondary/60 hover:bg-secondary/100 active:scale-95 text-xs font-bold rounded-xl border border-border transition-all text-foreground"
+                  className="glass-pill pressable h-9 px-4 text-[13px] font-semibold text-black"
                 >
                   {t("waterReminder.preset3h")}
                 </button>
                 <button
                   type="button"
                   onClick={() => applyPreset("clear")}
-                  className="px-3 py-1.5 bg-red-500/10 hover:bg-red-500/15 active:scale-95 text-xs font-black text-red-500 rounded-xl transition-all"
+                  className="glass-pill pressable h-9 px-4 text-[13px] font-semibold text-destructive"
                 >
                   {t("waterReminder.clearAll")}
                 </button>
@@ -312,15 +308,15 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
             </div>
 
             {/* Current Alarm Times List */}
-            <div className="space-y-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-1">
-                <Clock className="size-3" /> {t("waterReminder.scheduledTimes")} ({times.length})
+            <div className="space-y-2.5">
+              <span className="section-label flex items-center gap-1.5">
+                <Clock className="size-3.5" /> {t("waterReminder.scheduledTimes")} ({times.length})
               </span>
 
               {times.length === 0 ? (
-                <div className="bg-secondary/30 rounded-2xl p-4 text-center border border-border/40">
-                  <span className="text-xs text-muted-foreground font-semibold flex items-center justify-center gap-1.5">
-                    <Info className="size-3.5" /> {t("waterReminder.emptySchedule")}
+                <div className="bg-black/[0.04] rounded-2xl p-4 text-center border border-black/[0.07]">
+                  <span className="text-sm text-black/55 flex items-center justify-center gap-1.5">
+                    <Info className="size-4" /> {t("waterReminder.emptySchedule")}
                   </span>
                 </div>
               ) : (
@@ -333,13 +329,15 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
                         initial={{ scale: 0.82, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
                         exit={{ scale: 0.82, opacity: 0 }}
-                        className="bg-primary/5 border border-primary/10 rounded-xl py-2 px-3 flex items-center justify-between gap-1 group/item hover:bg-primary/10 transition-colors"
+                        className="bg-black/[0.04] border border-black/[0.07] rounded-2xl py-2.5 px-3 flex items-center justify-between gap-1"
                       >
-                        <span className="font-mono text-sm font-bold text-foreground">{time}</span>
+                        <span className="text-sm font-semibold text-black tabular-nums">
+                          {time}
+                        </span>
                         <button
                           type="button"
                           onClick={() => handleRemoveTime(time)}
-                          className="p-1 rounded bg-transparent hover:bg-red-500/10 text-muted-foreground hover:text-red-500 transition-colors"
+                          className="pressable p-1 rounded-full hover:bg-destructive/10 text-black/55 hover:text-destructive transition-colors"
                         >
                           <Trash2 className="size-3.5" />
                         </button>
@@ -351,42 +349,42 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
             </div>
 
             {/* Custom Time Add Form */}
-            <div className="bg-secondary/30 rounded-2xl p-3 border border-border/50 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Clock className="size-4.5 text-muted-foreground shrink-0" />
+            <div className="glass-pill h-[52px] pl-5 pr-1.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Clock className="size-5 text-black/55 shrink-0" />
                 <input
                   type="time"
                   value={newTime}
                   onChange={(e) => setNewTime(e.target.value)}
-                  className="bg-transparent text-sm font-bold font-mono outline-none text-foreground cursor-pointer p-1 rounded hover:bg-muted"
+                  className="bg-transparent text-base font-semibold outline-none text-black cursor-pointer tabular-nums [color-scheme:light]"
                 />
               </div>
 
               <button
                 type="button"
                 onClick={handleAddTime}
-                className="px-3.5 h-10 bg-primary text-primary-foreground hover:bg-primary/90 rounded-xl font-bold text-xs flex items-center gap-1 transition-all active:scale-95"
+                className="pressable px-4 h-10 bg-primary text-white hover:bg-primary/90 rounded-full font-semibold text-sm flex items-center gap-1 shrink-0"
               >
                 <Plus className="size-4" /> {t("waterReminder.addTime")}
               </button>
             </div>
 
             {/* Test push tools */}
-            <div className="pt-2">
+            <div>
               <button
                 type="button"
                 disabled={isTesting}
                 onClick={handleTestNotification}
-                className="w-full h-11 bg-sky-500/10 hover:bg-sky-500/15 active:scale-95 text-sky-500 disabled:opacity-50 font-black uppercase tracking-wider text-[10px] rounded-[20px] transition-all flex items-center justify-center gap-2"
+                className="glass-pill pressable w-full h-11 text-black disabled:opacity-50 font-semibold text-sm flex items-center justify-center gap-2"
               >
                 {isTesting ? (
                   <>
-                    <Loader2 className="size-3.5 animate-spin" />
+                    <Loader2 className="size-4 animate-spin" />
                     {t("waterReminder.testingNotification")}
                   </>
                 ) : (
                   <>
-                    <Smartphone className="size-3.5 animate-pulse" />
+                    <Smartphone className="size-4" />
                     {t("waterReminder.testButton")}
                   </>
                 )}

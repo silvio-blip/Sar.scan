@@ -358,25 +358,23 @@ export function CalibracaoMaoPage() {
   });
 
   return (
-    <div className="w-full max-w-lg mx-auto space-y-4 pb-24 px-1 sm:px-0">
+    <div className="space-y-6 pb-4">
       {/* Header com Voltar */}
-      <div className="flex items-center gap-3">
+      <header className="space-y-4 pt-1">
         <button
           onClick={() => navigate({ to: "/perfil" })}
-          className="size-10 rounded-2xl bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary transition active:scale-95 shrink-0"
+          className="glass-pill pressable flex size-11 items-center justify-center text-neutral-900"
         >
           <ArrowLeft className="size-5" />
         </button>
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-black font-display tracking-tight text-foreground flex items-center gap-2 truncate">
-            {t("calibration.title")}{" "}
-            <Sparkles className="size-5 text-amber-500 fill-amber-500/20 shrink-0" />
+        <div className="space-y-1.5">
+          <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">
+            {t("calibration.title")}
+            <Sparkles className="size-6 shrink-0 text-primary" />
           </h1>
-          <p className="text-xs text-muted-foreground font-medium truncate">
-            {t("calibration.subtitle")}
-          </p>
+          <p className="text-sm leading-relaxed text-black/55">{t("calibration.subtitle")}</p>
         </div>
-      </div>
+      </header>
 
       <input
         ref={fileInputRef}
@@ -398,61 +396,61 @@ export function CalibracaoMaoPage() {
             exit={{ opacity: 0, y: -10 }}
             className="space-y-4"
           >
-            <Card className="p-4 sm:p-6 rounded-[28px] border border-border bg-card shadow-sm space-y-4">
-              <div className="size-14 sm:size-16 rounded-3xl bg-primary/10 text-primary flex items-center justify-center mx-auto shadow-inner">
-                <Ruler className="size-7 sm:size-8" />
+            <Card className="glass-card space-y-6 p-6 text-neutral-900">
+              <div className="mx-auto flex size-16 items-center justify-center rounded-[20px] bg-neutral-100 text-neutral-900">
+                <Ruler className="size-8" />
               </div>
 
-              <div className="text-center space-y-1.5">
-                <h2 className="text-base sm:text-lg font-black text-foreground">
+              <div className="space-y-2 text-center">
+                <h2 className="ios-title text-neutral-900">
                   {t("calibration.howItWorks")}
                 </h2>
-                <p className="text-xs text-muted-foreground leading-relaxed px-1">
+                <p className="text-sm leading-relaxed text-black/55">
                   {t("calibration.howItWorksDesc")}
                 </p>
               </div>
 
-              <div className="space-y-2.5 pt-1">
-                <div className="flex items-start gap-3 p-3 rounded-2xl bg-secondary/50 border border-border/60">
-                  <div className="size-6 rounded-lg bg-primary/20 text-primary font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+              <div className="divide-y divide-black/[0.06] rounded-[20px] border border-black/[0.05] bg-black/[0.02] px-4">
+                <div className="flex items-start gap-3.5 py-4">
+                  <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[13px] font-bold text-white">
                     1
                   </div>
-                  <div className="text-xs min-w-0">
-                    <span className="font-bold text-foreground block truncate">
+                  <div className="min-w-0">
+                    <span className="block text-sm font-semibold text-neutral-900">
                       {t("calibration.step1Title")}
                     </span>
-                    <p className="text-muted-foreground mt-0.5">{t("calibration.step1Desc")}</p>
+                    <p className="mt-0.5 text-[13px] leading-relaxed text-black/55">{t("calibration.step1Desc")}</p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3 p-3 rounded-2xl bg-secondary/50 border border-border/60">
-                  <div className="size-6 rounded-lg bg-primary/20 text-primary font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                <div className="flex items-start gap-3.5 py-4">
+                  <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[13px] font-bold text-white">
                     2
                   </div>
-                  <div className="text-xs min-w-0">
-                    <span className="font-bold text-foreground block truncate">
+                  <div className="min-w-0">
+                    <span className="block text-sm font-semibold text-neutral-900">
                       {t("calibration.step2Title")}
                     </span>
-                    <p className="text-muted-foreground mt-0.5">{t("calibration.step2Desc")}</p>
+                    <p className="mt-0.5 text-[13px] leading-relaxed text-black/55">{t("calibration.step2Desc")}</p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3 p-3 rounded-2xl bg-secondary/50 border border-border/60">
-                  <div className="size-6 rounded-lg bg-primary/20 text-primary font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                <div className="flex items-start gap-3.5 py-4">
+                  <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[13px] font-bold text-white">
                     3
                   </div>
-                  <div className="text-xs min-w-0">
-                    <span className="font-bold text-foreground block truncate">
+                  <div className="min-w-0">
+                    <span className="block text-sm font-semibold text-neutral-900">
                       {t("calibration.step3Title")}
                     </span>
-                    <p className="text-muted-foreground mt-0.5">{t("calibration.step3Desc")}</p>
+                    <p className="mt-0.5 text-[13px] leading-relaxed text-black/55">{t("calibration.step3Desc")}</p>
                   </div>
                 </div>
               </div>
 
               <Button
                 onClick={() => setStep("select_object")}
-                className="w-full h-12 rounded-2xl font-bold text-xs sm:text-sm bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 flex items-center justify-center gap-2"
+                className="pressable h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
               >
                 {t("calibration.startCalibration")} <ChevronRight className="size-4" />
               </Button>
@@ -469,24 +467,24 @@ export function CalibracaoMaoPage() {
             exit={{ opacity: 0, y: -10 }}
             className="space-y-4"
           >
-            <div className="space-y-1">
-              <h2 className="text-base sm:text-lg font-black text-foreground">
+            <div className="space-y-1.5">
+              <h2 className="ios-title text-neutral-900">
                 {t("calibration.selectObject")}
               </h2>
-              <p className="text-xs text-muted-foreground font-medium">
+              <p className="text-sm leading-relaxed text-black/55">
                 {t("calibration.selectObjectDesc")}
               </p>
             </div>
 
             {/* Responsive Category Tabs */}
-            <div className="grid grid-cols-3 gap-1.5 p-1 bg-secondary/60 rounded-2xl border border-border">
+            <div className="glass-pill grid grid-cols-3 gap-1 p-1">
               <button
                 type="button"
                 onClick={() => setActiveTab("cards")}
-                className={`py-2 px-2 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${
+                className={`pressable flex h-10 items-center justify-center gap-1.5 rounded-full px-2 text-[13px] font-semibold transition-colors ${
                   activeTab === "cards"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "bg-white text-neutral-900 shadow-sm"
+                    : "text-black/55 hover:text-neutral-900"
                 }`}
               >
                 <CreditCard className="size-3.5 shrink-0" />
@@ -496,10 +494,10 @@ export function CalibracaoMaoPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab("coins")}
-                className={`py-2 px-2 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${
+                className={`pressable flex h-10 items-center justify-center gap-1.5 rounded-full px-2 text-[13px] font-semibold transition-colors ${
                   activeTab === "coins"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "bg-white text-neutral-900 shadow-sm"
+                    : "text-black/55 hover:text-neutral-900"
                 }`}
               >
                 <Coins className="size-3.5 shrink-0" />
@@ -509,10 +507,10 @@ export function CalibracaoMaoPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab("all")}
-                className={`py-2 px-2 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${
+                className={`pressable flex h-10 items-center justify-center gap-1.5 rounded-full px-2 text-[13px] font-semibold transition-colors ${
                   activeTab === "all"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "bg-white text-neutral-900 shadow-sm"
+                    : "text-black/55 hover:text-neutral-900"
                 }`}
               >
                 <Grid className="size-3.5 shrink-0" />
@@ -521,50 +519,52 @@ export function CalibracaoMaoPage() {
             </div>
 
             {/* List of Reference Objects */}
-            <div className="space-y-2">
+            <div className="glass-card divide-y divide-black/[0.06] overflow-hidden">
               {filteredObjects.map((obj) => {
                 const isSelected = selectedReference === obj.id;
                 const info = getObjectInfo(obj.id);
 
                 return (
-                  <Card
+                  <div
                     key={obj.id}
                     onClick={() => setSelectedReference(obj.id)}
-                    className={`p-3.5 rounded-2xl border transition cursor-pointer flex items-center gap-3 active:scale-[0.99] ${
-                      isSelected
-                        ? "border-primary bg-primary/5 shadow-md shadow-primary/5 ring-1 ring-primary/30"
-                        : "border-border bg-card hover:bg-secondary/40"
+                    className={`flex cursor-pointer items-center gap-3.5 p-4 transition-colors ${
+                      isSelected ? "bg-primary/[0.07]" : "hover:bg-white/60"
                     }`}
                   >
-                    <div className="text-2xl size-11 rounded-xl bg-secondary/80 flex items-center justify-center shrink-0">
+                    <div className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-neutral-100 text-[22px]">
                       {obj.emoji}
                     </div>
 
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-bold text-xs sm:text-sm text-foreground truncate">
+                        <span className="truncate text-[15px] font-semibold text-neutral-900">
                           {info.label}
                         </span>
-                        {isSelected && (
-                          <div className="size-5 rounded-full bg-primary text-white flex items-center justify-center shrink-0">
-                            <Check className="size-3" />
-                          </div>
-                        )}
+                        <div
+                          className={`flex size-6 shrink-0 items-center justify-center rounded-full transition-colors ${
+                            isSelected
+                              ? "bg-primary text-primary-foreground"
+                              : "border-2 border-black/15 text-transparent"
+                          }`}
+                        >
+                          <Check className="size-3.5" strokeWidth={3} />
+                        </div>
                       </div>
-                      <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">
+                      <p className="mt-0.5 text-[13px] leading-relaxed text-black/55">
                         {info.desc}
                       </p>
-                      <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-md inline-block mt-1">
+                      <span className="mt-1.5 inline-block rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
                         {obj.realSizeDescription}
                       </span>
                     </div>
-                  </Card>
+                  </div>
                 );
               })}
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs flex items-start gap-2.5">
-              <Info className="size-4 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-3 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4 text-[13px] leading-relaxed text-neutral-900/85">
+              <Info className="mt-0.5 size-4 shrink-0 text-primary" />
               <span>
                 <strong>{t("calibration.photoTip")}</strong> {t("calibration.photoTipDesc")} (
                 {currentObjInfo.label})
@@ -575,13 +575,13 @@ export function CalibracaoMaoPage() {
               <Button
                 variant="outline"
                 onClick={() => setStep(savedCalibration ? "result" : "intro")}
-                className="flex-1 h-11 rounded-2xl font-bold text-xs"
+                className="pressable h-12 flex-1 rounded-full border-black/[0.08] bg-white/70 text-sm font-semibold text-neutral-900 hover:bg-white hover:text-neutral-900"
               >
                 {t("common.back")}
               </Button>
               <Button
                 onClick={startCamera}
-                className="flex-[2] h-11 rounded-2xl font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 flex items-center justify-center gap-2"
+                className="pressable h-12 flex-[2] rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
               >
                 <Camera className="size-4" /> {t("calibration.openCamera")}
               </Button>
@@ -591,7 +591,7 @@ export function CalibracaoMaoPage() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="text-xs text-muted-foreground hover:text-foreground font-semibold underline underline-offset-4"
+                className="text-sm font-medium text-primary transition-colors hover:text-primary/80"
               >
                 {t("calibration.orUpload")}
               </button>
@@ -608,7 +608,7 @@ export function CalibracaoMaoPage() {
             exit={{ opacity: 0, scale: 0.98 }}
             className="space-y-4"
           >
-            <div className="relative aspect-[3/4] w-full bg-black rounded-[28px] overflow-hidden border border-border shadow-2xl">
+            <div className="relative aspect-[3/4] w-full overflow-hidden rounded-[32px] border border-black/10 bg-black shadow-2xl">
               <video
                 ref={videoRef}
                 autoPlay
@@ -619,16 +619,16 @@ export function CalibracaoMaoPage() {
 
               {/* Grid / Overlay Guia */}
               <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-4 sm:p-5">
-                <div className="bg-black/70 backdrop-blur-md rounded-2xl p-2.5 border border-white/10 text-white text-center text-xs font-semibold">
+                <div className="rounded-full border border-white/10 bg-black/55 px-4 py-2.5 text-center text-[13px] font-medium text-white backdrop-blur-xl">
                   {t("calibration.cameraGuide")}
                 </div>
 
                 {/* Linhas guias visuais */}
-                <div className="flex-1 border-2 border-dashed border-white/30 rounded-2xl my-3 flex items-center justify-around p-3">
-                  <div className="w-1/2 h-full border border-white/20 rounded-xl flex items-center justify-center text-white/60 text-[11px] font-bold">
+                <div className="my-3 flex flex-1 items-center justify-around rounded-[24px] border-2 border-dashed border-white/25 p-3">
+                  <div className="flex h-full w-1/2 items-center justify-center rounded-[18px] border border-white/20 text-xs font-semibold text-white/70">
                     🖐️ {t("calibration.handGuide")}
                   </div>
-                  <div className="w-1/3 h-1/2 border border-amber-400/50 rounded-xl flex items-center justify-center text-amber-300 text-[10px] font-bold text-center p-1 bg-black/30">
+                  <div className="flex h-1/2 w-1/3 items-center justify-center rounded-[18px] border border-white/40 bg-black/40 p-1 text-center text-[11px] font-semibold text-white">
                     {currentReferenceObj?.emoji} {currentObjInfo.label}
                   </div>
                 </div>
@@ -640,22 +640,22 @@ export function CalibracaoMaoPage() {
                       stopCamera();
                       setStep("select_object");
                     }}
-                    className="bg-black/60 text-white border-white/20 rounded-2xl h-11 px-3 text-xs font-bold pointer-events-auto"
+                    className="pointer-events-auto h-11 rounded-full border-white/15 bg-black/55 px-4 text-[13px] font-semibold text-white backdrop-blur-xl hover:bg-black/70 hover:text-white"
                   >
                     {t("common.cancel")}
                   </Button>
 
                   <button
                     onClick={takePhoto}
-                    className="size-14 sm:size-16 rounded-full bg-white border-4 border-primary shadow-xl flex items-center justify-center active:scale-90 transition transform pointer-events-auto"
+                    className="pointer-events-auto flex size-[72px] items-center justify-center rounded-full border-4 border-white bg-black/20 shadow-xl backdrop-blur-sm transition-transform active:scale-90"
                   >
-                    <div className="size-10 sm:size-12 rounded-full bg-primary" />
+                    <div className="size-[54px] rounded-full bg-white" />
                   </button>
 
                   <Button
                     variant="outline"
                     onClick={() => fileInputRef.current?.click()}
-                    className="bg-black/60 text-white border-white/20 rounded-2xl h-11 px-3 text-xs font-bold pointer-events-auto"
+                    className="pointer-events-auto h-11 rounded-full border-white/15 bg-black/55 px-4 text-[13px] font-semibold text-white backdrop-blur-xl hover:bg-black/70 hover:text-white"
                   >
                     <Upload className="size-4" />
                   </Button>
@@ -672,7 +672,7 @@ export function CalibracaoMaoPage() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="text-center py-6 space-y-5 max-w-sm mx-auto"
+            className="mx-auto max-w-sm space-y-6 py-10 text-center"
           >
             {queueState ? (
               <QueueStatusCard
@@ -681,23 +681,23 @@ export function CalibracaoMaoPage() {
                 subtitle={t("calibration.subtitle")}
               />
             ) : (
-              <div className="relative size-20 sm:size-24 mx-auto flex items-center justify-center">
+              <div className="relative mx-auto flex size-24 items-center justify-center">
                 <div className="absolute inset-0 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
-                <Ruler className="size-8 sm:size-10 text-primary animate-pulse" />
+                <Ruler className="size-10 animate-pulse text-primary" />
               </div>
             )}
 
             <div className="space-y-1.5">
-              <h2 className="text-lg sm:text-xl font-black text-foreground">
+              <h2 className="ios-title text-neutral-900">
                 {t("calibration.calculating")}
               </h2>
-              <p className="text-xs text-muted-foreground max-w-xs mx-auto">
+              <p className="mx-auto max-w-xs text-sm leading-relaxed text-black/55">
                 {t("calibration.calculatingDesc")}
               </p>
             </div>
 
             {capturedImage && (
-              <div className="size-28 sm:size-32 rounded-2xl overflow-hidden mx-auto border-2 border-primary/30 shadow-lg">
+              <div className="mx-auto size-32 overflow-hidden rounded-[24px] border border-black/10 shadow-lg">
                 <img src={capturedImage} alt="Amostra" className="w-full h-full object-cover" />
               </div>
             )}
@@ -714,27 +714,27 @@ export function CalibracaoMaoPage() {
             className="space-y-4"
           >
             {/* Cartão de Identidade Biométrica */}
-            <Card className="relative overflow-hidden p-4 sm:p-6 rounded-[28px] border border-primary/30 bg-gradient-to-br from-card via-card to-primary/5 shadow-xl space-y-4">
+            <Card className="glass-card space-y-5 p-6 text-neutral-900">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="size-9 sm:size-10 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
-                    <ShieldCheck className="size-5 sm:size-6" />
+                  <div className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-primary/10 text-primary">
+                    <ShieldCheck className="size-6" />
                   </div>
                   <div className="min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full inline-block">
+                    <span className="inline-block rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
                       {t("calibration.profileActive")}
                     </span>
-                    <h3 className="font-black text-sm sm:text-base text-foreground mt-0.5 truncate">
+                    <h3 className="mt-1 truncate text-[17px] font-bold tracking-tight text-neutral-900">
                       {t("calibration.scaleCalibrated")}
                     </h3>
                   </div>
                 </div>
 
                 <div className="text-right shrink-0">
-                  <span className="text-[10px] sm:text-xs font-bold text-muted-foreground block">
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                     {t("calibration.accuracy")}
                   </span>
-                  <div className="text-xs sm:text-sm font-black text-emerald-500">
+                  <div className="mt-0.5 text-sm font-bold text-primary">
                     {calibrationResult?.confianca_percentual ||
                       savedCalibration?.confianca_percentual ||
                       96}
@@ -744,42 +744,42 @@ export function CalibracaoMaoPage() {
               </div>
 
               {/* Grid de Medidas */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="p-3 sm:p-4 rounded-2xl bg-secondary/60 border border-border space-y-0.5">
-                  <span className="text-[10px] sm:text-[11px] font-semibold text-muted-foreground flex items-center gap-1 truncate">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4">
+                  <span className="flex items-center gap-1 truncate text-xs font-medium text-black/55">
                     <Ruler className="size-3 text-primary shrink-0" /> {t("calibration.handLength")}
                   </span>
-                  <div className="text-xl sm:text-2xl font-black text-foreground">
+                  <div className="text-[26px] font-extrabold leading-tight tracking-tight text-neutral-900">
                     {calibrationResult?.comprimento_cm || savedCalibration?.comprimento_cm || 18.5}
-                    <span className="text-xs font-bold text-muted-foreground ml-1">cm</span>
+                    <span className="ml-1 text-sm font-medium text-black/55">cm</span>
                   </div>
-                  <span className="text-[9px] sm:text-[10px] text-muted-foreground line-clamp-1">
+                  <span className="block text-[11px] leading-relaxed text-black/45">
                     {t("calibration.wristToMiddleFinger")}
                   </span>
                 </div>
 
-                <div className="p-3 sm:p-4 rounded-2xl bg-secondary/60 border border-border space-y-0.5">
-                  <span className="text-[10px] sm:text-[11px] font-semibold text-muted-foreground flex items-center gap-1 truncate">
+                <div className="space-y-1 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4">
+                  <span className="flex items-center gap-1 truncate text-xs font-medium text-black/55">
                     🖐️ {t("calibration.palmWidth")}
                   </span>
-                  <div className="text-xl sm:text-2xl font-black text-foreground">
+                  <div className="text-[26px] font-extrabold leading-tight tracking-tight text-neutral-900">
                     {calibrationResult?.largura_palma_cm ||
                       savedCalibration?.largura_palma_cm ||
                       8.2}
-                    <span className="text-xs font-bold text-muted-foreground ml-1">cm</span>
+                    <span className="ml-1 text-sm font-medium text-black/55">cm</span>
                   </div>
-                  <span className="text-[9px] sm:text-[10px] text-muted-foreground line-clamp-1">
+                  <span className="block text-[11px] leading-relaxed text-black/45">
                     {t("calibration.palmTransversal")}
                   </span>
                 </div>
               </div>
 
               {/* Mensagem e Dicas */}
-              <div className="p-3.5 rounded-2xl bg-primary/10 border border-primary/20 space-y-1.5">
-                <div className="text-xs font-bold text-primary flex items-center gap-1.5">
+              <div className="space-y-1.5 rounded-[20px] border border-primary/15 bg-primary/[0.06] p-4">
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-primary">
                   <Sparkles className="size-3.5 shrink-0" /> {t("calibration.howToUseDaily")}
                 </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
+                <p className="text-[13px] leading-relaxed text-black/55">
                   {t("calibration.howToUseDailyDesc", {
                     length: String(
                       calibrationResult?.comprimento_cm || savedCalibration?.comprimento_cm || 18.5,
@@ -792,7 +792,7 @@ export function CalibracaoMaoPage() {
               <div className="space-y-2 pt-1">
                 <Button
                   onClick={() => navigate({ to: "/scanner" })}
-                  className="w-full h-11 sm:h-12 rounded-2xl font-bold text-xs sm:text-sm bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                  className="pressable h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
                 >
                   <Camera className="size-4" /> {t("calibration.goToScanner")}
                 </Button>
@@ -801,7 +801,7 @@ export function CalibracaoMaoPage() {
                   <Button
                     variant="outline"
                     onClick={handleRecalibrate}
-                    className="flex-1 h-10 sm:h-11 rounded-2xl font-semibold text-xs flex items-center justify-center gap-1.5"
+                    className="pressable h-12 flex-1 rounded-full border-black/[0.08] bg-white/70 text-sm font-semibold text-neutral-900 hover:bg-white hover:text-neutral-900"
                   >
                     <RotateCcw className="size-3.5" /> {t("calibration.recalibrate")}
                   </Button>
@@ -809,7 +809,7 @@ export function CalibracaoMaoPage() {
                   <Button
                     variant="ghost"
                     onClick={handleRemoveCalibration}
-                    className="h-10 sm:h-11 rounded-2xl font-semibold text-xs text-destructive hover:bg-destructive/10"
+                    className="pressable h-12 rounded-full px-5 text-sm font-semibold text-destructive hover:bg-destructive/[0.07] hover:text-destructive"
                   >
                     {t("common.delete")}
                   </Button>
@@ -828,17 +828,17 @@ export function CalibracaoMaoPage() {
             exit={{ opacity: 0, scale: 0.98 }}
             className="space-y-4"
           >
-            <Card className="relative overflow-hidden p-4 sm:p-6 rounded-[28px] border border-destructive/30 bg-gradient-to-br from-card via-card to-destructive/5 shadow-xl space-y-4">
+            <Card className="glass-card space-y-5 p-6 text-neutral-900 [outline:1px_solid_oklch(0.58_0.15_25/0.3)]">
               {/* Cabeçalho do Erro */}
               <div className="flex items-start gap-3">
-                <div className="size-11 rounded-2xl bg-destructive/10 border border-destructive/20 text-destructive flex items-center justify-center shrink-0">
+                <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
                   <AlertTriangle className="size-5" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-destructive/10 text-destructive text-[10px] font-black uppercase tracking-wider mb-0.5">
+                  <div className="mb-1 inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
                     <XCircle className="size-3" /> {t("calibration.errorTitle")}
                   </div>
-                  <h3 className="text-sm sm:text-base font-black text-foreground tracking-tight truncate">
+                  <h3 className="truncate text-[17px] font-bold tracking-tight text-neutral-900">
                     {errorInfo?.titulo || t("calibration.errorTitle")}
                   </h3>
                 </div>
@@ -846,13 +846,13 @@ export function CalibracaoMaoPage() {
 
               {/* Foto enviada com Badge */}
               {errorInfo?.imagemUrl && (
-                <div className="relative rounded-2xl overflow-hidden border border-destructive/20 bg-black/40 aspect-[16/9] max-h-40 flex items-center justify-center">
+                <div className="relative flex aspect-[16/9] max-h-40 items-center justify-center overflow-hidden rounded-[20px] border border-black/10 bg-black/40">
                   <img
                     src={errorInfo.imagemUrl}
                     alt="Foto enviada"
                     className="w-full h-full object-cover opacity-80"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex items-end p-2.5">
+                  <div className="absolute inset-x-0 bottom-0 flex items-end p-2.5">
                     <span className="text-[10px] sm:text-[11px] font-bold text-white flex items-center gap-1.5 bg-black/60 backdrop-blur-md px-2 py-0.5 rounded-lg border border-white/10">
                       <Camera className="size-3 text-destructive" />{" "}
                       {t("calibration.analyzedPhoto")}
@@ -862,22 +862,22 @@ export function CalibracaoMaoPage() {
               )}
 
               {/* Explicação Clara do Motivo */}
-              <div className="p-3.5 rounded-2xl bg-destructive/5 border border-destructive/15 space-y-1.5">
-                <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-destructive flex items-center gap-1.5">
+              <div className="space-y-1.5 rounded-[20px] border border-destructive/15 bg-destructive/[0.05] p-4">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-destructive">
                   <AlertCircle className="size-3.5" /> {t("calibration.analysisReason")}
                 </span>
-                <p className="text-xs text-foreground/90 font-medium leading-relaxed">
+                <p className="text-sm font-medium leading-relaxed text-neutral-900/90">
                   {errorInfo?.mensagem || t("calibration.analysisReasonDesc")}
                 </p>
               </div>
 
               {/* Dicas e Ação Corretiva */}
-              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-400">
-                  <Lightbulb className="size-3.5 shrink-0" /> {t("calibration.howToResolve")}
+              <div className="space-y-1.5 rounded-[20px] border border-black/[0.05] bg-black/[0.03] p-4">
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-neutral-900">
+                  <Lightbulb className="size-4 shrink-0 text-primary" /> {t("calibration.howToResolve")}
                 </div>
 
-                <p className="text-xs text-foreground/80 leading-relaxed font-normal">
+                <p className="text-[13px] leading-relaxed text-black/55">
                   {errorInfo?.dica || t("calibration.howToResolveDesc")}
                 </p>
               </div>
@@ -886,7 +886,7 @@ export function CalibracaoMaoPage() {
               <div className="space-y-2 pt-1">
                 <Button
                   onClick={handleRetrySameObject}
-                  className="w-full h-11 sm:h-12 rounded-2xl font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                  className="pressable h-[54px] w-full rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
                 >
                   <Camera className="size-4" /> {t("calibration.takeNewPhoto")}
                 </Button>
@@ -895,7 +895,7 @@ export function CalibracaoMaoPage() {
                   <Button
                     variant="outline"
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 h-10 sm:h-11 rounded-2xl font-bold text-xs flex items-center justify-center gap-1.5 border-border"
+                    className="pressable h-12 flex-1 rounded-full border-black/[0.08] bg-white/70 text-sm font-semibold text-neutral-900 hover:bg-white hover:text-neutral-900"
                   >
                     <Upload className="size-3.5" /> {t("calibration.sendGallery")}
                   </Button>
@@ -903,7 +903,7 @@ export function CalibracaoMaoPage() {
                   <Button
                     variant="outline"
                     onClick={handleSelectDifferentObject}
-                    className="flex-1 h-10 sm:h-11 rounded-2xl font-bold text-xs flex items-center justify-center gap-1.5 border-border"
+                    className="pressable h-12 flex-1 rounded-full border-black/[0.08] bg-white/70 text-sm font-semibold text-neutral-900 hover:bg-white hover:text-neutral-900"
                   >
                     <RefreshCw className="size-3.5" /> {t("calibration.changeObject")}
                   </Button>

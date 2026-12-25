@@ -16,6 +16,7 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
+  ChevronRight,
 } from "lucide-react";
 import { FoodImage } from "@/components/food-image";
 import { speakText, stopSpeech } from "@/lib/tts";
@@ -63,29 +64,23 @@ const DiarioEntryCard = React.memo(function DiarioEntryCard({
   return (
     <button
       onClick={handleClick}
-      className="content-auto-card will-change-transform gpu-fast w-full text-left flex items-center gap-4 rounded-[28px] p-4 bg-card border border-border/50 hover:bg-secondary/20 hover:border-border transition-all group relative overflow-hidden shadow-sm active:scale-[0.99]"
+      className="content-auto-card pressable w-full text-left flex items-center gap-4 px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors"
     >
-      <div className="size-16 rounded-2xl overflow-hidden shadow-sm border border-border shrink-0 group-hover:scale-105 transition-transform duration-500">
-        <FoodImage
-          src={entry.foto_url}
-          alt={displayName}
-          className="w-full h-full object-cover group-hover:brightness-105 transition-all"
-        />
+      <div className="size-14 rounded-[18px] overflow-hidden ring-1 ring-black/[0.07] shrink-0">
+        <FoodImage src={entry.foto_url} alt={displayName} className="w-full h-full object-cover" />
       </div>
-      <div className="flex-1 min-w-0 relative z-10">
-        <div className="font-bold text-base text-foreground truncate mb-1 tracking-tight">
-          {displayName}
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-black text-primary uppercase tracking-widest">
-            {Math.round(Number(entry.calorias))} KCAL
+      <div className="flex-1 min-w-0">
+        <div className="font-semibold text-base text-black truncate">{displayName}</div>
+        <div className="flex items-center gap-2 mt-0.5 text-sm">
+          <span className="font-semibold text-black">
+            {Math.round(Number(entry.calorias))} kcal
           </span>
-          <div className="size-1 rounded-full bg-border" />
-          <span className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest">
+          <span className="text-black/55">
             P{Math.round(Number(entry.prot))} · C{Math.round(Number(entry.carbs))}
           </span>
         </div>
       </div>
+      <ChevronRight className="size-5 text-black/35 shrink-0" />
     </button>
   );
 });
@@ -251,117 +246,102 @@ export function DiarioPage() {
   };
 
   return (
-    <div className="space-y-8 select-none pb-8 transform-gpu">
-      <div className="flex items-center justify-between">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="text-4xl font-display font-black tracking-tight text-foreground">
-            {t("nav.diary")}
-          </h1>
-          <p className="text-[10px] text-muted-foreground/80 font-black uppercase tracking-[0.25em]">
+    <div className="space-y-6 select-none pb-8">
+      <header className="flex items-end justify-between gap-4 pt-1">
+        <div className="min-w-0">
+          <p className="section-label capitalize">
             {format(new Date(), "EEEE, d MMMM", { locale: dateLocale })}
           </p>
+          <h1 className="ios-large-title text-black mt-1">{t("nav.diary")}</h1>
         </div>
         <Link
           to="/perfil"
-          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-secondary/80 hover:bg-secondary text-foreground font-bold text-xs transition border border-border shadow-sm"
+          className="glass-pill pressable flex items-center gap-1.5 h-10 px-4 text-black font-semibold text-sm shrink-0"
         >
           <ArrowLeft className="size-4" />
           <span>{t("profile.title")}</span>
         </Link>
-      </div>
+      </header>
 
       {/* Main Focus: Daily Total */}
-      <div className="bg-secondary/40 rounded-[36px] p-8 text-center flex flex-col items-center gap-4 border border-border/60 shadow-sm relative overflow-hidden group transform-gpu">
-        <div className="relative z-10 flex flex-col items-center">
-          <div className="text-[9px] font-black uppercase tracking-[0.3em] text-muted-foreground mb-1">
-            {t("home.todaySummary")}
-          </div>
-          <div className="text-6xl sm:text-7xl font-display font-black text-foreground tracking-tighter drop-shadow-sm">
-            {Math.round(totalCal)}
-          </div>
-          <div className="text-[9px] font-black text-muted-foreground/60 uppercase tracking-[0.3em] mt-2">
-            {t("home.calories").toLowerCase()} (kcal)
-          </div>
+      <section className="glass-card p-6 text-center">
+        <p className="section-label">{t("home.todaySummary")}</p>
+        <div className="text-[64px] leading-none font-extrabold tracking-tight text-black mt-3">
+          {Math.round(totalCal)}
         </div>
+        <p className="text-sm text-black/55 mt-2">
+          {t("home.calories").toLowerCase()} (kcal)
+        </p>
 
-        <div className="w-full h-[1px] bg-border/80 my-2 relative z-10" />
+        <div className="h-px bg-black/[0.07] my-6" />
 
-        <div className="grid grid-cols-3 w-full gap-3 relative z-10">
+        <div className="grid grid-cols-3 w-full">
           {[
             {
               l: t("home.protein").slice(0, 4),
               v: entries?.reduce((s, e) => s + Number(e.prot), 0) ?? 0,
-              color: "text-accent",
+              color: "text-black",
             },
             {
               l: t("home.carbs").slice(0, 4),
               v: entries?.reduce((s, e) => s + Number(e.carbs), 0) ?? 0,
-              color: "text-foreground",
+              color: "text-black",
             },
             {
               l: t("home.fats").slice(0, 4),
               v: entries?.reduce((s, e) => s + Number(e.gord), 0) ?? 0,
-              color: "text-muted-foreground",
+              color: "text-black",
             },
           ].map((m) => (
-            <div key={m.l} className="flex flex-col items-center">
-              <div className="text-[9px] font-black text-muted-foreground uppercase tracking-widest mb-0.5">
+            <div key={m.l} className="flex flex-col items-center gap-1">
+              <div className="text-xs font-semibold uppercase tracking-wide text-black/55">
                 {m.l}
               </div>
-              <div className="text-sm font-black text-foreground">{Math.round(m.v)}g</div>
+              <div className={`text-lg font-bold ${m.color}`}>{Math.round(m.v)}g</div>
             </div>
           ))}
         </div>
-      </div>
+      </section>
 
-      <div className="space-y-4">
-        <div className="flex items-center justify-between px-2">
-          <h2 className="text-[10px] font-black uppercase tracking-[0.25em] text-muted-foreground">
-            {t("home.recentMeals")}
-          </h2>
-          <div className="text-[9px] font-black text-muted-foreground/60 uppercase tracking-widest">
+      <section className="space-y-3">
+        <div className="flex items-baseline justify-between px-2">
+          <h2 className="section-label">{t("home.recentMeals")}</h2>
+          <span className="text-xs font-medium text-black/55">
             {entries?.length ?? 0} {entries?.length === 1 ? "ITEM" : "ITEMS"}
-          </div>
+          </span>
         </div>
 
-        <div className="grid gap-3">
-          {entries && entries.length > 0 ? (
-            entries.map((e) => (
+        {entries && entries.length > 0 ? (
+          <div className="glass-card overflow-hidden divide-y divide-black/[0.07]">
+            {entries.map((e) => (
               <DiarioEntryCard key={e.id} entry={e} onOpen={setOpen} lang={lang} />
-            ))
-          ) : (
-            <div className="py-16 text-center bg-secondary/15 rounded-[36px] border border-border/40 flex flex-col items-center gap-3">
-              <div className="size-10 rounded-full bg-primary-soft flex items-center justify-center">
-                <div className="size-1.5 rounded-full bg-primary/40 animate-pulse" />
-              </div>
-              <div className="text-[10px] font-black uppercase tracking-[0.25em] text-muted-foreground/40">
-                {t("home.noMealsToday")}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+            ))}
+          </div>
+        ) : (
+          <div className="glass-card px-6 py-12 text-center flex flex-col items-center gap-3">
+            <div className="size-2 rounded-full bg-primary/60 animate-pulse" />
+            <p className="text-sm text-black/55">{t("home.noMealsToday")}</p>
+          </div>
+        )}
+      </section>
 
-      <div className="space-y-4">
-        <h2 className="px-2 text-[10px] font-black uppercase tracking-[0.25em] text-muted-foreground">
-          {t("home.calories")} (kcal)
-        </h2>
-        <div className="bg-secondary/20 rounded-[36px] p-6 border border-border/40 shadow-sm relative overflow-hidden">
-          <div className="h-44 pt-4">
+      <section className="space-y-3">
+        <h2 className="section-label px-2">{t("home.calories")} (kcal)</h2>
+        <div className="glass-card p-5">
+          <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weekly ?? []}>
                 <CartesianGrid
                   strokeDasharray="4 4"
                   vertical={false}
-                  stroke="rgba(46,74,59,0.06)"
+                  stroke="rgba(0,0,0,0.08)"
                 />
                 <XAxis
                   dataKey="dia"
                   tick={{
-                    fontSize: 9,
-                    fill: "var(--color-muted-foreground)",
-                    fontWeight: "700",
-                    letterSpacing: "0.5px",
+                    fontSize: 11,
+                    fill: "rgba(0,0,0,0.55)",
+                    fontWeight: "600",
                   }}
                   axisLine={false}
                   tickLine={false}
@@ -369,49 +349,45 @@ export function DiarioPage() {
                 />
                 <YAxis hide />
                 <Tooltip
-                  cursor={{ fill: "rgba(46,74,59,0.03)", radius: [8, 8, 8, 8] }}
+                  cursor={{ fill: "rgba(0,0,0,0.05)", radius: [8, 8, 8, 8] }}
                   contentStyle={{
-                    backgroundColor: "var(--color-card)",
-                    borderRadius: "16px",
-                    border: "1px solid var(--color-border)",
-                    fontSize: "10px",
-                    color: "var(--color-foreground)",
-                    boxShadow: "0 8px 24px rgba(46,74,59,0.06)",
+                    backgroundColor: "#ffffff",
+                    borderRadius: "14px",
+                    border: "1px solid rgba(0,0,0,0.08)",
+                    fontSize: "12px",
+                    color: "#000000",
+                    boxShadow: "0 12px 32px rgba(0,0,0,0.16)",
                   }}
                 />
                 <Bar
                   dataKey="cal"
                   fill="var(--color-primary)"
-                  radius={[8, 8, 8, 8]}
-                  barSize={20}
-                  className="opacity-90 hover:opacity-100 transition-opacity"
+                  radius={[7, 7, 7, 7]}
+                  barSize={22}
                 />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="space-y-4">
-        <h2 className="px-2 text-[10px] font-black uppercase tracking-[0.25em] text-muted-foreground">
-          {t("home.water")} (ml)
-        </h2>
-        <div className="bg-secondary/20 rounded-[36px] p-6 border border-border/40 shadow-sm relative overflow-hidden">
-          <div className="h-44 pt-4">
+      <section className="space-y-3">
+        <h2 className="section-label px-2">{t("home.water")} (ml)</h2>
+        <div className="glass-card p-5">
+          <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weeklyWater ?? []}>
                 <CartesianGrid
                   strokeDasharray="4 4"
                   vertical={false}
-                  stroke="rgba(46,74,59,0.06)"
+                  stroke="rgba(0,0,0,0.08)"
                 />
                 <XAxis
                   dataKey="dia"
                   tick={{
-                    fontSize: 9,
-                    fill: "var(--color-muted-foreground)",
-                    fontWeight: "700",
-                    letterSpacing: "0.5px",
+                    fontSize: 11,
+                    fill: "rgba(0,0,0,0.55)",
+                    fontWeight: "600",
                   }}
                   axisLine={false}
                   tickLine={false}
@@ -419,28 +395,27 @@ export function DiarioPage() {
                 />
                 <YAxis hide />
                 <Tooltip
-                  cursor={{ fill: "rgba(46,74,59,0.03)", radius: [8, 8, 8, 8] }}
+                  cursor={{ fill: "rgba(0,0,0,0.05)", radius: [8, 8, 8, 8] }}
                   contentStyle={{
-                    backgroundColor: "var(--color-card)",
-                    borderRadius: "16px",
-                    border: "1px solid var(--color-border)",
-                    fontSize: "10px",
-                    color: "var(--color-foreground)",
-                    boxShadow: "0 8px 24px rgba(46,74,59,0.06)",
+                    backgroundColor: "#ffffff",
+                    borderRadius: "14px",
+                    border: "1px solid rgba(0,0,0,0.08)",
+                    fontSize: "12px",
+                    color: "#000000",
+                    boxShadow: "0 12px 32px rgba(0,0,0,0.16)",
                   }}
                 />
                 <Bar
                   dataKey="ml"
-                  fill="var(--color-water)"
-                  radius={[8, 8, 8, 8]}
-                  barSize={20}
-                  className="opacity-90 hover:opacity-100 transition-opacity"
+                  fill="#1a1a1a"
+                  radius={[7, 7, 7, 7]}
+                  barSize={22}
                 />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
-      </div>
+      </section>
 
       <Dialog
         open={!!open}
@@ -452,14 +427,14 @@ export function DiarioPage() {
           }
         }}
       >
-        <DialogContent className="max-w-sm bg-card border border-border rounded-[36px] p-6 shadow-xl text-foreground">
-          <DialogTitle className="text-xl font-display font-bold tracking-tight text-foreground">
+        <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-sm bg-white backdrop-blur-xl border-black/[0.08] rounded-[28px] p-6 text-black">
+          <DialogTitle className="ios-title text-black pr-8">
             {open ? translateFoodName(open.nome, lang) : ""}
           </DialogTitle>
           <DialogDescription className="sr-only">{t("scanner.detectedFood")}</DialogDescription>
           {open && (
-            <div className="space-y-6">
-              <div className="relative group overflow-hidden rounded-[24px] border border-border">
+            <div className="space-y-5">
+              <div className="overflow-hidden rounded-[20px] ring-1 ring-black/[0.07]">
                 <FoodImage
                   src={open.foto_url}
                   alt={translateFoodName(open.nome, lang)}
@@ -468,16 +443,16 @@ export function DiarioPage() {
               </div>
 
               {getFeedbackForEntry(open.id) && (
-                <div className="rounded-2xl border border-primary/20 bg-primary/5 p-3.5 space-y-2 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-xs font-bold text-primary tracking-wide uppercase">
+                <div className="rounded-[20px] border border-black/[0.07] bg-black/[0.03] p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-primary">
                       <Sparkles className="size-4 shrink-0" /> {t("home.tipOfDay")}
                     </div>
                     <Button
                       size="sm"
-                      variant="outline"
+                      variant="ghost"
                       onClick={() => speakFeedback(getFeedbackForEntry(open.id))}
-                      className="h-7 px-2.5 rounded-xl text-xs gap-1.5 border-primary/30 bg-background hover:bg-primary/10 text-primary transition-all"
+                      className="glass-pill pressable h-8 px-3 text-xs font-semibold gap-1.5 text-primary hover:bg-black/[0.05] hover:text-primary"
                     >
                       {isPlayingAudio ? (
                         <>
@@ -491,18 +466,16 @@ export function DiarioPage() {
                       )}
                     </Button>
                   </div>
-                  <p className="text-xs text-foreground/90 leading-relaxed font-medium">
+                  <p className="text-sm text-black/90 leading-relaxed">
                     {getFeedbackForEntry(open.id)}
                   </p>
                 </div>
               )}
 
-              <div className="flex items-center gap-2 px-1">
-                <div className="h-px flex-1 bg-border" />
-                <div className="text-[10px] font-black uppercase tracking-[0.25em] text-muted-foreground whitespace-nowrap">
-                  {t("home.todaySummary")}
-                </div>
-                <div className="h-px flex-1 bg-border" />
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-black/[0.07]" />
+                <div className="section-label whitespace-nowrap">{t("home.todaySummary")}</div>
+                <div className="h-px flex-1 bg-black/[0.07]" />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -514,27 +487,25 @@ export function DiarioPage() {
                 ].map(([k, v, u]) => (
                   <div
                     key={String(k)}
-                    className="bg-secondary/30 rounded-[20px] p-4 text-center border border-border/80 shadow-inner"
+                    className="bg-black/[0.04] rounded-[20px] p-4 text-center border border-black/[0.07]"
                   >
-                    <div className="font-display font-black text-2.5xl text-foreground tracking-tighter">
+                    <div className="text-2xl font-bold text-black tracking-tight">
                       {v}
-                      <span className="text-[10px] ml-0.5 text-muted-foreground tracking-widest">
-                        {u}
-                      </span>
+                      <span className="text-xs ml-1 font-medium text-black/55">{u}</span>
                     </div>
-                    <div className="text-[9px] font-black uppercase tracking-widest text-muted-foreground mt-1">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-black/55 mt-1">
                       {k}
                     </div>
                   </div>
                 ))}
               </div>
-              <div className="space-y-3 pt-2">
-                <div className="text-[10px] text-center font-black uppercase tracking-[0.2em] text-muted-foreground">
+              <div className="space-y-3">
+                <p className="text-sm text-center text-black/55">
                   {open.porcoes} {t("scanner.portion")}
-                </div>
+                </p>
                 <Button
                   variant="ghost"
-                  className="w-full h-12 rounded-2xl text-red-500 hover:text-red-600 hover:bg-red-500/5 font-black uppercase tracking-widest text-[10px] transition-all"
+                  className="pressable w-full h-12 rounded-full text-destructive hover:text-destructive hover:bg-destructive/10 font-semibold text-[15px]"
                   onClick={() => remover(open.id)}
                 >
                   <Trash2 className="size-4 mr-2" /> {t("common.delete")}

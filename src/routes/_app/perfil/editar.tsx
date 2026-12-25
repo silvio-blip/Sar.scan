@@ -2,7 +2,6 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import React, { useState, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -140,30 +139,28 @@ function EditarPerfil() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-700">
-      <div className="flex items-center gap-4">
+    <div className="space-y-7 pb-4 animate-in fade-in duration-500">
+      <header className="space-y-4 pt-1">
         <Link
           to="/perfil"
-          className="size-12 rounded-[18px] border border-border bg-card flex items-center justify-center hover:bg-secondary transition-all shadow-sm text-foreground"
+          className="glass-pill pressable size-11 flex items-center justify-center text-neutral-900"
         >
           <ArrowLeft className="size-5" />
         </Link>
-        <h1 className="text-2xl font-display font-black tracking-tight text-foreground">
-          {t("editProfile.title")}
-        </h1>
-      </div>
+        <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">{t("editProfile.title")}</h1>
+      </header>
 
-      <div className="flex flex-col items-center gap-4 py-4">
+      <div className="flex flex-col items-center gap-3 py-2">
         <div className="relative group">
-          <Avatar className="size-28 ring-4 ring-primary/20 bg-secondary shadow-md overflow-hidden">
+          <Avatar className="size-28 overflow-hidden bg-neutral-100 shadow-[0_18px_40px_-16px_rgb(0_0_0/0.25)] ring-1 ring-black/10">
             {avatarUrl && <AvatarImage src={avatarUrl} alt="avatar" className="object-cover" />}
-            <AvatarFallback className="bg-secondary text-primary text-3xl font-black">
+            <AvatarFallback className="bg-neutral-100 text-3xl font-bold text-neutral-900">
               {initials}
             </AvatarFallback>
           </Avatar>
           <button
             onClick={handleAvatarPick}
-            className="absolute bottom-1 right-1 bg-primary text-primary-foreground rounded-full p-2.5 shadow-md transition-all hover:scale-110 active:scale-90 hover:bg-primary/95"
+            className="pressable absolute bottom-0.5 right-0.5 flex size-10 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-4 ring-white disabled:opacity-60"
             disabled={uploading}
           >
             {uploading ? (
@@ -180,16 +177,16 @@ function EditarPerfil() {
             onChange={onPickFile}
           />
         </div>
-        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+        <p className="text-sm font-medium text-primary">
           {t("editProfile.changePhoto")}
         </p>
       </div>
 
-      <Card className="bg-card rounded-[32px] p-6 space-y-5 border border-border shadow-sm text-foreground">
+      <div className="space-y-5">
         <div className="space-y-2">
           <Label
             htmlFor="nome"
-            className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/80"
+            className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55"
           >
             {t("editProfile.name")}
           </Label>
@@ -197,23 +194,23 @@ function EditarPerfil() {
             id="nome"
             value={nome}
             onChange={(e) => setNome(e.target.value)}
-            className="h-12 rounded-2xl bg-secondary/30 border border-border focus:ring-2 ring-primary/20 text-foreground font-semibold"
+            className="glass-pill h-[52px] px-5 text-[15px] md:text-[15px] font-medium text-neutral-900 shadow-none placeholder:text-black/35 focus-visible:ring-2 focus-visible:ring-primary/30"
           />
         </div>
         <div className="space-y-2">
-          <Label className="text-[10px] font-bold uppercase tracking-widest ml-1 text-muted-foreground/80">
+          <Label className="ml-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
             {t("editProfile.email")}
           </Label>
           <Input
             value={profile?.email ?? ""}
             disabled
-            className="h-12 rounded-2xl bg-secondary/10 border border-border/40 text-muted-foreground/50 font-medium"
+            className="glass-pill h-[52px] px-5 text-[15px] font-medium text-black/55 opacity-70 shadow-none md:text-[15px]"
           />
         </div>
-      </Card>
+      </div>
 
       <Button
-        className="w-full h-14 rounded-[24px] bg-primary text-primary-foreground hover:bg-primary/95 font-bold uppercase tracking-widest text-[10px] shadow-sm transition-all active:scale-95"
+        className="pressable w-full h-[54px] rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-[15px] font-semibold shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
         onClick={save}
         disabled={saving}
       >

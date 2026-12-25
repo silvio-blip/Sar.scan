@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
-import { Search, Sparkles, Loader2 } from "lucide-react";
+import { Search, Sparkles, Loader2, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { NutritionModal, type NutritionFood } from "@/components/nutrition-modal";
 import { getApiUrl } from "@/lib/utils";
@@ -42,51 +42,26 @@ const FoodListItem = memo(function FoodListItem({
   return (
     <button
       onClick={handleClick}
-      className="content-auto-item will-change-transform gpu-fast w-full bg-card rounded-[22px] p-3 hover:bg-secondary/20 active:scale-[0.99] border border-border/80 shadow-[0_2px_8px_-3px_rgba(0,0,0,0.05),0_1px_3px_-1px_rgba(0,0,0,0.04)] hover:shadow-md transition-all duration-300 flex items-center gap-3.5 group relative overflow-hidden text-left"
+      className="content-auto-item pressable w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors flex items-center gap-4 text-left"
     >
-      {/* Left Side: Soft circle with centered large Emoji */}
-      <div className="size-12 shrink-0 rounded-2xl bg-primary/5 group-hover:bg-primary/10 flex items-center justify-center text-2xl shadow-inner border border-primary/5 transition-colors">
+      <div className="size-12 shrink-0 rounded-2xl bg-black/[0.05] border border-black/[0.06] flex items-center justify-center text-2xl">
         <FoodIcon name={food.nome} sizeClassName="text-2xl" />
       </div>
 
-      {/* Center Side: Food Name & Highlighted Calories */}
-      <div className="flex-1 min-w-0 pr-1 flex flex-col justify-center">
-        <span className="font-bold text-sm tracking-tight text-foreground truncate block leading-tight">
+      <div className="flex-1 min-w-0">
+        <span className="font-semibold text-base text-black truncate block">
           {displayName}
         </span>
-        <span className="text-xs font-black text-rose-500/90 mt-1 flex items-center gap-1">
-          <span className="size-1.5 rounded-full bg-rose-500 animate-pulse inline-block" />
-          {Math.round(food.cal)} kcal
+        <span className="text-sm text-black/55 block mt-0.5 truncate">
+          P{Math.round(food.prot)}g · C{Math.round(food.carb)}g · G{Math.round(food.gord)}g
         </span>
       </div>
 
-      {/* Right Side: Cleanly mapped macronutrient values */}
-      <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
-        <div className="bg-emerald-500/5 px-2 py-1.5 rounded-xl border border-emerald-500/10 text-center min-w-[34px] sm:min-w-[40px]">
-          <span className="block text-[8px] font-black uppercase text-emerald-600/80 tracking-wide">
-            P
-          </span>
-          <span className="block text-[11px] font-black leading-none text-emerald-700 mt-0.5">
-            {Math.round(food.prot)}g
-          </span>
-        </div>
-        <div className="bg-amber-500/5 px-2 py-1.5 rounded-xl border border-amber-500/10 text-center min-w-[34px] sm:min-w-[40px]">
-          <span className="block text-[8px] font-black uppercase text-amber-600/80 tracking-wide">
-            C
-          </span>
-          <span className="block text-[11px] font-black leading-none text-amber-700 mt-0.5">
-            {Math.round(food.carb)}g
-          </span>
-        </div>
-        <div className="bg-indigo-500/5 px-2 py-1.5 rounded-xl border border-indigo-500/10 text-center min-w-[34px] sm:min-w-[40px]">
-          <span className="block text-[8px] font-black uppercase text-indigo-600/80 tracking-wide">
-            G
-          </span>
-          <span className="block text-[11px] font-black leading-none text-indigo-700 mt-0.5">
-            {Math.round(food.gord)}g
-          </span>
-        </div>
-      </div>
+      <span className="shrink-0 text-right">
+        <span className="block font-semibold text-black">{Math.round(food.cal)}</span>
+        <span className="block text-xs text-black/55">kcal</span>
+      </span>
+      <ChevronRight className="size-5 text-black/35 shrink-0" />
     </button>
   );
 });
@@ -254,27 +229,21 @@ export function BuscarPage() {
   };
 
   return (
-    <div className="space-y-6 pb-20 select-none transform-gpu pt-safe pt-3">
-      {/* Sticky Top Header & Search Bar */}
-      <div className="sticky top-0 z-30 bg-background/95 backdrop-blur-md -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-4 space-y-4 border-b border-border/40">
-        <div className="flex flex-col gap-1.5 px-4 sm:px-6">
-          <h1 className="text-3xl font-display font-black tracking-tight text-foreground">
-            {t("search.title")}
-          </h1>
-          <p className="text-[10px] text-muted-foreground/80 font-black uppercase tracking-[0.25em]">
-            {t("search.foodsCount", {
-              total: popular?.length ?? allFoods.length,
-              filtered: filtered.length,
-            })}
-          </p>
-        </div>
+    <div className="space-y-5 pb-8 select-none">
+      <header className="pt-1">
+        <h1 className="ios-large-title text-black">{t("search.title")}</h1>
+        <p className="text-sm text-black/55 mt-1">
+          {t("search.foodsCount", {
+            total: popular?.length ?? allFoods.length,
+            filtered: filtered.length,
+          })}
+        </p>
+      </header>
 
-        {/* Search Input Box */}
-        <div className="mx-4 sm:mx-6 bg-secondary/60 rounded-[24px] flex items-center gap-3.5 px-4 py-3.5 border border-border/80 shadow-inner group focus-within:ring-2 ring-primary/20 transition-all">
-          <Search
-            className="size-5 text-muted-foreground group-focus-within:text-primary transition-colors shrink-0"
-            strokeWidth={2.5}
-          />
+      {/* Sticky search, categories and AI action */}
+      <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 space-y-3">
+        <div className="glass-strong rounded-full flex items-center gap-3 h-[52px] px-5 shadow-[0_16px_40px_rgba(0,0,0,0.14)] focus-within:ring-2 ring-primary/25 transition-shadow">
+          <Search className="size-5 text-black/55 shrink-0" strokeWidth={2.2} />
           <input
             value={q}
             onChange={(e) => {
@@ -282,7 +251,7 @@ export function BuscarPage() {
               setVariants(null);
             }}
             placeholder={t("search.placeholder")}
-            className="flex-1 bg-transparent border-none outline-none text-sm font-semibold text-foreground placeholder:text-muted-foreground/60"
+            className="flex-1 min-w-0 bg-transparent border-none outline-none text-base text-black placeholder:text-black/40"
           />
           {q.trim() && (
             <button
@@ -291,7 +260,8 @@ export function BuscarPage() {
                 setQ("");
                 setVariants(null);
               }}
-              className="text-xs font-bold text-muted-foreground hover:text-foreground px-1"
+              aria-label="✕"
+              className="pressable size-7 rounded-full bg-black/[0.06] text-black/55 hover:text-black flex items-center justify-center text-xs shrink-0"
             >
               ✕
             </button>
@@ -305,7 +275,7 @@ export function BuscarPage() {
           onTouchStart={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
           onTouchEnd={(e) => e.stopPropagation()}
-          className="no-swipe flex items-center gap-2 overflow-x-auto no-scrollbar px-4 sm:px-6 pb-1 -mt-1 touch-pan-x"
+          className="no-swipe flex items-center gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 py-0.5 touch-pan-x"
         >
           {FOOD_CATEGORIES.map((cat) => {
             const isSelected = selectedCategory === cat.id;
@@ -319,10 +289,10 @@ export function BuscarPage() {
                   setSelectedCategory(cat.id);
                   setVariants(null);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all border ${
+                className={`pressable inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-sm font-semibold shrink-0 transition-colors ${
                   isSelected
-                    ? "bg-primary text-primary-foreground border-primary shadow-sm scale-[1.02]"
-                    : "bg-secondary/60 hover:bg-secondary text-foreground/80 border-border/60"
+                    ? "bg-primary text-white"
+                    : "glass-pill text-black/85"
                 }`}
               >
                 <span className="text-sm leading-none">{cat.emoji}</span>
@@ -336,7 +306,7 @@ export function BuscarPage() {
           <Button
             onClick={buscarIA}
             disabled={aiBusy}
-            className="w-full h-12 rounded-[20px] bg-primary text-primary-foreground hover:bg-primary/95 font-bold shadow-sm transition-all"
+            className="pressable w-full h-[52px] rounded-full bg-primary text-white hover:bg-primary/90 font-semibold text-[15px] shadow-none"
           >
             {aiBusy ? (
               <Loader2 className="size-5 animate-spin mr-2" />
@@ -350,7 +320,7 @@ export function BuscarPage() {
         {variants && (
           <button
             onClick={() => setVariants(null)}
-            className="text-[10px] text-primary font-black uppercase tracking-widest hover:opacity-85 transition-opacity block"
+            className="pressable text-sm font-semibold text-primary block px-1"
           >
             {t("search.backToCategories")}
           </button>
@@ -358,46 +328,49 @@ export function BuscarPage() {
       </div>
 
       {isLoading && (
-        <div className="grid grid-cols-2 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div
-              key={i}
-              className="bg-secondary/30 rounded-[28px] p-4 space-y-3 animate-pulse border border-border/40"
-            >
-              <div className="aspect-square rounded-[20px] bg-secondary/50" />
-              <div className="h-4 bg-secondary/50 rounded-full w-3/4" />
-              <div className="h-3 bg-secondary/50 rounded-full w-1/2" />
+        <div className="glass-card overflow-hidden divide-y divide-black/[0.07]" aria-hidden>
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-4 px-5 py-4 animate-pulse">
+              <div className="size-12 rounded-2xl bg-black/[0.07] shrink-0" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 bg-black/[0.07] rounded-full w-2/3" />
+                <div className="h-3 bg-black/[0.05] rounded-full w-1/3" />
+              </div>
             </div>
           ))}
         </div>
       )}
 
-      <div className="flex flex-col gap-3">
-        {visibleList.map((f, i) => (
-          <FoodListItem
-            key={`${f.nome}-${i}`}
-            food={f}
-            onSelect={setSelected}
-            lang={lang}
-            translateFoodName={translateFoodName}
-          />
-        ))}
-      </div>
+      {visibleList.length > 0 && (
+        <div className="glass-card overflow-hidden divide-y divide-black/[0.07]">
+          {visibleList.map((f, i) => (
+            <FoodListItem
+              key={`${f.nome}-${i}`}
+              food={f}
+              onSelect={setSelected}
+              lang={lang}
+              translateFoodName={translateFoodName}
+            />
+          ))}
+        </div>
+      )}
 
       {displayLimit < showList.length && (
-        <div className="pt-4 pb-2 text-center">
-          <Button
-            variant="outline"
-            className="rounded-full px-6 font-bold text-xs h-11 border-border bg-secondary hover:bg-muted text-foreground shadow-sm"
+        <div className="text-center">
+          <button
+            type="button"
+            className="glass-pill pressable h-11 px-6 font-semibold text-sm text-black"
             onClick={() => setDisplayLimit((prev) => prev + 50)}
           >
             {t("search.loadMore", { count: showList.length - displayLimit })}
-          </Button>
+          </button>
         </div>
       )}
 
       {!isLoading && showList.length === 0 && q.trim() && !variants && (
-        <p className="text-center text-sm text-muted-foreground py-4">{t("search.noResults")}</p>
+        <div className="glass-card px-6 py-12 text-center">
+          <p className="text-sm text-black/55">{t("search.noResults")}</p>
+        </div>
       )}
 
       <NutritionModal food={selected} onClose={() => setSelected(null)} onAdd={adicionar} />
