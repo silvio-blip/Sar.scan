@@ -281,7 +281,7 @@ export function GlassGrowModal({
         data-glass-skip=""
         aria-label={closeLabel}
         onClick={requestClose}
-        className={`absolute inset-0 bg-black/25 backdrop-blur-[2px] transition-opacity duration-200 motion-reduce:transition-none ${
+        className={`absolute inset-0 bg-black/45 backdrop-blur-[14px] backdrop-saturate-150 transition-opacity duration-200 motion-reduce:transition-none ${
           shown ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -350,7 +350,7 @@ export function GlassGrowModal({
             pull={false}
             aria-label={closeLabel}
             onClick={requestClose}
-            className={`absolute -top-6 right-3 z-40 text-black transition-opacity duration-200 motion-reduce:transition-none ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}
+            className={`absolute -top-16 right-3 z-40 text-black transition-opacity duration-200 motion-reduce:transition-none ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}
             style={{ width: 44, height: 44, padding: 0 }}
           >
             <X className="size-5" />

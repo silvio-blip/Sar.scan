@@ -28,6 +28,13 @@ function NotFoundComponent() {
 
 function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   console.error(error);
+  // Chunk de rota obsoleto apos deploy: recarregar uma vez busca o novo.
+  React.useEffect(() => {
+    if (/chunk|dynamically imported|Importing a module/i.test(error.message) && !sessionStorage.getItem("sar-chunk-reload")) {
+      sessionStorage.setItem("sar-chunk-reload", "1");
+      window.location.reload();
+    }
+  }, [error]);
   const router = useRouter();
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">

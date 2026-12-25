@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { sweepSuccess } from "@/lib/sweep-success";
 import React, { useState, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
@@ -134,7 +135,7 @@ function EditarPerfil() {
       return;
     }
     await refresh();
-    toast.success(t("editProfile.success"));
+    toast.success(t("editProfile.success")); sweepSuccess();
     nav({ to: "/perfil" });
   };
 

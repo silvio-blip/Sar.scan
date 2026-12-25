@@ -75,7 +75,7 @@ const TINT = 0.6
  * 11% of the sharp page through and is a little heavier at the rim, what shows through 1.5 times
  * as vivid, and a bend that stays close to the edge.
  */
-const CARD = { tint: 0.52, darkTint: 0.52, dark: [0, 0, 0] as Rgb, blur: 10.25, frostMix: 0.89, frostEdge: 1.35, saturation: 1.65, bendCurve: 9, bendDepth: 1.05 }
+const CARD = { tint: 0.72, darkTint: 0.72, dark: [0, 0, 0] as Rgb, blur: 16, frostMix: 0.89, frostEdge: 1.35, saturation: 1.65, bendCurve: 9, bendDepth: 1.05 }
 /** Under a control painted in its own colour, the surface's tint covers this much. */
 const FILLED = 0.92
 /** How far a control's face fades out over the surface coming out of it (CSS px). */

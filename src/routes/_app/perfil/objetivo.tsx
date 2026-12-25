@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { sweepSuccess } from "@/lib/sweep-success";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
@@ -65,7 +66,7 @@ export function ObjetivoEditor({
       return;
     }
     await refresh();
-    toast.success(t("subpages.objective.success"));
+    toast.success(t("subpages.objective.success")); sweepSuccess();
     if (embedded) onSaved?.();
     else nav({ to: "/perfil" });
   };

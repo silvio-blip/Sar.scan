@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useRouter, useNavigate } from "@tanstack/react-router";
-import { useState, useEffect, useRef, useCallback, memo, useMemo, lazy, Suspense } from "react";
+import { useState, useEffect, useRef, useCallback, memo, useMemo } from "react";
 
-const ChatMarkdown = lazy(() => import("@/components/chat-markdown"));
+import ChatMarkdown from "@/components/chat-markdown";
 import { useAuth } from "@/lib/auth-context";
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
@@ -136,7 +136,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
         ) : (
           <div className="space-y-3">
             <div className="prose prose-sm max-w-none prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-black prose-ul:my-1 prose-li:my-0.5 prose-strong:text-black prose-a:text-primary">
-              <Suspense fallback={<span className="whitespace-pre-wrap">{cleanContent}</span>}><ChatMarkdown>{cleanContent}</ChatMarkdown></Suspense>
+              <ChatMarkdown>{cleanContent}</ChatMarkdown>
             </div>
 
             {plan && (

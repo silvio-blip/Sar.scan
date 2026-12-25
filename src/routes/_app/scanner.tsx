@@ -1,12 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import React, { useEffect, useRef, useState, lazy, Suspense } from "react";
+import { sweepSuccess } from "@/lib/sweep-success";
+import React, { useEffect, useRef, useState } from "react";
 
-const MultiFoodModal = lazy(() =>
-  import("@/components/multi-food-modal").then((m) => ({ default: m.MultiFoodModal })),
-);
-const NutritionModal = lazy(() =>
-  import("@/components/nutrition-modal").then((m) => ({ default: m.NutritionModal })),
-);
+import { MultiFoodModal } from "@/components/multi-food-modal";
+import { NutritionModal } from "@/components/nutrition-modal";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import { supabase } from "@/integrations/supabase/client";
@@ -111,6 +108,7 @@ export function ScannerPage() {
   const [scanPhoto, setScanPhoto] = useState<string | null>(null);
   const [feedbackMeta, setFeedbackMeta] = useState<string | null>(null);
   const [picked, setPicked] = useState<NutritionFood | null>(null);
+  const [pickedOrigin, setPickedOrigin] = useState<{left:number;top:number;width:number;height:number}|null>(null);
   const [foodStatus, setFoodStatus] = useState<FoodDetectionStatus | null>(null);
   const [calibratedByHand, setCalibratedByHand] = useState(false);
   const [handCalibration, setHandCalibration] = useState<HandCalibrationData | null>(() =>
@@ -762,7 +760,7 @@ export function ScannerPage() {
       qc.invalidateQueries({ queryKey: ["consumption"] }),
       qc.invalidateQueries({ queryKey: ["weekly"] }),
     ]);
-    toast.success("Adicionado ao diário");
+    toast.success("Adicionado ao diário"); sweepSuccess();
     setPicked(null);
   };
 
@@ -1018,7 +1016,6 @@ export function ScannerPage() {
 
       {/* Modals for Results */}
       {detected && (
-        <Suspense fallback={null}>
           <MultiFoodModal
         items={detected}
         photo={scanPhoto}
@@ -1033,21 +1030,17 @@ export function ScannerPage() {
         }}
             onConfirm={confirmar}
           />
-        </Suspense>
       )}
 
-      {picked && (
-        <Suspense fallback={null}>
-          <NutritionModal
+      <NutritionModal
         food={picked}
         onClose={() => {
           stopSpeech();
           setPicked(null);
         }}
             onAdd={adicionarSugestao}
-          />
-        </Suspense>
-      )}
+            origin={pickedOrigin}
+      />
 
       <input
         ref={fileRef}
@@ -1112,7 +1105,7 @@ export function ScannerPage() {
                       mass: 0.9,
                     }}
                     whileTap={reduceMotion ? undefined : { scale: 0.965 }}
-                    onClick={() => setPicked(f)}
+                    onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPickedOrigin({ left: r.left, top: r.top, width: r.width, height: r.height }); setPicked(f); }}
                     className="glass-card group relative flex w-full items-center gap-3.5 overflow-hidden rounded-[26px]! p-3.5 text-left"
                   >
                     {/* brilho que atravessa no toque/hover (só transform) */}

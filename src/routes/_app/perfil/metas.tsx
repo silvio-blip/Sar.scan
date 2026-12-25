@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { sweepSuccess } from "@/lib/sweep-success";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
@@ -134,7 +135,7 @@ export function MetasEditor({
         { onConflict: "user_id" },
       );
       await refresh();
-      toast.success(t("subpages.goals.success"));
+      toast.success(t("subpages.goals.success")); sweepSuccess();
       if (embedded) onSaved?.();
       else nav({ to: "/perfil" });
     } catch (e) {

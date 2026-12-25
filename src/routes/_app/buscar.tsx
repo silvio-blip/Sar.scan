@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { sweepSuccess } from "@/lib/sweep-success";
 import {
   useMemo,
   useState,
@@ -223,7 +224,7 @@ export function BuscarPage() {
       qc.invalidateQueries({ queryKey: ["consumption"] }),
       qc.invalidateQueries({ queryKey: ["weekly"] }),
     ]);
-    toast.success(t("scanner.addMealSuccess"));
+    toast.success(t("scanner.addMealSuccess")); sweepSuccess();
     return true;
   };
 

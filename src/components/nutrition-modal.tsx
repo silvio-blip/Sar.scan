@@ -33,11 +33,12 @@ export type NutritionFood = {
 
 type Props = {
   food: NutritionFood | null;
+  origin?: { left: number; top: number; width: number; height: number } | null;
   onClose: () => void;
   onAdd: (food: NutritionFood, porcoes: number, fotoUrl: string | null) => Promise<void> | void;
 };
 
-export function NutritionModal({ food, onClose, onAdd }: Props) {
+export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
   const { user } = useAuth();
   const { t, lang, translateFoodName } = useTranslation();
   const [porcoes, setPorcoes] = useState(1);
@@ -220,12 +221,14 @@ export function NutritionModal({ food, onClose, onAdd }: Props) {
   return (
     <GlassGrowModal
       open={!!food}
+      origin={origin}
+      closeOutside
       onClose={onClose}
       onRequestClose={stopSpeech}
       ariaLabel={displayedFoodName || t("scanner.adjust")}
       closeLabel={t("common.close")}
       panelClassName="max-w-sm rounded-[32px]"
-      contentClassName="glass-card max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-foreground shadow-[0_28px_70px_rgba(0,0,0,0.18)]"
+      contentClassName="max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-foreground shadow-[0_28px_70px_rgba(0,0,0,0.18)]"
     >
       {(requestClose) => {
         const handleAdd = async () => {
