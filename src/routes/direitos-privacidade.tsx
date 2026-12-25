@@ -18,7 +18,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { useTranslation } from "@/lib/strings";
-import { GlassButton } from "@/components/liquid-glass";
+import { GlassButton, GlassTabs } from "@/components/liquid-glass";
 
 type Tab = "termos" | "privacidade";
 
@@ -118,38 +118,20 @@ function DireitosPrivacidadePage() {
           </p>
         </header>
 
-        {/* Separadores líquidos: a pílula desliza com mola entre os dois */}
-        <div
-          role="tablist"
+        {/* Separadores líquidos: bolha GlassTabs — pressionar levanta,
+            arrastar muda de separador, soltar encaixa */}
+        <GlassTabs
           aria-label={t("direitos.title")}
-          className="glass-card grid grid-cols-2 gap-1.5 overflow-hidden p-1.5"
-        >
-          {tabs.map(({ id, label, Icon }) => {
-            const active = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveTab(id)}
-                className={`pressable relative flex min-w-0 items-center justify-center gap-2 rounded-[22px] px-2 py-3 text-[13px] font-bold transition-colors duration-300 ${
-                  active ? "text-white" : "text-black/55 hover:text-black"
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="direitos-tab-pill"
-                    transition={{ type: "spring", stiffness: 380, damping: 34 }}
-                    className="absolute inset-0 rounded-[22px] bg-primary"
-                  />
-                )}
-                <Icon className="relative size-4 shrink-0" />
-                <span className="relative min-w-0 truncate">{label}</span>
-              </button>
-            );
-          })}
-        </div>
+          size="lg"
+          className="w-full [&_[role=radio]]:min-w-0 [&_[role=radio]]:flex-1"
+          value={activeTab}
+          onValueChange={setActiveTab}
+          options={tabs.map(({ id, label, Icon }) => ({
+            value: id,
+            icon: <Icon className="size-4 shrink-0" />,
+            label: <span className="block truncate">{label}</span>,
+          }))}
+        />
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.div

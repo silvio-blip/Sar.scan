@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   Plus,
   Minus,
@@ -13,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { GlassButton } from "@/components/liquid-glass";
+import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { FoodImage } from "@/components/food-image";
 import type { NutritionFood } from "@/components/nutrition-modal";
 import { uploadFoodPhoto } from "@/lib/upload-food-photo";
@@ -22,11 +22,12 @@ import { getFoodEmoji } from "@/lib/food-emoji";
 import { stopSpeech } from "@/lib/tts";
 import { useTranslation } from "@/lib/strings";
 
-export type GlassDetailOrigin = { x: number; y: number } | null;
+/** Retângulo do card clicado: o detalhe nasce dele em vidro líquido. */
+export type GlassDetailOrigin = GlassGrowOrigin;
 
 type Props = {
   food: NutritionFood | null;
-  /** Centro do card clicado (px no ecrã): o vidro cresce a partir daí. */
+  /** Retângulo do card clicado (px no ecrã): o vidro cresce a partir daí. */
   origin?: GlassDetailOrigin;
   onClose: () => void;
   /** Devolver `false` mantém o detalhe aberto (ex.: erro ao guardar). */
@@ -39,9 +40,11 @@ type Props = {
 
 /**
  * Detalhe de um alimento da Busca em Liquid Glass.
- * O painel grande é vidro CSS forte (.glass-card reforçado) para não travar
- * em Android médio; só os elementos pequenos (fechar, foto, porções,
- * cancelar/adicionar) usam Liquid Glass real (WebGL).
+ * Abre com o "grow" da biblioteca (GlassPopup via GlassGrowModal): o vidro
+ * incha do card clicado até ao painel e encolhe de volta ao fechar. O WebGL
+ * grande só vive na animação; assentado, o painel é vidro CSS (.glass-card)
+ * para não travar em Android médio, e só os elementos pequenos (fechar,
+ * foto, porções, cancelar/adicionar) mantêm Liquid Glass real.
  * Conteúdo e lógica iguais aos do NutritionModal.
  */
 export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
@@ -51,11 +54,8 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
   const [busy, setBusy] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [entered, setEntered] = useState(false);
-  const [closing, setClosing] = useState(false);
-  const [originPx, setOriginPx] = useState<string>("50% 50%");
-  const cardRef = useRef<HTMLDivElement>(null);
-  const closeTimerRef = useRef<number | null>(null);
+  const lastFoodRef = useRef<NutritionFood | null>(null);
+  if (food) lastFoodRef.current = food;
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
@@ -66,54 +66,17 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
     { key: "gord", label: t("home.fats"), unit: "g", Icon: Droplet, color: "text-sky-500" },
   ] as const;
 
-  // Abrir: nasce pequeno a partir do card clicado e assenta no centro.
+  // Abrir um alimento novo: porções/foto/busy recomeçam. A animação de
+  // abertura/fecho (e Escape/fora/X) é do GlassGrowModal.
   useEffect(() => {
     if (!food) return;
     setPorcoes(1);
     setPhotoUrl(null);
     setBusy(false);
-    setClosing(false);
-    setEntered(false);
-    const raf = requestAnimationFrame(() => {
-      const rect = cardRef.current?.getBoundingClientRect();
-      if (rect && origin) {
-        const ox = Math.min(Math.max(origin.x - rect.left, 0), rect.width);
-        const oy = Math.min(Math.max(origin.y - rect.top, 0), rect.height);
-        setOriginPx(`${ox}px ${oy}px`);
-      } else {
-        setOriginPx("50% 50%");
-      }
-      requestAnimationFrame(() => setEntered(true));
-    });
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      cancelAnimationFrame(raf);
-      document.body.style.overflow = prevOverflow;
-      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
-    };
-    // origin só interessa no momento de abrir
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [food]);
 
-  const requestClose = () => {
-    if (closing) return;
-    stopSpeech();
-    setClosing(true);
-    closeTimerRef.current = window.setTimeout(onClose, 210);
-  };
-
-  useEffect(() => {
-    if (!food) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") requestClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [food, closing]);
-
-  if (!food) return null;
+  const shownFood = food ?? lastFoodRef.current;
+  if (!shownFood) return null;
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -247,60 +210,39 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
     }
   };
 
-  const handleAdd = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const result = await onAdd(food, porcoes, photoUrl);
-      if (result !== false) requestClose();
-    } finally {
-      setBusy(false);
-    }
-  };
+  const foodEmoji = getFoodEmoji(shownFood.nome);
+  const displayedFoodName = translateFoodName(shownFood.nome, lang);
 
-  const foodEmoji = getFoodEmoji(food.nome);
-  const displayedFoodName = translateFoodName(food.nome, lang);
-  const shown = entered && !closing;
-
-  // Portal: fora do PageElastic (transform prenderia o fixed ao contentor).
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={displayedFoodName}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+  return (
+    <GlassGrowModal
+      open={!!food}
+      onClose={onClose}
+      onRequestClose={stopSpeech}
+      origin={origin}
+      ariaLabel={displayedFoodName}
+      closeLabel={t("common.close")}
+      showClose={false}
+      panelClassName="max-w-sm rounded-[32px]"
+      contentClassName="glass-card max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] border-white/70 text-black shadow-[0_28px_70px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.9)]"
     >
-      {/* Fundo: toque fora fecha. Blur leve, barato. */}
-      <button
-        type="button"
-        aria-label={t("common.close")}
-        onClick={requestClose}
-        className={`absolute inset-0 bg-black/25 backdrop-blur-[2px] transition-opacity duration-200 motion-reduce:transition-none ${
-          shown ? "opacity-100" : "opacity-0"
-        }`}
-      />
-
-      <div
-        ref={cardRef}
-        style={{
-          transformOrigin: originPx,
-          transform: shown
-            ? "translateY(0) scale(1)"
-            : closing
-              ? "translateY(10px) scale(0.94)"
-              : "translateY(14px) scale(0.9)",
-          opacity: shown ? 1 : 0,
-          transition:
-            "transform 340ms cubic-bezier(.32,.72,0,1), opacity 220ms ease-out",
-        }}
-        className="glass-card relative max-h-[88dvh] w-full max-w-sm overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] border-white/70 text-black shadow-[0_28px_70px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] motion-reduce:transition-none"
-      >
+      {(requestClose) => {
+        const handleAdd = async () => {
+          if (busy) return;
+          setBusy(true);
+          try {
+            const result = await onAdd(shownFood, porcoes, photoUrl);
+            if (result !== false) requestClose();
+          } finally {
+            setBusy(false);
+          }
+        };
+        return (
         <div className="relative">
           <div className="relative flex h-48 w-full items-center justify-center overflow-hidden border-b border-black/[0.06] bg-white/40 sm:h-60">
             <FoodImage
-              src={photoUrl ?? food.foto_url}
+              src={photoUrl ?? shownFood.foto_url}
               alt={displayedFoodName}
-              foodName={food.nome}
+              foodName={shownFood.nome}
               emoji={foodEmoji}
               textSizeClass="text-7xl sm:text-8xl drop-shadow-sm select-none"
               eager
@@ -430,7 +372,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
 
             <div className="grid grid-cols-2 gap-3">
               {BLOCKS.map(({ key, label, unit, Icon, color }) => {
-                const v = (food as Record<string, unknown>)[key] as number;
+                const v = (shownFood as Record<string, unknown>)[key] as number;
                 return (
                   <div
                     key={key}
@@ -478,8 +420,8 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
             </div>
           </div>
         </div>
-      </div>
-    </div>,
-    document.body,
+        );
+      }}
+    </GlassGrowModal>
   );
 }

@@ -1,4 +1,4 @@
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { GlassGrowModal } from "@/components/glass-grow-modal";
 import { Button } from "@/components/ui/button";
 import {
   Plus,
@@ -78,6 +78,7 @@ export function MultiFoodModal({
     };
   }, []);
 
+  // Limpeza final, depois da animação de fechar do vidro.
   const handleClose = () => {
     stopSpeech();
     setIsPlayingAudio(false);
@@ -122,23 +123,34 @@ export function MultiFoodModal({
     }
   };
 
+  // Abre em vidro líquido (grow da biblioteca, a partir do centro — vem do
+  // scan, sem card clicado) e fecha encolhendo; assentado é vidro CSS.
   return (
-    <Dialog open={!!items} onOpenChange={(v) => !v && handleClose()}>
-      <DialogContent className="max-w-md max-h-[92vh] overflow-y-auto rounded-[28px] border border-border bg-background/96 p-0 shadow-2xl">
+    <GlassGrowModal
+      open={!!items}
+      onClose={handleClose}
+      onRequestClose={() => {
+        stopSpeech();
+        setIsPlayingAudio(false);
+      }}
+      ariaLabel={t("scanner.recentScans")}
+      closeLabel={t("common.close")}
+      panelClassName="max-w-md rounded-[28px]"
+      contentClassName="glass-card max-h-[92dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[28px] shadow-[0_28px_70px_rgba(0,0,0,0.18)]"
+    >
+      {(requestClose) => (
         <div className="p-4 sm:p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <DialogTitle className="font-display text-lg sm:text-xl flex items-center gap-2">
+          <div className="flex items-center justify-between pr-10">
+            <h2 className="font-display text-lg sm:text-xl flex items-center gap-2">
               <span className="size-2 rounded-full bg-sage" /> {t("scanner.recentScans")}
-            </DialogTitle>
+            </h2>
             {calibratedByHand && (
               <span className="text-[10px] font-bold tracking-wider uppercase bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm">
                 🖐️ {t("calibration.profileActive")}
               </span>
             )}
           </div>
-          <DialogDescription className="sr-only">
-            {t("scanner.calibrateHandDesc")}
-          </DialogDescription>
+          <p className="sr-only">{t("scanner.calibrateHandDesc")}</p>
 
           {photo && (
             <div className="relative rounded-2xl overflow-hidden border border-border">
@@ -277,7 +289,7 @@ export function MultiFoodModal({
           <div className="grid grid-cols-2 gap-2 pt-2">
             <Button
               variant="outline"
-              onClick={handleClose}
+              onClick={requestClose}
               disabled={busy}
               className="h-11 rounded-2xl border-border bg-transparent text-xs font-bold"
             >
@@ -293,7 +305,7 @@ export function MultiFoodModal({
             </Button>
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      )}
+    </GlassGrowModal>
   );
 }

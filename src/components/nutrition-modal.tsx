@@ -1,4 +1,4 @@
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { GlassGrowModal } from "@/components/glass-grow-modal";
 import { Button } from "@/components/ui/button";
 import {
   Plus,
@@ -44,6 +44,8 @@ export function NutritionModal({ food, onClose, onAdd }: Props) {
   const [busy, setBusy] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const lastFoodRef = useRef<NutritionFood | null>(null);
+  if (food) lastFoodRef.current = food;
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
@@ -209,36 +211,39 @@ export function NutritionModal({ food, onClose, onAdd }: Props) {
     }
   };
 
-  const handleAdd = async () => {
-    if (!food) return;
-    setBusy(true);
-    try {
-      await onAdd(food, porcoes, photoUrl);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const shownFood = food ?? lastFoodRef.current;
+  const foodEmoji = shownFood ? getFoodEmoji(shownFood.nome) : "🍽️";
+  const displayedFoodName = shownFood ? translateFoodName(shownFood.nome, lang) : "";
 
-  const handleClose = () => {
-    stopSpeech();
-    onClose();
-  };
-
-  const foodEmoji = food ? getFoodEmoji(food.nome) : "🍽️";
-  const displayedFoodName = food ? translateFoodName(food.nome, lang) : "";
-
+  // Abre em vidro líquido (grow da biblioteca, a partir do centro — aqui não
+  // há card clicado, vem do scan) e fecha encolhendo; assentado é vidro CSS.
   return (
-    <Dialog open={!!food} onOpenChange={(v) => !v && handleClose()}>
-      <DialogContent className="max-w-sm w-[92vw] max-h-[88vh] overflow-y-auto rounded-[32px] border border-border bg-card p-0 shadow-xl text-foreground">
-        <DialogTitle className="sr-only">{t("scanner.adjust")}</DialogTitle>
-        <DialogDescription className="sr-only">{t("scanner.portion")}</DialogDescription>
-        {food && (
+    <GlassGrowModal
+      open={!!food}
+      onClose={onClose}
+      onRequestClose={stopSpeech}
+      ariaLabel={displayedFoodName || t("scanner.adjust")}
+      closeLabel={t("common.close")}
+      panelClassName="max-w-sm rounded-[32px]"
+      contentClassName="glass-card max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-foreground shadow-[0_28px_70px_rgba(0,0,0,0.18)]"
+    >
+      {(requestClose) => {
+        const handleAdd = async () => {
+          if (!shownFood) return;
+          setBusy(true);
+          try {
+            await onAdd(shownFood, porcoes, photoUrl);
+          } finally {
+            setBusy(false);
+          }
+        };
+        return shownFood ? (
           <div className="space-y-0 relative">
             <div className="relative h-48 sm:h-60 w-full overflow-hidden bg-secondary/25 border-b border-border/40 flex items-center justify-center">
               <FoodImage
-                src={photoUrl ?? food.foto_url}
+                src={photoUrl ?? shownFood.foto_url}
                 alt={displayedFoodName}
-                foodName={food.nome}
+                foodName={shownFood.nome}
                 emoji={foodEmoji}
                 textSizeClass="text-7xl sm:text-8xl drop-shadow-sm transition-transform duration-300 select-none"
                 eager
@@ -359,7 +364,7 @@ export function NutritionModal({ food, onClose, onAdd }: Props) {
 
               <div className="grid grid-cols-2 gap-3 text-foreground">
                 {BLOCKS.map(({ key, label, unit, Icon, color }) => {
-                  const v = (food as Record<string, unknown>)[key] as number;
+                  const v = (shownFood as Record<string, unknown>)[key] as number;
                   return (
                     <div
                       key={key}
@@ -388,7 +393,7 @@ export function NutritionModal({ food, onClose, onAdd }: Props) {
                 <Button
                   variant="outline"
                   className="h-14 rounded-[24px] border border-border bg-secondary font-bold uppercase tracking-widest text-[10px] hover:bg-muted text-foreground"
-                  onClick={handleClose}
+                  onClick={requestClose}
                   disabled={busy}
                 >
                   {t("common.cancel")}
@@ -403,8 +408,8 @@ export function NutritionModal({ food, onClose, onAdd }: Props) {
               </div>
             </div>
           </div>
-        )}
-      </DialogContent>
-    </Dialog>
+        ) : null;
+      }}
+    </GlassGrowModal>
   );
 }

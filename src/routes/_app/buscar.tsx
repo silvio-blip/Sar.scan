@@ -50,7 +50,8 @@ const FoodListItem = memo(function FoodListItem({
   const handleClick = useCallback(
     (e: ReactMouseEvent<HTMLButtonElement>) => {
       const r = e.currentTarget.getBoundingClientRect();
-      onSelect(food, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+      // Retângulo inteiro do card: o detalhe nasce dele em vidro líquido.
+      onSelect(food, { left: r.left, top: r.top, width: r.width, height: r.height });
     },
     [food, onSelect],
   );

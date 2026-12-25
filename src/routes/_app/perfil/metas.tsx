@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { Label } from "@/components/ui/label";
-import { GlassBadge, GlassButton } from "@/components/liquid-glass";
+import { GlassBadge, GlassButton, GlassTabs } from "@/components/liquid-glass";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { GlassDateField } from "@/components/glass-date-time-picker";
 import { ArrowLeft, Loader2, Lock, Sparkles } from "lucide-react";
@@ -188,27 +188,18 @@ export function MetasEditor({
         {/* Objetivo — muda a meta sugerida sem sair daqui */}
         <div className="space-y-2">
           <Label className={fieldLabel}>{t("profile.objective")}</Label>
-          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label={t("profile.objective")}>
-            {objetivos.map((item) => {
-              const selected = objetivo === item.value;
-              return (
-                <button
-                  key={item.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => setObjetivo(item.value)}
-                  className={`pressable flex min-h-12 items-center justify-center rounded-2xl px-2 py-2 text-center text-[13px] font-semibold leading-tight transition-colors ${
-                    selected
-                      ? "bg-primary text-white"
-                      : "bg-black/[0.04] text-black/70 hover:bg-black/[0.07]"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
+          {/* Bolha Liquid Glass: pressionar levanta, arrastar muda, soltar encaixa */}
+          <GlassTabs
+            aria-label={t("profile.objective")}
+            size="lg"
+            className="w-full [&_[role=radio]]:min-w-0 [&_[role=radio]]:flex-1"
+            value={objetivo}
+            onValueChange={setObjetivo}
+            options={objetivos.map((item) => ({
+              value: item.value,
+              label: <span className="block truncate">{item.label}</span>,
+            }))}
+          />
         </div>
 
         <div className="space-y-2">

@@ -23,14 +23,7 @@ import {
   Ruler,
   Loader2,
 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
 import { GlassBadge, GlassButton, GlassTabs } from "@/components/liquid-glass";
 import { Switch } from "@/components/liquid-glass/controls/Switch";
@@ -55,6 +48,7 @@ export function PerfilPage() {
   const [open, setOpen] = useState<"metas" | "objetivo" | "dados" | null>(null);
   const toggle = (key: typeof open) => setOpen((cur) => (cur === key ? null : key));
   const [showSignOutDialog, setShowSignOutDialog] = useState(false);
+  const [signOutOrigin, setSignOutOrigin] = useState<GlassGrowOrigin>(null);
   const [signingOut, setSigningOut] = useState(false);
 
   const { data: rewards } = useQuery({
@@ -216,50 +210,65 @@ export function PerfilPage() {
         iconPosition="start"
         className="w-full text-base text-destructive"
         style={{ height: 52 }}
-        onClick={() => setShowSignOutDialog(true)}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setSignOutOrigin({ left: r.left, top: r.top, width: r.width, height: r.height });
+          setShowSignOutDialog(true);
+        }}
       >
         {t("profile.signOut")}
       </GlassButton>
 
-      {/* Dialog Sair */}
-      <Dialog open={showSignOutDialog} onOpenChange={setShowSignOutDialog}>
-        <DialogContent className="bg-white backdrop-blur-xl border-black/[0.08] rounded-[28px] p-6 max-w-[calc(100vw-2rem)] sm:max-w-sm">
-          <DialogHeader className="space-y-3">
-            <div className="size-12 rounded-2xl bg-destructive/10 flex items-center justify-center text-destructive mx-auto">
-              <LogOut className="size-6" />
+      {/* Dialog Sair: nasce do botão Sair em vidro líquido (grow da
+          biblioteca) e encolhe de volta ao fechar. */}
+      <GlassGrowModal
+        open={showSignOutDialog}
+        onClose={() => setShowSignOutDialog(false)}
+        origin={signOutOrigin}
+        ariaLabel={t("auth.logoutConfirmTitle")}
+        closeLabel={t("common.close")}
+        panelClassName="max-w-sm rounded-[28px]"
+        contentClassName="glass-card rounded-[28px] p-6"
+      >
+        {(requestClose) => (
+          <div className="space-y-4">
+            <div className="space-y-3">
+              <div className="size-12 rounded-2xl bg-destructive/10 flex items-center justify-center text-destructive mx-auto">
+                <LogOut className="size-6" />
+              </div>
+              <h2 className="ios-title text-center text-black">
+                {t("auth.logoutConfirmTitle")}
+              </h2>
+              <p className="text-center text-sm text-black/55">
+                {t("auth.logoutConfirmDesc")}
+              </p>
             </div>
-            <DialogTitle className="ios-title text-center text-black">
-              {t("auth.logoutConfirmTitle")}
-            </DialogTitle>
-            <DialogDescription className="text-center text-sm text-black/55">
-              {t("auth.logoutConfirmDesc")}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex-row gap-3 pt-2 sm:justify-center">
-            <GlassButton
-              size="lg"
-              disabled={signingOut}
-              className="flex-1 text-[15px] text-black"
-              onClick={() => setShowSignOutDialog(false)}
-            >
-              {t("auth.logoutCancel")}
-            </GlassButton>
-            <GlassButton
-              material="tinted"
-              size="lg"
-              disabled={signingOut}
-              className="flex-1 bg-destructive text-[15px] text-white"
-              onClick={async () => {
-                setSigningOut(true);
-                setShowSignOutDialog(false);
-                await signOut();
-              }}
-            >
-              {signingOut ? <Loader2 className="size-4 animate-spin" /> : t("auth.logoutButton")}
-            </GlassButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <div className="flex flex-row gap-3 pt-2 sm:justify-center">
+              <GlassButton
+                size="lg"
+                disabled={signingOut}
+                className="flex-1 text-[15px] text-black"
+                onClick={requestClose}
+              >
+                {t("auth.logoutCancel")}
+              </GlassButton>
+              <GlassButton
+                material="tinted"
+                size="lg"
+                disabled={signingOut}
+                className="flex-1 bg-destructive text-[15px] text-white"
+                onClick={async () => {
+                  setSigningOut(true);
+                  setShowSignOutDialog(false);
+                  await signOut();
+                }}
+              >
+                {signingOut ? <Loader2 className="size-4 animate-spin" /> : t("auth.logoutButton")}
+              </GlassButton>
+            </div>
+          </div>
+        )}
+      </GlassGrowModal>
     </div>
   );
 }

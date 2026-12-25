@@ -18,6 +18,7 @@ import { SarLogo } from "@/components/sar-logo";
 import { motion, AnimatePresence } from "motion/react";
 import { useTranslation } from "@/lib/strings";
 import { LanguageSelector } from "@/components/language-selector";
+import { GlassLens } from "@/components/liquid-glass";
 
 export const Route = createFileRoute("/onboarding")({ component: OnboardingPage });
 
@@ -288,22 +289,39 @@ function OnboardingPage() {
               <label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-1 block">
                 {t("onboarding.objectiveTitle")}
               </label>
-              <div className="space-y-2">
+              {/* Bolha Liquid Glass sobre os cards: pressionar levanta,
+                  arrastar muda de objetivo, soltar encaixa */}
+              <div
+                className="relative isolate space-y-2"
+                role="radiogroup"
+                aria-label={t("onboarding.objectiveTitle")}
+                data-glass-host=""
+              >
+                <GlassLens value={objetivo} orientation="vertical" />
                 {objetivos.map(({ id, label, desc, Icon }) => {
                   const active = objetivo === id;
                   return (
                     <button
                       type="button"
                       key={id}
+                      role="radio"
+                      aria-checked={active}
                       onClick={() => setObjetivo(id)}
-                      className={`w-full flex items-center gap-3.5 rounded-[22px] p-3.5 text-left transition-all duration-300 border ${
+                      className={`relative w-full flex items-center gap-3.5 rounded-[22px] p-3.5 text-left transition-colors duration-300 border [[data-glass-moving]_&]:transition-none ${
                         active
-                          ? "border-primary bg-primary/10 ring-2 ring-primary/20 shadow-sm"
+                          ? "border-primary ring-2 ring-primary/20 shadow-sm"
                           : "border-border/50 bg-secondary/30 hover:bg-secondary/60 hover:border-border"
                       }`}
                     >
+                      {active && (
+                        <span
+                          aria-hidden
+                          data-glass-highlight=""
+                          className="absolute inset-0 rounded-[22px] bg-primary/10 [[data-glass-moving]_&]:opacity-0"
+                        />
+                      )}
                       <div
-                        className={`size-11 rounded-2xl flex items-center justify-center transition-colors shrink-0 ${
+                        className={`relative z-20 size-11 rounded-2xl flex items-center justify-center transition-colors shrink-0 ${
                           active
                             ? "bg-primary text-primary-foreground shadow-sm"
                             : "bg-card text-muted-foreground border border-border/40"
@@ -311,7 +329,7 @@ function OnboardingPage() {
                       >
                         <Icon className="size-5" />
                       </div>
-                      <div className="flex-1 min-w-0">
+                      <div className="relative z-20 flex-1 min-w-0">
                         <div
                           className={`font-display font-black text-sm tracking-tight ${
                             active ? "text-primary" : "text-foreground"
@@ -324,7 +342,7 @@ function OnboardingPage() {
                         </div>
                       </div>
                       <div
-                        className={`size-5 rounded-full border flex items-center justify-center transition-all ${
+                        className={`relative z-20 size-5 rounded-full border flex items-center justify-center transition-colors ${
                           active
                             ? "border-primary bg-primary text-primary-foreground"
                             : "border-border/80 bg-card"

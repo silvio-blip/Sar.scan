@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { GlassButton } from "@/components/liquid-glass";
+import { GlassButton, GlassLens } from "@/components/liquid-glass";
 import { ArrowLeft, TrendingDown, Minus, TrendingUp, Loader2, Check } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@/lib/strings";
@@ -70,45 +70,63 @@ export function ObjetivoEditor({
   };
 
   return (
-    <div className="space-y-2.5 text-neutral-900" role="radiogroup" aria-label={t("profile.objective")}>
-      {objs.map(({ id, label, sub, Icon }) => {
-        const active = objetivo === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => setObjetivo(id)}
-            className={`pressable flex w-full min-w-0 items-center gap-4 rounded-[22px] border p-4 text-left transition-colors duration-200 ${
-              active
-                ? "border-primary/25 bg-primary/[0.08]"
-                : "border-black/[0.06] bg-black/[0.03] hover:bg-black/[0.05]"
-            }`}
-          >
-            <div
-              className={`flex size-11 shrink-0 items-center justify-center rounded-[14px] transition-colors ${
-                active ? "bg-primary text-primary-foreground" : "bg-primary/[0.08] text-primary"
-              }`}
-            >
-              <Icon className="size-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[15px] font-semibold text-neutral-900">{label}</div>
-              <div className="mt-0.5 text-[13px] leading-snug text-black/55">{sub}</div>
-            </div>
-            <div
-              className={`flex size-6 shrink-0 items-center justify-center rounded-full transition-colors ${
+    <div className="space-y-2.5 text-neutral-900">
+      {/* Bolha Liquid Glass sobre os cards: pressionar levanta, arrastar
+          muda de opção, soltar encaixa (GlassTabs vertical tem altura fixa
+          e não cabia ícone + descrição + check). */}
+      <div
+        className="relative isolate space-y-2.5"
+        role="radiogroup"
+        aria-label={t("profile.objective")}
+        data-glass-host=""
+      >
+        <GlassLens value={objetivo} orientation="vertical" />
+        {objs.map(({ id, label, sub, Icon }) => {
+          const active = objetivo === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => setObjetivo(id)}
+              className={`relative flex w-full min-w-0 items-center gap-4 rounded-[22px] border p-4 text-left transition-colors duration-200 [[data-glass-moving]_&]:transition-none ${
                 active
-                  ? "bg-primary text-primary-foreground"
-                  : "border-2 border-black/15 text-transparent"
+                  ? "border-primary/25"
+                  : "border-black/[0.06] bg-black/[0.03] hover:bg-black/[0.05]"
               }`}
             >
-              <Check className="size-3.5" strokeWidth={3} />
-            </div>
-          </button>
-        );
-      })}
+              {active && (
+                <span
+                  aria-hidden
+                  data-glass-highlight=""
+                  className="absolute inset-0 rounded-[22px] bg-primary/[0.08] [[data-glass-moving]_&]:opacity-0"
+                />
+              )}
+              <div
+                className={`relative z-20 flex size-11 shrink-0 items-center justify-center rounded-[14px] transition-colors ${
+                  active ? "bg-primary text-primary-foreground" : "bg-primary/[0.08] text-primary"
+                }`}
+              >
+                <Icon className="size-5" />
+              </div>
+              <div className="relative z-20 min-w-0 flex-1">
+                <div className="truncate text-[15px] font-semibold text-neutral-900">{label}</div>
+                <div className="mt-0.5 text-[13px] leading-snug text-black/55">{sub}</div>
+              </div>
+              <div
+                className={`relative z-20 flex size-6 shrink-0 items-center justify-center rounded-full transition-colors ${
+                  active
+                    ? "bg-primary text-primary-foreground"
+                    : "border-2 border-black/15 text-transparent"
+                }`}
+              >
+                <Check className="size-3.5" strokeWidth={3} />
+              </div>
+            </button>
+          );
+        })}
+      </div>
 
       <GlassButton
         material="tinted"

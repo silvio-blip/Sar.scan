@@ -6,7 +6,7 @@ import {
   Navigate,
   useRouter,
 } from "@tanstack/react-router";
-import { useEffect, useState, useRef, Suspense } from "react";
+import { useEffect, useRef, Suspense } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
@@ -160,48 +160,98 @@ function AppLayout() {
   // e fica mais cheia, as vizinhas sobem um pouco (crista da onda). A ondulação (anel a expandir) só dispara quando
   // a secção muda de facto, não no primeiro render.
 
-  // Barra que agrupa com o scroll: a descer na página (conteúdo a subir)
-  // encolhe e mostra só ícones; a voltar para cima ou no topo, os ícones
-  // encolhem um pouco e os labels voltam. Listener passivo + rAF (no
-  // máximo 1 leitura de scrollY por frame) e limiar com histerese
-  // (descer 28px agrupa, subir 18px expande, topo expande sempre) para
-  // não piscar. Estado só muda quando o modo muda; a animação é CSS
-  // (height da grelha + transform/opacity de ícones/labels).
-  const [navCompact, setNavCompact] = useState(false);
-  const navCompactRef = useRef(false);
-  const setNavCompactMode = (compact: boolean) => {
-    if (navCompactRef.current === compact) return;
-    navCompactRef.current = compact;
-    setNavCompact(compact);
+  // Barra que agrupa com o scroll, PROPORCIONAL ao scroll (scrub, sem
+  // gatilho liga/desliga nem histerese): o progresso p (0 expandida com
+  // texto, 1 agrupada só-ícones) acumula dy/120px em cada frame — a
+  // velocidade da animação é a velocidade do scroll a dividir por 120,
+  // por isso scroll lento = animação lenta e fluida, e se o scroll parar
+  // a meio a barra fica exatamente a meio. Sem transição CSS (atrasaria
+  // o scrub), sem estado React por frame e sem reflow: listener passivo
+  // + rAF (no máximo 1 leitura de scrollY por frame) e escrita direta de
+  // transform/opacity nos nós já montados (ícones/labels em cache).
+  // A escala é com origem em baixo (origin-bottom) e sem translateY: a
+  // borda inferior da cápsula nunca se mexe — a barra nunca sobe nem
+  // revela o que está por baixo ao agrupar/expandir.
+  const navWrapRef = useRef<HTMLDivElement>(null);
+  const navProgressRef = useRef(0);
+  const navHeldRef = useRef(false);
+  const navPartsRef = useRef<{ icons: HTMLElement[]; labels: HTMLElement[] } | null>(null);
+  const applyNavProgress = (p: number) => {
+    const wrap = navWrapRef.current;
+    if (!wrap) return;
+    let parts = navPartsRef.current;
+    if (!parts || !parts.labels[0]?.isConnected) {
+      const tabs = wrap.querySelectorAll<HTMLElement>("[role='tab']");
+      parts = {
+        icons: [...tabs].map((tab) => tab.children[0] as HTMLElement).filter(Boolean),
+        labels: [...tabs].map((tab) => tab.children[1] as HTMLElement).filter(Boolean),
+      };
+      navPartsRef.current = parts;
+    }
+    const sx = 1 - 0.06 * p;
+    const sy = 1 - 0.16 * p;
+    wrap.style.transform = p === 0 ? "" : `scale3d(${sx.toFixed(4)},${sy.toFixed(4)},1)`;
+    // Labels desvanecem e descem para dentro da cápsula; ícones descem
+    // para o centro da barra agrupada e contra-escalam para não ficarem
+    // achatados pela escala vertical do wrapper.
+    const labelOpacity = Math.max(0, 1 - 1.5 * p);
+    const labelTransform =
+      p === 0 ? "" : `translate3d(0,${(3 * p).toFixed(2)}px,0) scale(${(1 - 0.08 * p).toFixed(4)})`;
+    const iconTransform =
+      p === 0
+        ? ""
+        : `translate3d(0,${(5 * p).toFixed(2)}px,0) scale(${((1 - 0.02 * p) / sx).toFixed(4)},${((1 - 0.02 * p) / sy).toFixed(4)})`;
+    for (const label of parts.labels) {
+      label.style.opacity = p === 0 ? "" : labelOpacity.toFixed(3);
+      label.style.transform = labelTransform;
+    }
+    for (const icon of parts.icons) icon.style.transform = iconTransform;
   };
   useEffect(() => {
-    // Nova secção começa expandida (topo ou scroll restaurado).
-    setNavCompactMode(false);
-    let anchorY = -1;
+    // Nova secção (e chat, onde a barra está escondida) começa expandida.
+    navProgressRef.current = 0;
+    applyNavProgress(0);
+    if (isChatRoute) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let lastY = Math.max(0, window.scrollY);
     let raf = 0;
+    const frame = () => {
+      raf = 0;
+      const y = Math.max(0, window.scrollY);
+      const dy = y - lastY;
+      lastY = y;
+      // Nunca agrupar/expandir a meio do arrasto da bolha (o lastY já
+      // avançou, por isso não há salto quando o dedo levanta).
+      if (dy === 0 || navHeldRef.current) return;
+      let p = navProgressRef.current;
+      if (reduced.matches) {
+        p = y <= 24 || dy < 0 ? 0 : 1;
+      } else {
+        p += dy / 120;
+        // Junto ao topo expande proporcionalmente até estar totalmente
+        // expandida em y=0 (o teto y/48 nunca trava a descida: aí
+        // p = y/120 fica sempre abaixo dele).
+        if (y < 48) p = Math.min(p, y / 48);
+        p = Math.min(1, Math.max(0, p));
+      }
+      if (p !== navProgressRef.current) {
+        navProgressRef.current = p;
+        applyNavProgress(p);
+      }
+    };
     const onScroll = () => {
-      if (raf) return;
-      raf = window.requestAnimationFrame(() => {
-        raf = 0;
-        const y = Math.max(0, window.scrollY);
-        if (anchorY < 0) {
-          anchorY = y;
-        } else if (y <= 24) {
-          anchorY = y;
-          setNavCompactMode(false);
-        } else if (y - anchorY > 28) {
-          anchorY = y;
-          // Nunca agrupar a meio do arrasto da bolha.
-          setNavCompactMode(true);
-        } else if (anchorY - y > 18) {
-          anchorY = y;
-          setNavCompactMode(false);
-        }
-      });
+      if (!raf) raf = window.requestAnimationFrame(frame);
+    };
+    const releaseHold = () => {
+      navHeldRef.current = false;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pointerup", releaseHold, { passive: true });
+    window.addEventListener("pointercancel", releaseHold, { passive: true });
     return () => {
       window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pointerup", releaseHold);
+      window.removeEventListener("pointercancel", releaseHold);
       if (raf) window.cancelAnimationFrame(raf);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -452,25 +502,55 @@ function AppLayout() {
         </div>
       </main>
 
-      {/* Barra inferior: GlassTabBar exata da biblioteca Liquid Glass. */}
+      {/* Barra inferior: GlassTabBar exata da biblioteca Liquid Glass.
+          Ancorada em baixo (fixed bottom + safe-area) e NUNCA se desloca
+          na vertical: escondida no chat só por opacidade (sem y), e o
+          agrupar do scroll é escala com origem em baixo no wrapper. */}
       <motion.nav
         initial={false}
-        animate={{ y: isNavVisible ? 0 : 160, opacity: isNavVisible ? 1 : 0, pointerEvents: isNavVisible ? "auto" : "none" }}
+        animate={{ opacity: isNavVisible ? 1 : 0, pointerEvents: isNavVisible ? "auto" : "none" }}
         transition={{ type: "spring", stiffness: 400, damping: 32, mass: 0.45 }}
         className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[500px] touch-manipulation transform-gpu px-3"
         style={{ paddingBottom: "calc(var(--android-nav-bottom, 12px) + env(safe-area-inset-bottom, 0px))" }}
       >
-        {/* Blur ATRÁS da barra, a subir um pouco acima dela: só
-            backdrop-blur mascarado em gradiente suave (sem fundo/cor,
-            sem linha delimitadora) — funciona igual em fundo preto. */}
+        {/* Fundo + blur ATRÁS da barra, fora do wrapper que escala (não
+            encolhe nem se mexe com o scrub) e a cobrir até à borda
+            inferior do ecrã: backdrop-blur mascarado em gradiente suave
+            a subir um pouco acima da cápsula + fundo da página a entrar
+            em gradiente até ficar sólido junto ao fundo — ao agrupar,
+            arrastar a bolha ou animar, nunca aparece conteúdo por baixo
+            nem ao lado da cápsula. Sem linha delimitadora. */}
         {!isChatRoute && (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(100%+56px)] transform-gpu backdrop-blur-[6px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_38%,black_72%,black_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_38%,black_72%,black_100%)]" />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(100%+56px)] transform-gpu backdrop-blur-[6px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_38%,black_62%,black_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_38%,black_62%,black_100%)]"
+            style={{
+              backgroundImage:
+                "linear-gradient(to bottom, transparent 45%, color-mix(in oklab, var(--card) 55%, transparent) 66%, var(--card) 82%, var(--card) 100%)",
+            }}
+          />
         )}
         {/* GlassTabBar EXATA da biblioteca Liquid Glass: cápsula de vidro
-            + bolha/lente de seleção que pressiona, arrasta e encaixa.
-            Sem overflow/máscara nossa a limitar a bolha. Scroll: agrupa
-            (encolhe, labels desvanecem) a descer; expande a subir. */}
-        <div className={`origin-bottom transition-[transform] duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] transform-gpu motion-reduce:transition-none [&_[role=tab]>span:last-child]:transition-[opacity,transform] [&_[role=tab]>span:last-child]:duration-[450ms] [&_[role=tab]>span:last-child]:ease-[cubic-bezier(0.32,0.72,0,1)] ${navCompact ? "scale-[0.94] translate-y-1 [&_[role=tab]>span:last-child]:opacity-0 [&_[role=tab]>span:last-child]:translate-y-1" : "scale-100 translate-y-0"}`} style={{ ["--tab-bar-accent" as string]: "#2E4A3B" }}>
+            + bolha/lente de seleção que pressiona, arrasta e encaixa
+            (scanner dentro da barra, ao centro). Sem overflow/máscara
+            nossa a limitar a bolha. Scroll proporcional (scrub, ver
+            applyNavProgress): agrupa só-ícones a descer, expande com
+            texto a subir, borda inferior sempre fixa. */}
+        <div
+          ref={navWrapRef}
+          onPointerDownCapture={() => {
+            navHeldRef.current = true;
+          }}
+          onFocusCapture={() => {
+            // Teclado na barra: labels sempre visíveis.
+            if (navProgressRef.current !== 0) {
+              navProgressRef.current = 0;
+              applyNavProgress(0);
+            }
+          }}
+          className="origin-bottom transform-gpu will-change-transform"
+          style={{ ["--tab-bar-accent" as string]: "#2E4A3B" }}
+        >
           <GlassTabBar
             aria-label="Navegação"
             surface="liquid"
