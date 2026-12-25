@@ -1,6 +1,5 @@
 import {
   createFileRoute,
-  Link,
   Outlet,
   useLocation,
   useNavigate,
@@ -13,9 +12,9 @@ import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Camera, Search, User, Sparkles, ShoppingBag } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { PageElastic } from "@/components/page-elastic";
-import { GlassCard } from "@/components/liquid-glass";
+import { GlassTabBar } from "@/components/liquid-glass/glass-tab-bar";
 import { App } from "@capacitor/app";
 import { useTranslation } from "@/lib/strings";
 
@@ -160,157 +159,6 @@ function AppLayout() {
   // Ondulação da barra: o oval desliza com overshoot, a secção ativa sobe
   // e fica mais cheia, as vizinhas sobem um pouco (crista da onda). A ondulação (anel a expandir) só dispara quando
   // a secção muda de facto, não no primeiro render.
-  const reduceMotion = useReducedMotion();
-  const prevTabIdxRef = useRef(currentTabIdx);
-  const tabJustChanged = prevTabIdxRef.current !== currentTabIdx;
-  useEffect(() => {
-    prevTabIdxRef.current = currentTabIdx;
-  }, [currentTabIdx]);
-
-  // Bolha/oval arrastável entre secções: pressionar e arrastar (dedo ou
-  // rato) faz o oval seguir o ponteiro só com transform escrito direto no
-  // DOM (zero re-render por movimento; estado só muda quando a secção mais
-  // próxima muda, para a crista da onda acompanhar). Ao largar, encaixa na
-  // secção mais próxima (transição transform com overshoot) e navega.
-  // Toque simples não passa o limiar e navega pelo Link como antes.
-  // A geometria é lida uma vez no pointerdown; no move não há layout.
-  const navGridRef = useRef<HTMLDivElement>(null);
-  const navOvalRef = useRef<HTMLSpanElement>(null);
-  const navDragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    firstCenter: number;
-    colW: number;
-    grabOffset: number;
-    dragging: boolean;
-    cancelled: boolean;
-  } | null>(null);
-  const navPreviewRef = useRef<number | null>(null);
-  const suppressNavClickRef = useRef(false);
-  const [dragPreviewIdx, setDragPreviewIdx] = useState<number | null>(null);
-  const effectiveTabIdx = dragPreviewIdx ?? currentTabIdx;
-  // Oval base na 1.ª coluna: cada secção = largura do oval + 4px de respiro.
-  const ovalTransform = (idx: number) =>
-    `translate3d(calc(${idx * 100}% + ${idx * 4}px), 0, 0)`;
-
-  const onNavPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isNavVisible || currentTabIdx === -1 || navDragRef.current) return;
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    const grid = navGridRef.current;
-    if (!grid) return;
-    const rect = grid.getBoundingClientRect();
-    const colW = (rect.width - 16) / tabs.length; // px-2 dos dois lados
-    if (colW <= 0) return;
-    const firstCenter = rect.left + 8 + colW / 2;
-    const startIdx = Math.min(
-      tabs.length - 1,
-      Math.max(0, Math.round((e.clientX - firstCenter) / colW)),
-    );
-    navDragRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      firstCenter,
-      colW,
-      // Desvio dentro da secção pressionada: ao arrastar, o oval encaixa
-      // nessa secção e segue o dedo sem salto relativo a ele.
-      grabOffset: e.clientX - (firstCenter + startIdx * colW),
-      dragging: false,
-      cancelled: false,
-    };
-  };
-
-  const onNavPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = navDragRef.current;
-    if (!drag || e.pointerId !== drag.pointerId || drag.cancelled) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    if (!drag.dragging) {
-      if (Math.abs(dx) <= 8) {
-        // Gesto vertical na barra: não arrasta nem navega ao largar.
-        if (Math.abs(dy) > 12) {
-          drag.cancelled = true;
-          suppressNavClickRef.current = true;
-        }
-        return;
-      }
-      if (Math.abs(dx) <= Math.abs(dy)) {
-        drag.cancelled = true;
-        suppressNavClickRef.current = true;
-        return;
-      }
-      drag.dragging = true;
-      suppressNavClickRef.current = true;
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // sem captura: o clique continua suprimido pelo ref
-      }
-      const oval = navOvalRef.current;
-      if (oval) {
-        oval.style.transition = "none";
-        oval.style.willChange = "transform";
-      }
-    }
-    e.preventDefault();
-    const lastCenter = drag.firstCenter + (tabs.length - 1) * drag.colW;
-    const center = Math.min(
-      lastCenter,
-      Math.max(drag.firstCenter, e.clientX - drag.grabOffset),
-    );
-    const oval = navOvalRef.current;
-    if (oval) {
-      oval.style.transform = `translate3d(${center - drag.firstCenter}px, 0, 0) scale(1.05)`;
-    }
-    const nearest = Math.round((center - drag.firstCenter) / drag.colW);
-    if (nearest !== navPreviewRef.current) {
-      navPreviewRef.current = nearest;
-      setDragPreviewIdx(nearest);
-      router.preloadRoute({ to: tabs[nearest].to }).catch(() => {});
-    }
-  };
-
-  const endNavDrag = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
-    const drag = navDragRef.current;
-    if (!drag || e.pointerId !== drag.pointerId) return;
-    navDragRef.current = null;
-    navPreviewRef.current = null;
-    setDragPreviewIdx(null);
-    if (!drag.dragging) {
-      // Toque simples: o Link navega como antes. Se foi gesto vertical
-      // cancelado, o clique é suprimido e o ref liberta logo a seguir.
-      if (suppressNavClickRef.current) {
-        window.setTimeout(() => {
-          suppressNavClickRef.current = false;
-        }, 80);
-      }
-      return;
-    }
-    const lastCenter = drag.firstCenter + (tabs.length - 1) * drag.colW;
-    const center = Math.min(
-      lastCenter,
-      Math.max(drag.firstCenter, e.clientX - drag.grabOffset),
-    );
-    const nearest = cancelled
-      ? currentTabIdx
-      : Math.round((center - drag.firstCenter) / drag.colW);
-    const oval = navOvalRef.current;
-    if (oval) {
-      // Repor a transição antes do transform final: encaixe com overshoot
-      // a partir de onde o dedo largou. O style prop do React tem o mesmo
-      // valor final quando a rota muda, por isso não há salto.
-      oval.style.transition = "";
-      oval.style.willChange = "";
-      oval.style.transform = ovalTransform(nearest);
-    }
-    window.setTimeout(() => {
-      suppressNavClickRef.current = false;
-    }, 80);
-    if (!cancelled && nearest !== currentTabIdx) {
-      navigate({ to: tabs[nearest].to });
-    }
-  };
 
   // Barra que agrupa com o scroll: a descer na página (conteúdo a subir)
   // encolhe e mostra só ícones; a voltar para cima ou no topo, os ícones
@@ -344,10 +192,10 @@ function AppLayout() {
         } else if (y - anchorY > 28) {
           anchorY = y;
           // Nunca agrupar a meio do arrasto da bolha.
-          if (!navDragRef.current?.dragging) setNavCompactMode(true);
+          setNavCompactMode(true);
         } else if (anchorY - y > 18) {
           anchorY = y;
-          if (!navDragRef.current?.dragging) setNavCompactMode(false);
+          setNavCompactMode(false);
         }
       });
     };
@@ -604,190 +452,36 @@ function AppLayout() {
         </div>
       </main>
 
-      {/* Barra de navegação inferior em Liquid Glass real (biblioteca
-          liquid-glass): UMA só superfície GlassCard para a barra inteira
-          (nada de uma instância por aba, para não travar), live desligado.
-          Proporção 70% branco / 20% preto / 10% verde existente (#2E4A3B):
-          vidro branco translúcido, ícones+labels pretos, verde só no oval
-          e no ícone/label ativos (scanner incluído, sem círculo atrás).
-          A descer na página agrupa (só ícones), a subir/no topo expande.
-          Ancorada em baixo, alinhada
-          com a coluna de 500px, safe-area no respiro inferior.
-          Clicável sempre: fixed z-40 (acima do conteúdo elástico, que
-          fica em z-0, e do indicador de refresh z-30 pointer-events-none;
-          só diálogos z-50 a cobrem, de propósito) e pointer-events-auto
-          explícito — o animate acima só o desliga no chat, onde a barra
-          está escondida fora do ecrã. touch-manipulation evita o atraso
-          de double-tap-zoom nos toques nas abas. */}
+      {/* Barra inferior: GlassTabBar exata da biblioteca Liquid Glass. */}
       <motion.nav
         initial={false}
-        animate={{
-          y: isNavVisible ? 0 : 160,
-          opacity: isNavVisible ? 1 : 0,
-          pointerEvents: isNavVisible ? "auto" : "none",
-        }}
-        transition={{
-          type: "spring",
-          stiffness: 400,
-          damping: 32,
-          mass: 0.45,
-        }}
-        className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[500px] touch-manipulation transform-gpu"
+        animate={{ y: isNavVisible ? 0 : 160, opacity: isNavVisible ? 1 : 0, pointerEvents: isNavVisible ? "auto" : "none" }}
+        transition={{ type: "spring", stiffness: 400, damping: 32, mass: 0.45 }}
+        className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[500px] touch-manipulation transform-gpu px-3"
+        style={{ paddingBottom: "calc(var(--android-nav-bottom, 12px) + env(safe-area-inset-bottom, 0px))" }}
       >
-        {/* Desfoque subtil em gradiente na borda superior: o conteúdo que
-            passa por baixo da barra desfoca e clareia (branco 70%) ao
-            aproximar-se, sem faixa dura. Backdrop blur leve (5px) mascarado
-            a desvanecer para cima; fora do chat (barra escondida, zero
-            custo) e pointer-events-none (nunca bloqueia toques). */}
+        {/* Blur ATRÁS da barra, a subir um pouco acima dela: só
+            backdrop-blur mascarado em gradiente suave (sem fundo/cor,
+            sem linha delimitadora) — funciona igual em fundo preto. */}
         {!isChatRoute && (
-          <div
-            aria-hidden="true"
-            style={{
-              backdropFilter: "blur(5px)",
-              WebkitBackdropFilter: "blur(5px)",
-              maskImage: "linear-gradient(to top, black 0%, transparent 100%)",
-              WebkitMaskImage:
-                "linear-gradient(to top, black 0%, transparent 100%)",
-            }}
-            className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-white/45 via-white/15 to-transparent"
-          />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(100%+56px)] transform-gpu backdrop-blur-[6px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_38%,black_72%,black_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_38%,black_72%,black_100%)]" />
         )}
-        <GlassCard
-          surface="liquid"
-          tint={0.72}
-          blur={6}
-          style={{
-            paddingBottom:
-              "calc(var(--android-nav-bottom, 12px) + env(safe-area-inset-bottom, 0px))",
-          }}
-          className="w-full max-w-full overflow-hidden rounded-t-[24px] rounded-b-none border-t border-black/[0.08] text-black shadow-[0_-10px_28px_rgba(0,0,0,0.08)]"
-        >
-          <div
-            ref={navGridRef}
-            onPointerDown={onNavPointerDown}
-            onPointerMove={onNavPointerMove}
-            onPointerUp={(e) => endNavDrag(e, false)}
-            onPointerCancel={(e) => endNavDrag(e, true)}
-            onClickCapture={(e) => {
-              if (suppressNavClickRef.current) {
-                e.preventDefault();
-                e.stopPropagation();
-                suppressNavClickRef.current = false;
-              }
-            }}
-            onDragStart={(e) => e.preventDefault()}
-            className={`relative z-10 grid w-full touch-none grid-cols-5 items-start px-2 pt-2 select-none transition-[height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] [-webkit-tap-highlight-color:transparent] motion-reduce:transition-none ${
-              navCompact ? "h-11" : "h-[67px]"
-            }`}
-          >
-            {/* Oval do ativo, único para a barra: zona mais cheia atrás de
-                ícone+label. Desliza com overshoot ao mudar de secção e é
-                arrastável entre secções (transform direto no DOM durante
-                o arrasto, encaixe na mais próxima ao largar). Igual em
-                todas as secções, scanner incluído. O anel expande e
-                desvanece uma vez ao mudar de secção (ondulação). */}
-            {currentTabIdx !== -1 && (
-              <span
-                ref={navOvalRef}
-                aria-hidden="true"
-                style={{ transform: ovalTransform(currentTabIdx) }}
-                className={`pointer-events-none absolute top-2 bottom-0 left-[10px] z-0 w-[calc((100%-16px)/5-4px)] rounded-full ring-1 transition-transform duration-[380ms] ease-[cubic-bezier(0.34,1.35,0.64,1)] transform-gpu motion-reduce:transition-none ${
-                  dragPreviewIdx !== null
-                    ? "bg-primary/[0.14] ring-primary/25"
-                    : "bg-primary/10 ring-primary/15"
-                }`}
-              >
-                {tabJustChanged && !reduceMotion && (
-                  <motion.span
-                    aria-hidden="true"
-                    key={loc.pathname}
-                    initial={{ scale: 0.82, opacity: 0.45 }}
-                    animate={{ scale: 1.14, opacity: 0 }}
-                    transition={{ duration: 0.55, ease: "easeOut" }}
-                    className="pointer-events-none absolute inset-0 rounded-full border border-primary/35"
-                  />
-                )}
-              </span>
-            )}
-            {tabs.map(({ to, Icon, label }, idx) => {
-              const active =
-                loc.pathname.startsWith(to) ||
-                (to === "/perfil" && loc.pathname.startsWith("/diario"));
-              // Crista da onda: ativa sobe e enche, vizinhas sobem um
-              // bocadinho, resto fica. Só transform/opacity, com overshoot
-              // suave (cubic-bezier elástico) — só transform/opacity nas
-              // abas; o vidro é a única superfície GlassCard da barra.
-              const highlighted = idx === effectiveTabIdx;
-              const distance =
-                effectiveTabIdx === -1 ? 99 : Math.abs(idx - effectiveTabIdx);
-              const lift =
-                distance === 0
-                  ? "-translate-y-[3px] scale-110"
-                  : distance === 1
-                    ? "-translate-y-px scale-[1.04]"
-                    : "translate-y-0 scale-100";
-              const liftTransition =
-                "transition-[transform,translate,scale,box-shadow] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] transform-gpu motion-reduce:transition-none";
-              return (
-                <Link
-                  key={to}
-                  to={to}
-                  preload="intent"
-                  onMouseEnter={() => {
-                    if (to === "/buscar") router.preloadRoute({ to: "/buscar" });
-                  }}
-                  onTouchStart={() => {
-                    if (to === "/buscar") router.preloadRoute({ to: "/buscar" });
-                  }}
-                  aria-label={label}
-                  aria-current={active ? "page" : undefined}
-                  className={`group relative z-10 flex flex-col items-center gap-1 rounded-2xl px-1 py-1 outline-none transition-transform duration-150 transform-gpu focus-visible:ring-2 focus-visible:ring-primary/50 ${
-                    dragPreviewIdx !== null ? "" : "active:scale-95"
-                  }`}
-                >
-                  <span
-                    className={`relative z-10 grid h-7 w-12 place-items-center ${liftTransition} ${lift}`}
-                  >
-                    <Icon
-                      className={`block size-[22px] transition-[color,transform,translate,scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] transform-gpu motion-reduce:transition-none ${
-                        navCompact ? "scale-110" : "scale-100"
-                      } ${
-                        highlighted ? "text-primary" : "text-black/55 group-hover:text-black"
-                      }`}
-                      strokeWidth={highlighted ? 2.6 : 2.1}
-                    />
-                  </span>
-                  <span
-                    aria-hidden={navCompact || undefined}
-                    className={`relative z-10 max-w-full truncate text-[11px] leading-none transition-[color,transform,translate,scale,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] transform-gpu motion-reduce:transition-none ${
-                      navCompact
-                        ? "translate-y-1.5 scale-95 opacity-0"
-                        : highlighted
-                          ? "-translate-y-px scale-105 opacity-100"
-                          : "translate-y-0 scale-100 opacity-100"
-                    } ${
-                      highlighted
-                        ? "font-semibold text-primary"
-                        : "font-medium text-black/55 group-hover:text-black"
-                    }`}
-                  >
-                    {label}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={`relative z-10 size-1 rounded-full transition-[transform,translate,scale,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] transform-gpu motion-reduce:transition-none ${
-                      navCompact
-                        ? "translate-y-1.5 opacity-0"
-                        : highlighted
-                          ? "translate-y-0 bg-primary opacity-100"
-                          : "translate-y-0 bg-transparent opacity-0"
-                    }`}
-                  />
-                </Link>
-              );
-            })}
-          </div>
-        </GlassCard>
+        {/* GlassTabBar EXATA da biblioteca Liquid Glass: cápsula de vidro
+            + bolha/lente de seleção que pressiona, arrasta e encaixa.
+            Sem overflow/máscara nossa a limitar a bolha. Scroll: agrupa
+            (encolhe, labels desvanecem) a descer; expande a subir. */}
+        <div className={`origin-bottom transition-[transform] duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] transform-gpu motion-reduce:transition-none [&_[role=tab]>span:last-child]:transition-[opacity,transform] [&_[role=tab]>span:last-child]:duration-[450ms] [&_[role=tab]>span:last-child]:ease-[cubic-bezier(0.32,0.72,0,1)] ${navCompact ? "scale-[0.94] translate-y-1 [&_[role=tab]>span:last-child]:opacity-0 [&_[role=tab]>span:last-child]:translate-y-1" : "scale-100 translate-y-0"}`} style={{ ["--tab-bar-accent" as string]: "#2E4A3B" }}>
+          <GlassTabBar
+            aria-label="Navegação"
+            surface="liquid"
+            lens="liquid"
+            tint={0.72}
+            blur={6}
+            value={currentTabIdx === -1 ? tabs[2].to : tabs[currentTabIdx].to}
+            onValueChange={(to) => { if (to !== loc.pathname) navigate({ to }); }}
+            items={tabs.map(({ to, label, Icon }) => ({ value: to, label, icon: <Icon className="size-[22px]" strokeWidth={2.2} /> }))}
+          />
+        </div>
       </motion.nav>
     </div>
   );
