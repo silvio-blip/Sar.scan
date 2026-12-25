@@ -34,21 +34,21 @@ import { RoutePageSkeleton } from "./page-skeleton";
 //   gravidade dos elementos), barra intacta, sem spin nem reload.
 // Quem usa pode desligar com a prop `disabled`; no shell está ativo em
 // todas as rotas, scanner e chat incluídos.
-export const ELASTIC_RELOAD_THRESHOLD = 56; // px de esticão (já com damping)
+export const ELASTIC_RELOAD_THRESHOLD = 34; // limiar proporcional ao damping pesado (intenção bruta mantém-se) // px de esticão (já com damping)
 // Intenção clara (Zerox): toquezinho rápido/quase sem puxar NUNCA dispara
 // mão/refresh. Exige distância bruta real além da extremidade E tempo
 // mínimo engatado (ou distância muito grande, puxão rápido intencional).
 export const PULL_INTENT_MIN_RAW_PX = 118;
 export const PULL_INTENT_FAST_RAW_PX = 165;
 export const PULL_INTENT_MIN_MS = 110;
-const MAX_STRETCH = 150;
-const DAMPING = 0.55;
+const MAX_STRETCH = 72;
+const DAMPING = 0.32; // pesado: dedo anda muito, página mexe pouco
 const DIRECTION_LOCK_PX = 6;
 
 export function rubberBand(delta: number) {
   const sign = Math.sign(delta);
   const abs = Math.abs(delta) * DAMPING;
-  return sign * (abs > MAX_STRETCH ? MAX_STRETCH + (abs - MAX_STRETCH) * 0.15 : abs);
+  return sign * (abs > MAX_STRETCH ? MAX_STRETCH + (abs - MAX_STRETCH) * 0.06 : abs);
 }
 
 // Deformação de tecido (referência em vídeo do Zerox, 2026-12-25): puxar
@@ -65,14 +65,14 @@ export function useClothTransform(y: MotionValue<number>) {
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const stretch = (v: number) => Math.min(Math.abs(v), MAX_STRETCH);
-  const translateY = useTransform(y, (v) => (reduced ? v : v * 0.72));
-  const scaleY = useTransform(y, (v) => (reduced ? 1 : 1 + stretch(v) * 0.00045));
+  const translateY = useTransform(y, (v) => (reduced ? v : v * 0.55));
+  const scaleY = useTransform(y, (v) => (reduced ? 1 : 1 + stretch(v) * 0.00007));
   const scaleX = useTransform(y, (v) => (reduced ? 1 : 1 - stretch(v) * 0.00018));
   const rotateX = useTransform(y, (v) =>
-    reduced ? 0 : Math.max(-3, Math.min(3, -v * 0.02)),
+    reduced ? 0 : Math.max(-1.2, Math.min(1.2, -v * 0.008)),
   );
   const skewX = useTransform(velocity, (v) =>
-    reduced ? 0 : Math.max(-2.5, Math.min(2.5, v * -0.0015)),
+    reduced ? 0 : Math.max(-0.8, Math.min(0.8, v * -0.0006)),
   );
   const transformOrigin = useTransform(y, (v) => (v >= 0 ? "50% 0%" : "50% 100%"));
   return {
@@ -88,7 +88,7 @@ export function useClothTransform(y: MotionValue<number>) {
 
 // Mola do tecido: subamortecida de propósito — ao largar, o pano volta,
 // passa ligeiramente do sítio e assenta com uma ondulação curta.
-export const CLOTH_SPRING = { type: "spring", stiffness: 260, damping: 19, mass: 0.9 } as const;
+export const CLOTH_SPRING = { type: "spring", stiffness: 110, damping: 24, mass: 1.2 } as const; // calma, quase sem overshoot
 
 // Mãozinha da criatura — animação APROVADA na prévia (Zerox, 2026-12-25,
 // workspace/sar-scan/preview-hand/index.html), aplicada tal e qual em
@@ -221,11 +221,11 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
     return {
       el,
       // Diferença clara (referência): topo move quase tudo, fundo ~62%.
-      f: 1 - 0.38 * depth,
+      f: 1 - 0.22 * depth,
       depth,
       // Fase: fundo começa ~110ms depois do topo — quando o topo já
       // desce/assenta, o fundo ainda está a subir (efeito dinâmico).
-      delayMs: depth * 110,
+      delayMs: depth * 60,
       pos: 0,
       vel: 0,
       origTransform: el.style.transform,
@@ -298,9 +298,9 @@ export function PageElastic({
 
   // Transform da página como na prévia: translateY(D*0,86) + scale de
   // tecido subtil, origem no topo ao puxar para baixo (fundo ao contrário).
-  const pageY = useTransform(y, (v) => v * 0.86);
-  const pageScaleY = useTransform(y, (v) => 1 + Math.min(Math.abs(v) / 900, 0.05));
-  const pageScaleX = useTransform(y, (v) => 1 - Math.min(Math.abs(v) / 900, 0.05) * 0.4);
+  const pageY = useTransform(y, (v) => v * 0.58);
+  const pageScaleY = useTransform(y, (v) => 1 + Math.min(Math.abs(v) / 2400, 0.018));
+  const pageScaleX = useTransform(y, (v) => 1 - Math.min(Math.abs(v) / 2400, 0.018) * 0.4);
   const pageOrigin = useTransform(y, (v) => (v >= 0 ? "50% 0%" : "50% 100%"));
   // Transform DIRETO no DOM do wrapper (não só MotionValue->motion.div):
   // garante que o esticão aparece mesmo onde o binding do motion era
@@ -310,10 +310,10 @@ export function PageElastic({
     y.set(v);
     const el = wrapRef.current;
     if (!el) return;
-    const s = Math.min(Math.abs(v) / 900, 0.05);
+    const s = Math.min(Math.abs(v) / 2400, 0.018);
     el.style.transformOrigin = v >= 0 ? "50% 0%" : "50% 100%";
     el.style.transform =
-      v === 0 ? "" : `translateY(${(v * 0.86).toFixed(2)}px) scale(${(1 - s * 0.4).toFixed(4)}, ${(1 + s).toFixed(4)})`;
+      v === 0 ? "" : `translateY(${(v * 0.58).toFixed(2)}px) scale(${(1 - s * 0.4).toFixed(4)}, ${(1 + s).toFixed(4)})`;
   };
 
   // Física de gravidade: corre enquanto há gesto/refresh ou elementos a
@@ -341,30 +341,30 @@ export function PageElastic({
         // Gravidade/peso: frente rígida e quase criticamente amortecida
         // (chega e para primeiro); atrás mais macia/pesada e subamortecida
         // (atrasa, passa um pouco e assenta depois, como peso real).
-        const stiffness = (42 + 258 * g.f) / g.weight;
+        const stiffness = (30 + 120 * g.f) / g.weight;
         // Todos subamortecidos q.b. para passar um bocadinho do sítio e
         // descer/assentar; frente menos (para primeiro), trás mais.
-        const dampingRatio = 0.5 + 0.24 * g.f; // frente ~0,74, trás ~0,65
-        const gTarget = g.f * delayedTarget(g.delayMs);
+        const dampingRatio = 0.82 + 0.14 * g.f; // quase crítico: assenta sem balançar
+        const gTarget = (0.66 - 0.16 * g.depth) * delayedTarget(g.delayMs); // amplitude subtil à volta da página (0,58)
         const damping = 2 * Math.sqrt(stiffness * g.weight) * dampingRatio;
         // Subpassos: estável mesmo com frame lento, sem saltos.
         const steps = 3;
         const h = dt / steps;
         for (let i = 0; i < steps; i++) {
           const acc = (stiffness * (gTarget - g.pos) - damping * g.vel) / g.weight;
-          g.vel = Math.max(-1400, Math.min(1400, g.vel + acc * h));
+          g.vel = Math.max(-600, Math.min(600, g.vel + acc * h));
           g.pos += g.vel * h;
           // Passa só um bocadinho do sítio (overshoot natural da
           // referência: sobe ligeiramente além e desce), nunca muito:
           // teto suave de 7-15px além do alvo/página, conforme fundo.
-          const over = 7 + 8 * g.depth;
-          const hi = Math.max(0, targetD) + over;
-          const lo = Math.min(0, targetD) - over;
+          const over = 2 + 3 * g.depth;
+          const hi = Math.max(0, targetD * 0.72) + over;
+          const lo = Math.min(0, targetD * 0.72) - over;
           if (g.pos > hi) { g.pos = hi; g.vel = Math.min(g.vel, 0); }
           else if (g.pos < lo) { g.pos = lo; g.vel = Math.max(g.vel, 0); }
         }
         g.el.style.willChange = "transform";
-        const offset = g.pos - targetD * 0.86;
+        const offset = g.pos - targetD * 0.58;
         // Compõe com transform original (motion/secções) em vez de apagar.
         g.el.style.transform = g.origTransform
           ? `${g.origTransform} translateY(${offset.toFixed(2)}px)`
@@ -660,7 +660,7 @@ export function PageElastic({
           const t0 = performance.now();
           const stepSettle = (now: number) => {
             if (refreshGen.current !== gen) return;
-            const u = Math.min((now - t0) / 950, 1);
+            const u = Math.min((now - t0) / 1300, 1);
             const e = 1 - Math.pow(1 - u, 3);
             setY(from * (1 - e));
             kickPhysics();
@@ -682,7 +682,7 @@ export function PageElastic({
             // exibido (HAND_Y em frames de 320px => x4 em 1280).
             const handDeltaPx =
               (133 - handYAt(t)) * 4 * ((video?.clientHeight || 388) / 1280);
-            setY(releasedY - handDeltaPx);
+            setY(releasedY - handDeltaPx * 0.45); // subida suave, sem abanar o ecrã
           } else {
             done = true;
             settle();
