@@ -1110,7 +1110,7 @@ export function ScannerPage() {
                   <button
                     key={`${f.nome}-${i}`}
                     type="button"
-                    style={{ ["--card-delay" as string]: `${i * 45}ms` }}
+                    style={{ ["--card-delay" as string]: `${Math.min(i, 6) * 12}ms` }}
                     onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPickedOrigin({ left: r.left, top: r.top, width: r.width, height: r.height }); setPicked(f); }}
                     className="scroll-card-in glass-card group relative flex aspect-[4/5] w-full flex-col overflow-hidden rounded-[26px]! p-3 text-left active:scale-[.97]"
                   >
