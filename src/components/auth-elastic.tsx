@@ -17,7 +17,7 @@ import { CLOTH_SPRING, TOP_SPRING, ELASTIC_RELOAD_THRESHOLD, rubberBand, useClot
 // Limiar e rubber-band partilhados com o PageElastic (páginas internas).
 const RELOAD_THRESHOLD = ELASTIC_RELOAD_THRESHOLD;
 
-export function AuthElastic({ children }: { children: ReactNode }) {
+export function AuthElastic({ children, pullRefresh = true }: { children: ReactNode; pullRefresh?: boolean }) {
   const y = useMotionValue(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ startY: number; active: boolean; pulling: boolean } | null>(null);
@@ -66,6 +66,10 @@ export function AuthElastic({ children }: { children: ReactNode }) {
       const delta = e.touches[0].clientY - g.startY;
       const atTop = el.scrollTop <= 0;
       const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+      // Login (pullRefresh=false): sem arrastar para baixo/atualizar —
+      // bloqueia só o pull-refresh nativo, sem esticar; fica só o
+      // elástico subtil ao arrastar para cima já no limite (fundo).
+      if (!pullRefresh && delta > 0 && atTop) { e.preventDefault(); return; }
       // Só estica nas extremidades; no meio, o scroll interno é normal.
       if ((delta > 0 && atTop) || (delta < 0 && atBottom)) {
         if (Math.abs(delta) > 8) g.pulling = true;
@@ -85,7 +89,7 @@ export function AuthElastic({ children }: { children: ReactNode }) {
       gesture.current = null;
       if (!g?.pulling) return;
       if (Math.abs(y.get()) > 8) suppressClickUntil = Date.now() + 350;
-      if (y.get() >= RELOAD_THRESHOLD) {
+      if (pullRefresh && y.get() >= RELOAD_THRESHOLD) {
         // Sem reload: puxa sessão/perfil e queries ativas do servidor,
         // indicador a pulsar um instante e a página volta com spring.
         refreshingRef.current = true;
@@ -123,11 +127,12 @@ export function AuthElastic({ children }: { children: ReactNode }) {
       window.removeEventListener("touchend", endGesture);
       window.removeEventListener("touchcancel", endGesture);
     };
-  }, [y, queryClient]);
+  }, [y, queryClient, pullRefresh]);
 
   return (
     <div className="relative h-dvh w-full overflow-hidden overscroll-none bg-black text-white">
-      {/* Indicador discreto de atualizar ao puxar para baixo */}
+      {/* Indicador discreto de atualizar ao puxar para baixo (sem ele no login) */}
+      {pullRefresh && (
       <motion.div
         aria-hidden="true"
         style={{ opacity: refreshing ? 1 : indicatorOpacity }}
@@ -137,6 +142,7 @@ export function AuthElastic({ children }: { children: ReactNode }) {
           <RefreshCw className={`size-5 ${refreshing ? "animate-pulse motion-reduce:animate-none" : ""}`} />
         </motion.span>
       </motion.div>
+      )}
       <motion.div
         ref={scrollRef}
         style={cloth}

@@ -1,11 +1,9 @@
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
 import nodemailer from "nodemailer";
 import { randomInt, createHash, timingSafeEqual } from "crypto";
-import { GoogleGenAI } from "@google/genai";
 
 import { loadEnv } from "./env-loader.server.js";
-import { generateContentWithOptimalModel } from "./gemini-client.server.js";
-import { visionJsonCall } from "./ai-rotation.server.js";
+import { visionJsonCall, textCall } from "./ai-rotation.server.js";
 import { getAiKey } from "./ai-keys.server.js";
 
 // Garantir que as variáveis do .env estão carregadas
@@ -42,22 +40,6 @@ function cleanApiKey(val: string | undefined | null): string | null {
     return null;
   }
   return cleaned;
-}
-
-let _cachedKey: string | null = null;
-async function getGeminiKey() {
-  if (_cachedKey) return _cachedKey;
-
-  const key = cleanApiKey(await getAiKey("GEMINI_API_KEY"));
-  if (key) {
-    _cachedKey = key;
-    return key;
-  }
-
-  console.error("[Edge] GEMINI_API_KEY não configurada no servidor.");
-  throw new Error(
-    "Chave Gemini não configurada. Defina GEMINI_API_KEY nas variáveis de ambiente do servidor.",
-  );
 }
 
 async function getGroqKey() {
@@ -192,17 +174,15 @@ async function geminiCall(opts: {
   responseSchema?: unknown;
   maxTokens?: number;
 }) {
-  const { response, modelUsed } = await generateContentWithOptimalModel({
-    contents: opts.contents as any,
-    systemInstruction: opts.systemInstruction,
-    responseSchema: opts.responseSchema,
-    responseMimeType: opts.responseSchema ? "application/json" : undefined,
-    maxOutputTokens: opts.maxTokens ?? 1024,
-  });
-
-  console.log(`[geminiCall] Sucesso utilizando modelo otimizado: ${modelUsed}`);
-  const text = response.text ?? "";
-  return { text, raw: response };
+  // Nome antigo mantido; já NÃO chama Gemini direto: rotação de texto
+  // Mistral -> Cloudflare -> OpenRouter -> Gemini (último).
+  const history = opts.contents.slice(0,-1).map(c=>({role:c.role==="model"?"assistant":"user",content:c.parts.map((x:any)=>x.text??"").join("")})).filter(h=>h.content);
+  const last = opts.contents[opts.contents.length-1];
+  const prompt = (last?.parts??[]).map((x:any)=>x.text??"").join("") + (opts.responseSchema?`
+Responde só JSON conforme schema: ${JSON.stringify(opts.responseSchema)}`:"");
+  const {text,provider}=await textCall({prompt,systemInstruction:opts.systemInstruction,history,maxTokens:opts.maxTokens??1024,json:!!opts.responseSchema});
+  console.log(`[AI] texto via ${provider}`);
+  return { text, raw: null };
 }
 
 const ALIMENTOS_SCHEMA = {
@@ -465,7 +445,7 @@ DIRETRIZES DE ESCOPO ABSOLUTAS (OBRIGATÓRIO):
       console.log("[Nutrition Chat] Resposta obtida via Groq com sucesso.");
     } catch (groqErr: any) {
       console.warn(
-        "[Nutrition Chat] Groq falhou ou indisponível, fallback automático para Gemini:",
+        "[Nutrition Chat] Groq falhou ou indisponível, fallback automático para rotação de texto:",
         groqErr?.message,
       );
       const geminiRes = await geminiCall({ systemInstruction, contents });

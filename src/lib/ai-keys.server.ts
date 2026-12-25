@@ -45,10 +45,13 @@ async function loadDbKeys(): Promise<Record<string, string>> {
       if (row.key && v) keys[row.key] = v;
     }
     cache = { keys, at: Date.now() };
+    console.log("[AI Keys] chaves na BD:", Object.keys(keys).sort().join(",") || "(nenhuma)");
     return keys;
-  } catch {
-    // Tabela/RPC ainda não aplicados: fallback silencioso para ambiente.
-    cache = { keys: {}, at: Date.now() };
+  } catch (err: any) {
+    // NUNCA silencioso: sem isto a rotação caía só para GEMINI_API_KEY
+    // antiga do ambiente e parecia que as chaves novas não existiam.
+    console.error("[AI Keys] RPC get_ai_provider_keys falhou:", err?.message || err);
+    cache = { keys: {}, at: Date.now() - TTL_MS + 5000 };
     return {};
   }
 }

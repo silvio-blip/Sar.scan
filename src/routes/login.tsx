@@ -96,7 +96,7 @@ function LoginPage() {
   };
 
   return (
-    <AuthElastic>
+    <AuthElastic pullRefresh={false}>
       {/* Planeta na metade superior, a desvanecer para o preto do meio */}
       <motion.div
         aria-hidden="true"

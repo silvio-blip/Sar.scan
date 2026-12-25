@@ -71,6 +71,7 @@ async function openAiCompatibleVision(opts: {
   });
 
   const res = await fetch(opts.url, {
+    signal: AbortSignal.timeout(45000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -119,7 +120,7 @@ const providers: Provider[] = [
     name: "cloudflare",
     model: async () =>
       (await getAiKey("CLOUDFLARE_VISION_MODEL")) ||
-      "@cf/meta/llama-3.2-11b-vision-instruct",
+      "@cf/meta/llama-4-scout-17b-16e-instruct",
     configured: async () =>
       !!(await getAiKey("CLOUDFLARE_API_TOKEN")) &&
       !!(await getAiKey("CLOUDFLARE_ACCOUNT_ID")),
@@ -131,7 +132,7 @@ const providers: Provider[] = [
         apiKey: (await getAiKey("CLOUDFLARE_API_TOKEN"))!,
         model:
           (await getAiKey("CLOUDFLARE_VISION_MODEL")) ||
-          "@cf/meta/llama-3.2-11b-vision-instruct",
+          "@cf/meta/llama-4-scout-17b-16e-instruct",
         params,
       }),
   },
@@ -225,4 +226,36 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
       ? `Todos os fornecedores de IA falharam (${errors.join(" | ")}). Tente novamente em alguns instantes.`
       : "Nenhum fornecedor de IA configurado. Defina MISTRAL_API_KEY, CLOUDFLARE_API_TOKEN+CLOUDFLARE_ACCOUNT_ID, OPENROUTER_API_KEY ou GEMINI_API_KEY na tabela privada private.ai_provider_keys ou nas variáveis de ambiente do servidor.",
   );
+}
+
+
+/** Texto (chat/busca): Mistral -> Cloudflare -> OpenRouter -> Gemini. */
+export async function textCall(params:{prompt:string;systemInstruction?:string;history?:Array<{role:string;content:string}>;maxTokens?:number;json?:boolean}):Promise<{text:string;provider:string}>{
+ const msgs:any[]=[]; if(params.systemInstruction)msgs.push({role:"system",content:params.systemInstruction});
+ for(const h of params.history??[])msgs.push(h); msgs.push({role:"user",content:params.prompt});
+ const provs=[
+  {name:"mistral",key:"MISTRAL_API_KEY" as const,url:"https://api.mistral.ai/v1/chat/completions",model:"mistral-small-latest"},
+  {name:"cloudflare",key:"CLOUDFLARE_API_TOKEN" as const,url:"",model:"@cf/meta/llama-4-scout-17b-16e-instruct"},
+  {name:"openrouter",key:"OPENROUTER_API_KEY" as const,url:"https://openrouter.ai/api/v1/chat/completions",model:"google/gemma-3-27b-it:free"},
+ ];
+ const errors:string[]=[];
+ for(const pr of provs){
+  const key=await getAiKey(pr.key); if(!key){errors.push(pr.name+": sem chave");continue;}
+  let url=pr.url;
+  if(pr.name==="cloudflare"){const acc=await getAiKey("CLOUDFLARE_ACCOUNT_ID"); if(!acc){errors.push("cloudflare: sem account");continue;} url=`https://api.cloudflare.com/client/v4/accounts/${acc}/ai/v1/chat/completions`;}
+  try{
+   const res=await fetch(url,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Content-Type":"application/json",Authorization:`Bearer ${key}`},body:JSON.stringify({model:pr.model,messages:msgs,temperature:0.4,max_tokens:params.maxTokens??1024,...(params.json?{response_format:{type:"json_object"}}:{})})});
+   if(!res.ok)throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0,200)}`);
+   const j:any=await res.json(); const text=j.choices?.[0]?.message?.content??"";
+   if(!text)throw new Error("resposta vazia");
+   console.log(`[AI Rotation] Texto via ${pr.name}`); return{text:typeof text==="string"?text:JSON.stringify(text),provider:pr.name};
+  }catch(e:any){errors.push(`${pr.name}: ${String(e?.message||e).slice(0,160)}`);console.warn("[AI Rotation] texto",pr.name,"falhou:",e?.message||e);}
+ }
+ // Gemini só último, se chave existir
+ if(await getAiKey("GEMINI_API_KEY")){
+  try{const{response}=await generateContentWithOptimalModel({contents:[...(params.history??[]).map(h=>({role:h.role==="assistant"?"model":"user",parts:[{text:h.content}]})),{role:"user",parts:[{text:params.prompt}]}],systemInstruction:params.systemInstruction,responseMimeType:params.json?"application/json":undefined,maxOutputTokens:params.maxTokens??1024});
+  const text=response.text??""; if(text)return{text,provider:"gemini"}; errors.push("gemini: vazio");
+  }catch(e:any){errors.push(`gemini: ${String(e?.message||e).slice(0,160)}`);}
+ } else errors.push("gemini: sem chave");
+ throw new Error(`Todos os fornecedores de IA falharam (${errors.join(" | ")})`);
 }

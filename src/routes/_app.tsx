@@ -36,9 +36,8 @@ function usePrefetchPopularFoods(enabled: boolean) {
             .limit(100);
           if (cached && cached.length >= 50)
             return cached.map((c) => ({ ...c, porcao: "1 porção" }));
-          const { data } = await supabase.functions.invoke("search-food-ai", {
-            body: { mode: "popular" },
-          });
+          const { invokeEdge } = await import("@/lib/edge-proxy.functions");
+          const data: any = await invokeEdge({ name: "search-food-ai", body: { mode: "popular" } });
           return data?.alimentos ?? [];
         },
       });
