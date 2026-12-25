@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import React, { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
+import { signInWithProvider, type SocialProvider } from "@/lib/oauth";
 import { Loader2, Mail, Lock, UserPlus, User, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { motion } from "motion/react";
@@ -13,9 +14,43 @@ export const Route = createFileRoute("/signup")({ component: SignupPage });
 
 // Mesma família visual da página inicial/login (Zerox, 2026-12-25):
 // fundo preto, planeta na metade superior a desvanecer para preto,
-// "Sar Scan" escrito letra a letra slow, elementos a encaixar um a um,
+// "Sar Scan" escrito letra a letra rápida, elementos a encaixar um a um,
 // campos escuros translúcidos e botão principal pill. Só apresentação:
 // campos, validações e chamadas Supabase ficam exatamente como estavam.
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.2 3.7-8.8z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5l-3.9 3C3.3 21.3 7.3 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4l-3.9-3C.5 8.2 0 10 0 12s.5 3.8 1.3 5.4l3.9-3z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.6l3.9 3c.9-2.8 3.6-4.9 6.8-4.9z"
+      />
+    </svg>
+  );
+}
+
+function MicrosoftIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
+      <rect x="2" y="2" width="9.5" height="9.5" fill="#F25022" />
+      <rect x="12.5" y="2" width="9.5" height="9.5" fill="#7FBA00" />
+      <rect x="2" y="12.5" width="9.5" height="9.5" fill="#00A4EF" />
+      <rect x="12.5" y="12.5" width="9.5" height="9.5" fill="#FFB900" />
+    </svg>
+  );
+}
+
 const PLANET_IMAGE = "/assets/planet-login.svg";
 const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -29,6 +64,17 @@ function SignupPage() {
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [socialLoading, setSocialLoading] = useState<SocialProvider | null>(null);
+
+  const onSocial = async (provider: SocialProvider) => {
+    setSocialLoading(provider);
+    try {
+      await signInWithProvider(provider);
+    } catch (err: any) {
+      toast.error(err?.message || t("common.error"));
+      setSocialLoading(null);
+    }
+  };
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -85,7 +131,7 @@ function SignupPage() {
         aria-hidden="true"
         initial={{ opacity: 0, scale: 1.08 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 2.4, ease: EASE }}
+        transition={{ duration: 1.0, ease: EASE }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
         <img
@@ -101,7 +147,7 @@ function SignupPage() {
         <motion.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 1, delay: 0.2, ease: EASE }}
+          transition={{ duration: 0.55, delay: 0.05, ease: EASE }}
           className="flex w-full justify-end"
         >
           <LanguageSelector variant="compact" />
@@ -110,7 +156,7 @@ function SignupPage() {
         {/* Planeta e meio livres */}
         <div className="min-h-[16dvh] flex-1" />
 
-        {/* Título escrito à mão, letra a letra, slow */}
+        {/* Título escrito à mão, letra a letra, rápida */}
         <header className="mb-7 text-center">
           <h1
             aria-label="Sar Scan"
@@ -124,7 +170,7 @@ function SignupPage() {
                 className="inline-block"
                 initial={{ opacity: 0, y: 14, rotate: -4, clipPath: "inset(0 100% 0 0)" }}
                 animate={{ opacity: 1, y: 0, rotate: 0, clipPath: "inset(0 0% 0 0)" }}
-                transition={{ duration: 0.9, delay: 0.5 + i * 0.22, ease: EASE }}
+                transition={{ duration: 0.45, delay: 0.03 + i * 0.06, ease: EASE }}
               >
                 {ch === " " ? "\u00A0" : ch}
               </motion.span>
@@ -133,7 +179,7 @@ function SignupPage() {
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 1.1, delay: 2.4, ease: EASE }}
+            transition={{ duration: 0.55, delay: 0.7, ease: EASE }}
           >
             <h2 className="mt-4 text-lg font-bold tracking-tight">{t("auth.signUpTitle")}</h2>
             <p className="mt-1 text-sm font-medium text-white/55">{t("auth.signUpSubtitle")}</p>
@@ -141,32 +187,11 @@ function SignupPage() {
         </header>
 
         <div className="flex w-full max-w-sm flex-col items-center">
-          {/* Alternar entrar / criar conta */}
-          <motion.div
-            initial={{ opacity: 0, y: 22 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 1.1, delay: 2.65, ease: EASE }}
-            className="mb-5 flex w-full max-w-xs gap-1 rounded-full border border-white/10 bg-white/10 p-1 backdrop-blur-md"
-          >
-            <Link
-              to="/login"
-              className="flex flex-1 items-center justify-center rounded-full py-2.5 text-center text-[11px] font-bold uppercase tracking-[0.1em] text-white/55 transition hover:text-white"
-            >
-              {t("auth.tabLogin")}
-            </Link>
-            <button
-              type="button"
-              className="flex-1 rounded-full bg-white py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] text-black"
-            >
-              {t("auth.tabSignup")}
-            </button>
-          </motion.div>
-
           <form onSubmit={onSubmit} className="w-full space-y-3">
             <motion.label
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 1.1, delay: 2.9, ease: EASE }}
+              transition={{ duration: 0.55, delay: 0.9, ease: EASE }}
               className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40"
             >
               <User className="size-4.5 shrink-0 text-white/50" />
@@ -185,7 +210,7 @@ function SignupPage() {
             <motion.label
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 1.1, delay: 3.1, ease: EASE }}
+              transition={{ duration: 0.55, delay: 0.95, ease: EASE }}
               className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40"
             >
               <Mail className="size-4.5 shrink-0 text-white/50" />
@@ -204,7 +229,7 @@ function SignupPage() {
             <motion.label
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 1.1, delay: 3.3, ease: EASE }}
+              transition={{ duration: 0.55, delay: 1.0, ease: EASE }}
               className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40"
             >
               <Lock className="size-4.5 shrink-0 text-white/50" />
@@ -232,7 +257,7 @@ function SignupPage() {
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 1.1, delay: 3.5, ease: EASE }}
+              transition={{ duration: 0.55, delay: 1.05, ease: EASE }}
               className="px-1 pt-1"
             >
               <label className="flex cursor-pointer select-none items-start gap-3">
@@ -261,7 +286,7 @@ function SignupPage() {
               disabled={loading}
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 1.2, delay: 3.7, ease: EASE }}
+              transition={{ duration: 0.55, delay: 1.1, ease: EASE }}
               className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
             >
               {loading ? (
@@ -275,11 +300,59 @@ function SignupPage() {
             </motion.button>
           </form>
 
+          {/* Provedores por baixo de tudo, iguais aos da login */}
+          <motion.p
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55, delay: 1.15, ease: EASE }}
+            className="mt-6 text-xs font-medium text-white/40"
+          >
+            {t("auth.continueWith")}
+          </motion.p>
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: 22 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55, delay: 1.2, ease: EASE }}
+            onClick={() => onSocial("google")}
+            disabled={socialLoading !== null}
+            className="mt-3 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
+          >
+            {socialLoading === "google" ? <Loader2 className="size-5 animate-spin" /> : <GoogleIcon />}
+            {t("auth.continueWithGoogle")}
+          </motion.button>
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: 22 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55, delay: 1.25, ease: EASE }}
+            onClick={() => onSocial("azure")}
+            disabled={socialLoading !== null}
+            className="mt-3 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-[#1c1c1e] text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-60"
+          >
+            {socialLoading === "azure" ? <Loader2 className="size-5 animate-spin" /> : <MicrosoftIcon />}
+            {t("auth.continueWithMicrosoft")}
+          </motion.button>
+
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.55, delay: 1.3, ease: "easeOut" }}
+            className="mt-5"
+          >
+            <Link
+              to="/login"
+              className="text-sm font-semibold text-white/70 underline-offset-4 transition hover:text-white hover:underline"
+            >
+              {t("auth.tabLogin")}
+            </Link>
+          </motion.div>
+
           {/* Termos e privacidade em texto minúsculo, no fundo */}
           <motion.p
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 1.2, delay: 4, ease: "easeOut" }}
+            transition={{ duration: 0.55, delay: 1.35, ease: "easeOut" }}
             className="mt-7 max-w-[280px] text-center text-[10px] leading-relaxed text-white/35"
           >
             {t("auth.termsAgreement")}{" "}

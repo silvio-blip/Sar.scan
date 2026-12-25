@@ -65,7 +65,7 @@ function ForgotPage() {
         aria-hidden="true"
         initial={{ opacity: 0, scale: 1.08 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 2.4, ease: EASE }}
+        transition={{ duration: 1.0, ease: EASE }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
         <img
@@ -81,7 +81,7 @@ function ForgotPage() {
         <motion.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 1, delay: 0.2, ease: EASE }}
+          transition={{ duration: 0.55, delay: 0.05, ease: EASE }}
           className="flex w-full items-center justify-between"
         >
           <Link
@@ -111,7 +111,7 @@ function ForgotPage() {
                 className="inline-block"
                 initial={{ opacity: 0, y: 14, rotate: -4, clipPath: "inset(0 100% 0 0)" }}
                 animate={{ opacity: 1, y: 0, rotate: 0, clipPath: "inset(0 0% 0 0)" }}
-                transition={{ duration: 0.9, delay: 0.5 + i * 0.22, ease: EASE }}
+                transition={{ duration: 0.45, delay: 0.03 + i * 0.06, ease: EASE }}
               >
                 {ch === " " ? "\u00A0" : ch}
               </motion.span>
@@ -120,7 +120,7 @@ function ForgotPage() {
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 1.1, delay: 2.4, ease: EASE }}
+            transition={{ duration: 0.55, delay: 0.7, ease: EASE }}
           >
             <h2 className="mt-4 text-lg font-bold tracking-tight">
               {t("auth.resetPasswordTitle")}
@@ -135,7 +135,7 @@ function ForgotPage() {
           <motion.label
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 1.1, delay: 2.7, ease: EASE }}
+            transition={{ duration: 0.55, delay: 0.85, ease: EASE }}
             className="flex w-full items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40"
           >
             <Mail className="size-4.5 shrink-0 text-white/50" />
@@ -156,7 +156,7 @@ function ForgotPage() {
             disabled={loading}
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 1.2, delay: 2.95, ease: EASE }}
+            transition={{ duration: 0.55, delay: 0.95, ease: EASE }}
             className="mt-3 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
           >
             {loading ? (
@@ -173,7 +173,7 @@ function ForgotPage() {
           <motion.p
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 1.2, delay: 3.3, ease: "easeOut" }}
+            transition={{ duration: 0.55, delay: 1.0, ease: "easeOut" }}
             className="mt-7 max-w-[280px] text-center text-[10px] leading-relaxed text-white/35"
           >
             {t("auth.termsAgreement")}{" "}
