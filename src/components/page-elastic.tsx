@@ -34,7 +34,13 @@ import { RoutePageSkeleton } from "./page-skeleton";
 //   gravidade dos elementos), barra intacta, sem spin nem reload.
 // Quem usa pode desligar com a prop `disabled`; no shell está ativo em
 // todas as rotas, scanner e chat incluídos.
-export const ELASTIC_RELOAD_THRESHOLD = 56; // px de esticão (já com damping): ~100px de arrasto, como na prévia aprovada (90 exigia ~200px e parecia não engatar)
+export const ELASTIC_RELOAD_THRESHOLD = 56; // px de esticão (já com damping)
+// Intenção clara (Zerox): toquezinho rápido/quase sem puxar NUNCA dispara
+// mão/refresh. Exige distância bruta real além da extremidade E tempo
+// mínimo engatado (ou distância muito grande, puxão rápido intencional).
+export const PULL_INTENT_MIN_RAW_PX = 118;
+export const PULL_INTENT_FAST_RAW_PX = 165;
+export const PULL_INTENT_MIN_MS = 110;
 const MAX_STRETCH = 150;
 const DAMPING = 0.55;
 const DIRECTION_LOCK_PX = 6;
@@ -182,6 +188,7 @@ type GravEl = {
   vel: number;
   origTransform: string;
   origWillChange: string;
+  weight: number;
 };
 
 function collectGravityElements(wrap: HTMLElement): GravEl[] {
@@ -199,15 +206,23 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
     const pos = window.getComputedStyle(c).position;
     return pos !== "fixed" && pos !== "absolute" && pos !== "sticky";
   }).slice(0, 24);
-  const n = els.length;
-  return els.map((el, i) => ({
-    el,
-    f: n <= 1 ? 1 : 1 - 0.22 * (i / (n - 1)),
-    pos: 0,
-    vel: 0,
-    origTransform: el.style.transform,
-    origWillChange: el.style.willChange,
-  }));
+  const vh = window.innerHeight || 800;
+  return els.map((el) => {
+    const r = el.getBoundingClientRect();
+    // Profundidade pela posição real: topo/frente f=1, fundo/atrás f→0,74.
+    const depth = Math.min(Math.max((r.top + r.height / 2) / vh, 0), 1.15) / 1.15;
+    // Peso natural: blocos grandes/pesados respondem mais devagar.
+    const weight = Math.min(Math.max((r.width * r.height) / (360 * 220), 0.55), 2.4);
+    return {
+      el,
+      f: 1 - 0.26 * depth,
+      pos: 0,
+      vel: 0,
+      origTransform: el.style.transform,
+      origWillChange: el.style.willChange,
+      weight,
+    };
+  });
 }
 
 // Só estes bloqueiam o início do gesto: sliders/rodas com arrasto
@@ -227,6 +242,9 @@ type Gesture = {
   engaged: boolean;
   cancelled: boolean;
   startScrollTop: number;
+  engagedAt: number; // performance.now() ao engatar (0 = não engatado)
+  maxRawPull: number; // maior excesso bruto na direção do refresh
+  moveCount: number;
   scrollers: HTMLElement[]; // ancestrais com scroll vertical próprio
 };
 
@@ -300,16 +318,29 @@ export function PageElastic({
       const targetD = y.get();
       let moving = false;
       for (const g of gravRef.current) {
-        const k = 40 + 220 * g.f;
-        const c = 2 * Math.sqrt(k) * (0.5 + 0.3 * g.f);
-        const acc = k * (g.f * targetD - g.pos) - c * g.vel;
-        g.vel += acc * dt;
-        g.pos += g.vel * dt;
-        if (targetD < 0) g.pos = Math.max(g.pos, targetD);
-        if (targetD > 0) g.pos = Math.min(g.pos, targetD);
-        if (targetD > 0) g.pos = Math.min(g.pos, targetD);
+        // Gravidade/peso: frente rígida e quase criticamente amortecida
+        // (chega e para primeiro); atrás mais macia/pesada e subamortecida
+        // (atrasa, passa um pouco e assenta depois, como peso real).
+        const stiffness = (55 + 235 * g.f) / g.weight;
+        const dampingRatio = 0.52 + 0.48 * g.f; // frente ~1, trás ~0,65
+        const damping = 2 * Math.sqrt(stiffness * g.weight) * dampingRatio;
+        // Subpassos: estável mesmo com frame lento, sem saltos.
+        const steps = 3;
+        const h = dt / steps;
+        for (let i = 0; i < steps; i++) {
+          const acc = (stiffness * (g.f * targetD - g.pos) - damping * g.vel) / g.weight;
+          g.vel = Math.max(-1400, Math.min(1400, g.vel + acc * h));
+          g.pos += g.vel * h;
+          // Nunca ultrapassa a mão/página, em nenhuma direção.
+          if (targetD > 0) g.pos = Math.min(g.pos, targetD);
+          else if (targetD < 0) g.pos = Math.max(g.pos, targetD);
+        }
         g.el.style.willChange = "transform";
-        g.el.style.transform = `translateY(${g.pos - targetD * 0.86}px)`;
+        const offset = g.pos - targetD * 0.86;
+        // Compõe com transform original (motion/secções) em vez de apagar.
+        g.el.style.transform = g.origTransform
+          ? `${g.origTransform} translateY(${offset.toFixed(2)}px)`
+          : `translateY(${offset.toFixed(2)}px)`;
         if (Math.abs(g.f * targetD - g.pos) > 0.05 || Math.abs(g.vel) > 0.5)
           moving = true;
       }
@@ -329,11 +360,11 @@ export function PageElastic({
     requestAnimationFrame(step);
   };
   const ensureGravity = () => {
-    // Inicial/chat: SEM gravidade por elemento — as secções são motion/
-    // fixed e o transform delas lutava com o elástico (página não mexia
-    // no ecrã do Zerox). A mão acontece na mesma: move o wrapper inteiro
-    // direto no DOM, mesma timeline/velocidade 1:1 da prévia aprovada.
-    if (reducedMotion || isInitialPage || isChatPage || gravRef.current.length || !wrapRef.current) return;
+    // Todas as páginas, inicial e chat incluídos: a gravidade compõe com
+    // o transform original de cada bloco (não o apaga), por isso secções
+    // motion já não lutam com o elástico. Fixed/absolute/sticky ficam fora.
+    void isInitialPage; void isChatPage;
+    if (reducedMotion || gravRef.current.length || !wrapRef.current) return;
     gravRef.current = collectGravityElements(wrapRef.current);
     kickPhysics();
   };
@@ -445,6 +476,9 @@ export function PageElastic({
         engaged: false,
         cancelled: false,
         startScrollTop: document.scrollingElement?.scrollTop ?? window.scrollY,
+        engagedAt: 0,
+        maxRawPull: 0,
+        moveCount: 0,
         scrollers,
       };
     };
@@ -483,6 +517,8 @@ export function PageElastic({
         }
         e.preventDefault();
         g.engaged = true;
+        g.engagedAt = performance.now();
+        g.moveCount = 0;
         if (pull > 0 && handEnabled) void preloadPullHandVideo();
         ensureGravity();
         g.dir = pull > 0 ? 1 : -1;
@@ -498,6 +534,8 @@ export function PageElastic({
           // origem aqui — pode reengatar na outra extremidade no mesmo
           // gesto, sem ficar preso nem morto até levantar o dedo.
           g.engaged = false;
+          g.engagedAt = 0;
+          g.maxRawPull = 0;
           g.overscroll = 0;
           g.startX = touch.clientX;
           g.startY = touch.clientY;
@@ -508,6 +546,8 @@ export function PageElastic({
       }
 
       e.preventDefault(); // sem scroll/pull-refresh nativo enquanto estica
+      g.moveCount++;
+      if (g.dir > 0) g.maxRawPull = Math.max(g.maxRawPull, g.overscroll);
       ensureGravity();
       setY(rubberBand(g.overscroll));
       kickPhysics();
@@ -519,7 +559,13 @@ export function PageElastic({
       gestureActiveRef.current = false;
       if (!g?.engaged) return;
       if (Math.abs(g.overscroll) > 12) suppressClickUntil = Date.now() + 350;
-      if (allowRefresh && y.get() >= ELASTIC_RELOAD_THRESHOLD) {
+      const engagedMs = g.engagedAt ? performance.now() - g.engagedAt : 0;
+      const intentionalPull =
+        y.get() >= ELASTIC_RELOAD_THRESHOLD &&
+        g.maxRawPull >= PULL_INTENT_MIN_RAW_PX &&
+        g.moveCount >= 3 &&
+        (engagedMs >= PULL_INTENT_MIN_MS || g.maxRawPull >= PULL_INTENT_FAST_RAW_PX);
+      if (allowRefresh && intentionalPull) {
         refreshingRef.current = true;
         setRefreshing(true);
         const gen = ++refreshGen.current;
