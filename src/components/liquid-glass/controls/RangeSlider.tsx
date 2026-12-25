@@ -242,7 +242,7 @@ export function RangeSlider({
                 <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${fraction * 100}%`, background: color ?? glassTokens.light.accent }} />
               </span>
               <span
-                className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-black/10 bg-white"
+                className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-transparent bg-white"
                 style={{ left: `clamp(${(REST.w * unit) / 2}px, ${fraction * 100}%, calc(100% - ${(REST.w * unit) / 2}px))`, width: REST.w * unit, height: REST.h * unit }}
               />
             </span>

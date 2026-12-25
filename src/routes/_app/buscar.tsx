@@ -65,7 +65,7 @@ const FoodListItem = memo(function FoodListItem({
       onClick={handleClick}
       className="content-auto-item pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.12] transition-colors flex items-center gap-4 text-left"
     >
-      <div className="size-12 shrink-0 rounded-2xl border border-white/70 bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_8px_20px_rgba(0,0,0,0.06)] flex items-center justify-center text-2xl transition-transform duration-300 group-hover:scale-105">
+      <div className="size-12 shrink-0 rounded-2xl bg-white/65 shadow-[0_8px_20px_rgba(0,0,0,0.06)] flex items-center justify-center text-2xl transition-transform duration-300 group-hover:scale-105">
         <FoodIcon name={food.nome} sizeClassName="text-2xl" />
       </div>
 
@@ -78,11 +78,11 @@ const FoodListItem = memo(function FoodListItem({
         </span>
       </div>
 
-      <span className="shrink-0 rounded-[16px] px-3 py-1.5 text-center border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+      <span className="shrink-0 rounded-[16px] px-3 py-1.5 text-center bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)]">
         <span className="block font-semibold text-black">{Math.round(food.cal)}</span>
         <span className="block text-xs text-black/55">kcal</span>
       </span>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] transition-transform duration-300 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
     </button>
   );
 });

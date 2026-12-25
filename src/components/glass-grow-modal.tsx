@@ -327,7 +327,7 @@ export function GlassGrowModal({
               type="button"
               aria-label={closeLabel}
               onClick={requestClose}
-              className="absolute right-4 top-4 z-30 flex size-8 items-center justify-center rounded-full border border-black/[0.06] bg-white/70 text-black/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-sm transition-colors hover:text-black"
+              className="absolute right-4 top-4 z-30 flex size-8 items-center justify-center rounded-full bg-white/70 text-black/60 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-sm transition-colors hover:text-black"
             >
               <X className="size-4" />
             </button>

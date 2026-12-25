@@ -194,7 +194,7 @@ export function Switch({
         <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-full bg-[#c6c5c9] dark:bg-[#34353b]">
           <span className="absolute inset-0 motion-safe:transition-opacity motion-safe:duration-200" style={{ background: color ?? glassTokens.light.accent, opacity: on ? 1 : 0 }} />
           <span
-            className="absolute rounded-full border border-black/10 bg-white motion-safe:transition-transform motion-safe:duration-200"
+            className="absolute rounded-full border border-transparent bg-white motion-safe:transition-transform motion-safe:duration-200"
             style={{ left: PAD * unit, top: PAD * unit, width: KNOB.w * unit, height: KNOB.h * unit, transform: `translateX(${on ? travel * unit : 0}px)` }}
           />
         </span>

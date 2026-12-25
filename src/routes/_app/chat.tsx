@@ -106,8 +106,8 @@ const ChatMessageItem = memo(function ChatMessageItem({
       <div
         className={`max-w-[82%] sm:max-w-[76%] px-4 py-2.5 text-[15px] leading-snug ${
           isUser
-            ? "bg-[linear-gradient(160deg,#262626,#000000)] text-white rounded-[24px] rounded-br-[6px] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_28px_rgba(0,0,0,0.18)]"
-            : "border border-black/[0.06] bg-[linear-gradient(160deg,rgba(255,255,255,0.94),rgba(255,255,255,0.68))] text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_10px_28px_rgba(0,0,0,0.07)] rounded-[24px] rounded-bl-[6px]"
+            ? "bg-[linear-gradient(160deg,#262626,#000000)] text-white rounded-[24px] rounded-br-[6px] shadow-[0_10px_28px_rgba(0,0,0,0.18)]"
+            : "bg-[linear-gradient(160deg,rgba(255,255,255,0.94),rgba(255,255,255,0.68))] text-black shadow-[0_10px_28px_rgba(0,0,0,0.07)] rounded-[24px] rounded-bl-[6px]"
         }`}
       >
         {isUser ? (
@@ -140,7 +140,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
             </div>
 
             {plan && (
-              <div className="mt-3 p-3.5 rounded-[20px] border border-white/70 bg-white/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] space-y-2">
+              <div className="mt-3 p-3.5 rounded-[20px] bg-white/60 shadow-[0_6px_18px_rgba(0,0,0,0.06)] space-y-2">
                 <p className="text-[13px] font-semibold text-primary flex items-center gap-1.5">
                   <Sparkles className="size-3.5" /> {t("chat.planProposed")}
                 </p>
@@ -156,11 +156,11 @@ const ChatMessageItem = memo(function ChatMessageItem({
                 )}
 
                 {status === "accepted" ? (
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/15 border border-primary/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-300">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/15 border border-primary/20 shadow-[0_6px_18px_rgba(0,0,0,0.06)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-300">
                     <span>{t("chat.planAcceptedBadge")}</span>
                   </div>
                 ) : status === "rejected" ? (
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-destructive bg-destructive/15 border border-destructive/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-300">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-destructive bg-destructive/15 border border-destructive/20 shadow-[0_6px_18px_rgba(0,0,0,0.06)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-300">
                     <span>{t("chat.planRejectedBadge")}</span>
                   </div>
                 ) : (
@@ -216,21 +216,21 @@ function ChatHistorySkeleton() {
     <div aria-busy="true" className="skeleton-pulse space-y-4 motion-reduce:animate-none">
       <div className="flex items-end gap-2.5">
         <span className="size-8 shrink-0 rounded-full bg-primary/15" />
-        <span className="h-16 w-[72%] rounded-[24px] rounded-bl-[6px] border border-black/[0.06] bg-black/[0.04]" />
+        <span className="h-16 w-[72%] rounded-[24px] rounded-bl-[6px] bg-black/[0.04]" />
       </div>
       <div className="flex justify-end">
         <span className="h-12 w-[55%] rounded-[24px] rounded-br-[6px] bg-black/[0.10]" />
       </div>
       <div className="flex items-end gap-2.5">
         <span className="size-8 shrink-0 rounded-full bg-primary/15" />
-        <span className="h-24 w-[80%] rounded-[24px] rounded-bl-[6px] border border-black/[0.06] bg-black/[0.04]" />
+        <span className="h-24 w-[80%] rounded-[24px] rounded-bl-[6px] bg-black/[0.04]" />
       </div>
       <div className="flex justify-end">
         <span className="h-10 w-[42%] rounded-[24px] rounded-br-[6px] bg-black/[0.10]" />
       </div>
       <div className="flex items-end gap-2.5">
         <span className="size-8 shrink-0 rounded-full bg-primary/15" />
-        <span className="h-12 w-[60%] rounded-[24px] rounded-bl-[6px] border border-black/[0.06] bg-black/[0.04]" />
+        <span className="h-12 w-[60%] rounded-[24px] rounded-bl-[6px] bg-black/[0.04]" />
       </div>
     </div>
   );
@@ -815,7 +815,7 @@ export function ChatPage() {
       {!canAccessAI ? (
         <div className="flex-1 flex flex-col items-center justify-center p-5">
           <div className="glass-card p-8 text-center space-y-6 max-w-sm w-full animate-in fade-in zoom-in-95 duration-500 [animation-fill-mode:backwards]">
-            <div className="size-[72px] rounded-full bg-[linear-gradient(160deg,#262626,#000000)] mx-auto flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_16px_40px_rgba(0,0,0,0.20)] text-white animate-in zoom-in-75 duration-500 [animation-delay:100ms] [animation-fill-mode:backwards]">
+            <div className="size-[72px] rounded-full bg-[linear-gradient(160deg,#262626,#000000)] mx-auto flex items-center justify-center shadow-[0_16px_40px_rgba(0,0,0,0.20)] text-white animate-in zoom-in-75 duration-500 [animation-delay:100ms] [animation-fill-mode:backwards]">
               <Lock className="size-8" />
             </div>
             <div className="space-y-2">
@@ -888,7 +888,7 @@ export function ChatPage() {
                         style={{ animationDelay: `${120 + idx * 70}ms` }}
                         className="glass-card pressable group cursor-pointer p-4 text-left flex items-start gap-3 transition-all duration-300 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards]"
                       >
-                        <div className="size-9 rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] text-black flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110">
+                        <div className="size-9 rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-black flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110">
                           <Icon className="size-4" />
                         </div>
                         <div className="min-w-0 pt-0.5">
@@ -923,7 +923,7 @@ export function ChatPage() {
                 className="flex justify-start items-end gap-2.5"
               >
                 <SarAiAvatar size={32} isThinking={true} className="shrink-0" />
-                <div className="border border-black/[0.06] bg-[linear-gradient(160deg,rgba(255,255,255,0.94),rgba(255,255,255,0.68))] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_10px_28px_rgba(0,0,0,0.07)] rounded-[24px] rounded-bl-[6px] px-4 py-3 flex items-center gap-1.5">
+                <div className="bg-[linear-gradient(160deg,rgba(255,255,255,0.94),rgba(255,255,255,0.68))] shadow-[0_10px_28px_rgba(0,0,0,0.07)] rounded-[24px] rounded-bl-[6px] px-4 py-3 flex items-center gap-1.5">
                   <span className="size-1.5 bg-primary rounded-full animate-bounce" />
                   <span className="size-1.5 bg-primary rounded-full animate-bounce [animation-delay:0.2s]" />
                   <span className="size-1.5 bg-primary rounded-full animate-bounce [animation-delay:0.4s]" />
@@ -1046,7 +1046,7 @@ export function ChatPage() {
             <DialogDescription>{t("chat.clearChatDesc")}</DialogDescription>
           </DialogHeader>
 
-          <div className="size-14 rounded-full bg-destructive/15 border border-destructive/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] text-destructive flex items-center justify-center mx-auto mb-1 animate-in zoom-in-75 duration-300">
+          <div className="size-14 rounded-full bg-destructive/15 border border-destructive/15 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-destructive flex items-center justify-center mx-auto mb-1 animate-in zoom-in-75 duration-300">
             <Trash2 className="size-6" />
           </div>
 
@@ -1081,7 +1081,7 @@ export function ChatPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="size-14 rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] text-black flex items-center justify-center mx-auto mb-1 animate-in zoom-in-75 duration-300">
+          <div className="size-14 rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-black flex items-center justify-center mx-auto mb-1 animate-in zoom-in-75 duration-300">
             <Zap className="size-6" />
           </div>
 

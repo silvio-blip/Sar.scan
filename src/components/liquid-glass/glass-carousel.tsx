@@ -1438,7 +1438,7 @@ function Twin({ vertical, droplet }: { vertical: boolean; droplet: GlassDroplet 
 
 // The pill's look before its glass draws (the first paint, and for good without WebGL2): GlassButton's own.
 const PILL =
-  'border border-black/10 bg-white/60 text-neutral-900 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'
+  'border border-transparent bg-white/60 text-neutral-900 shadow-sm backdrop-blur-md dark:border-transparent dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'
 
 /**
  * The pill of dots, one for each slide: a tablist with one tab stop, arrows between the dots, Home

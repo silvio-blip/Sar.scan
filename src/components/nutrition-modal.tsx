@@ -269,7 +269,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                     type="button"
                     size="icon"
                     variant="secondary"
-                    className="size-8 rounded-full bg-zinc-900/80 text-white hover:bg-zinc-900 border border-white/20 shadow-md active:scale-95 transition-transform shrink-0"
+                    className="size-8 rounded-full bg-zinc-900/80 text-white hover:bg-zinc-900 shadow-md active:scale-95 transition-transform shrink-0"
                     onClick={() => setPhotoUrl(null)}
                     disabled={uploading}
                     title={t("common.remove")}

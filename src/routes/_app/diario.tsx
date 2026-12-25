@@ -68,13 +68,13 @@ const DiarioEntryCard = React.memo(function DiarioEntryCard({
       onClick={handleClick}
       className="content-auto-card pressable group w-full text-left flex items-center gap-4 px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors"
     >
-      <div className="size-14 rounded-[18px] overflow-hidden ring-1 ring-black/[0.07] shrink-0 shadow-[0_8px_20px_rgba(0,0,0,0.10)] transition-transform duration-300 group-hover:scale-[1.04]">
+      <div className="size-14 rounded-[18px] overflow-hidden shrink-0 shadow-[0_8px_20px_rgba(0,0,0,0.10)] transition-transform duration-300 group-hover:scale-[1.04]">
         <FoodImage src={entry.foto_url} alt={displayName} className="w-full h-full object-cover" />
       </div>
       <div className="flex-1 min-w-0">
         <div className="font-semibold text-base text-black truncate">{displayName}</div>
         <div className="flex items-center gap-2 mt-0.5 text-sm">
-          <span className="rounded-full px-2.5 py-0.5 font-semibold text-black border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+          <span className="rounded-full px-2.5 py-0.5 font-semibold text-black bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)]">
             {Math.round(Number(entry.calorias))} kcal
           </span>
           <span className="text-black/55">
@@ -82,7 +82,7 @@ const DiarioEntryCard = React.memo(function DiarioEntryCard({
           </span>
         </div>
       </div>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] transition-transform duration-300 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
     </button>
   );
 });
@@ -104,7 +104,7 @@ function DiarioSummarySkeleton() {
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="mx-1 flex flex-col items-center gap-1 rounded-[20px] border border-white/70 bg-white/55 px-2 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md"
+              className="mx-1 flex flex-col items-center gap-1 rounded-[20px] bg-white/55 px-2 py-3 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md"
             >
               <SkeletonBlock className="h-3 w-10 rounded-full" tone="soft" />
               <SkeletonBlock
@@ -409,7 +409,7 @@ export function DiarioPage() {
               color: "text-black",
             },
           ].map((m) => (
-            <div key={m.l} className="mx-1 flex flex-col items-center gap-1 rounded-[20px] px-2 py-3 border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md transition-transform duration-300 hover:-translate-y-0.5">
+            <div key={m.l} className="mx-1 flex flex-col items-center gap-1 rounded-[20px] px-2 py-3 bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md transition-transform duration-300 hover:-translate-y-0.5">
               <div className="text-xs font-semibold uppercase tracking-wide text-black/55">
                 {m.l}
               </div>
@@ -489,7 +489,7 @@ export function DiarioPage() {
           </h2>
           {open && (
             <div className="space-y-5">
-              <div className="overflow-hidden rounded-[20px] ring-1 ring-black/[0.07] shadow-[0_14px_32px_rgba(0,0,0,0.12)]">
+              <div className="overflow-hidden rounded-[20px] shadow-[0_14px_32px_rgba(0,0,0,0.12)]">
                 <FoodImage
                   src={open.foto_url}
                   alt={translateFoodName(open.nome, lang)}
@@ -498,7 +498,7 @@ export function DiarioPage() {
               </div>
 
               {getFeedbackForEntry(open.id) && (
-                <div className="rounded-[20px] border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md p-4 space-y-2">
+                <div className="rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md p-4 space-y-2">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 text-sm font-semibold text-primary">
                       <Sparkles className="size-4 shrink-0" /> {t("home.tipOfDay")}
@@ -539,7 +539,7 @@ export function DiarioPage() {
                 ].map(([k, v, u]) => (
                   <div
                     key={String(k)}
-                    className="rounded-[20px] border border-white/70 bg-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-md p-4 text-center transition-transform duration-300 hover:-translate-y-0.5"
+                    className="rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md p-4 text-center transition-transform duration-300 hover:-translate-y-0.5"
                   >
                     <div className="text-2xl font-bold text-black tracking-tight">
                       {v}
@@ -552,7 +552,7 @@ export function DiarioPage() {
                 ))}
               </div>
               <div className="space-y-3">
-                <p className="mx-auto w-fit rounded-full px-3.5 py-1.5 text-sm text-center text-black/60 border border-black/[0.06] bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+                <p className="mx-auto w-fit rounded-full px-3.5 py-1.5 text-sm text-center text-black/60 bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)]">
                   {open.porcoes} {t("scanner.portion")}
                 </p>
                 <GlassButton

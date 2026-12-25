@@ -97,7 +97,7 @@ export function GenericPageSkeleton({ className = "" }: { className?: string }) 
             {[0, 1, 2].map((i) => (
               <div
                 key={i}
-                className="rounded-[20px] border border-white/70 bg-white/55 px-2 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]"
+                className="rounded-[20px] bg-white/55 px-2 py-3 shadow-[0_6px_18px_rgba(0,0,0,0.06)]"
               >
                 <SkeletonBlock className="mx-auto h-2.5 w-10 rounded-full" tone="soft" />
                 <SkeletonBlock

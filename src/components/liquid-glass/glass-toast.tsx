@@ -200,7 +200,7 @@ function springEasing({ mass, stiffness, damping }: { mass: number; stiffness: n
 // The look before the glass draws (first paint, and the permanent look without WebGL2).
 // Text follows the glass's own tone once it draws, so it reads on any backdrop.
 const FALLBACK =
-  'border border-black/8 bg-white/(--glass-toast-tint) text-neutral-900 backdrop-blur-(--glass-toast-blur) backdrop-saturate-150 dark:border-white/8 dark:bg-black/(--glass-toast-tint) dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'
+  'border border-transparent bg-white/(--glass-toast-tint) text-neutral-900 backdrop-blur-(--glass-toast-blur) backdrop-saturate-150 dark:border-transparent dark:bg-black/(--glass-toast-tint) dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'
 /**
  * A toast's place in the stack, from what UI SDK measures (`--toast-index`, `--toast-offset`,
  * `--toast-height`, `--toast-front-height`, and the region's `--toast-count` and

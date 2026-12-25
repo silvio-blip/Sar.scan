@@ -995,7 +995,7 @@ export function ScannerPage() {
               className="group relative flex size-20 shrink-0 items-center justify-center rounded-full transition-transform duration-300 active:scale-95 disabled:opacity-30"
             >
               <span className="absolute inset-0 rounded-full bg-primary/15 blur-xl transition-transform duration-300 group-hover:scale-110" aria-hidden />
-              <span className="z-10 flex size-[72px] items-center justify-center rounded-full bg-black shadow-[0_16px_36px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.25)] transition-transform duration-300 group-hover:scale-[1.03]">
+              <span className="z-10 flex size-[72px] items-center justify-center rounded-full bg-black shadow-[0_16px_36px_rgba(0,0,0,0.28)] transition-transform duration-300 group-hover:scale-[1.03]">
                 <span className="size-14 rounded-full border-[3px] border-white/90" aria-hidden />
               </span>
               <span className="absolute right-1 bottom-1 z-20 size-3.5 rounded-full border-2 border-white bg-primary" aria-hidden />
@@ -1115,7 +1115,7 @@ export function ScannerPage() {
                       className="suggestion-shine pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/50 to-transparent"
                       style={{ animationDelay: `${i * 0.9}s` }}
                     />
-                    <span className="flex size-13 shrink-0 items-center justify-center rounded-[18px] border border-white/70 bg-white/65 text-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_8px_20px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:scale-105 group-active:scale-95">
+                    <span className="flex size-13 shrink-0 items-center justify-center rounded-[18px] bg-white/65 text-2xl shadow-[0_8px_20px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:scale-105 group-active:scale-95">
                       <FoodIcon name={f.nome} sizeClassName="text-2xl" />
                     </span>
                     <span className="min-w-0 flex-1">

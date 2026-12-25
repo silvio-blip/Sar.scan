@@ -288,7 +288,7 @@ export function PageElastic({
       >
         <motion.span
           style={{ rotate: refreshing ? 0 : indicatorRotate, scale: indicatorScale }}
-          className="grid size-10 place-items-center rounded-full border border-black/[0.06] bg-white text-primary shadow-[0_8px_20px_rgba(0,0,0,0.14)]"
+          className="grid size-10 place-items-center rounded-full bg-white text-primary shadow-[0_8px_20px_rgba(0,0,0,0.14)]"
         >
           <RefreshCw
             className={`size-5 ${refreshing ? "animate-pulse motion-reduce:animate-none" : ""}`}

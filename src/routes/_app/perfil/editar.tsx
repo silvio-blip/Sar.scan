@@ -163,7 +163,7 @@ function EditarPerfil() {
             material="tinted"
             onClick={handleAvatarPick}
             aria-label={t("editProfile.changePhoto")}
-            className="absolute bottom-0.5 right-0.5 bg-primary text-primary-foreground ring-4 ring-white"
+            className="absolute bottom-0.5 right-0.5 bg-primary text-primary-foreground shadow-md"
             style={{ width: 40, height: 40, padding: 0 }}
             disabled={uploading}
           >

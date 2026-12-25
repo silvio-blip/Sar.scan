@@ -800,7 +800,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       {/* Microphone Permission Help Dialog */}
       <Dialog open={showVoicePermissionDialog} onOpenChange={setShowVoicePermissionDialog}>
-        <DialogContent className="bg-zinc-950 border-white/10 text-white max-w-[340px] rounded-[32px] p-6 flex flex-col items-center gap-4">
+        <DialogContent className="bg-zinc-950 border-transparent text-white max-w-[340px] rounded-[32px] p-6 flex flex-col items-center gap-4">
           <DialogHeader>
             <DialogTitle className="text-center font-black uppercase tracking-widest text-[10px] text-zinc-400">
               Permissão do Microfone
@@ -817,7 +817,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   O aplicativo não conseguiu acessar o microfone. Ative a permissão nas Definições
                   do seu dispositivo móvel:
                 </p>
-                <div className="text-left text-xs text-zinc-300 space-y-2 bg-white/5 p-4 rounded-2xl border border-white/5 font-medium leading-relaxed">
+                <div className="text-left text-xs text-zinc-300 space-y-2 bg-white/5 p-4 rounded-2xl font-medium leading-relaxed">
                   <p>
                     🟢 <b>1.</b> Vá às <b>Definições / Ajustes</b> do seu dispositivo móvel.
                   </p>
@@ -838,7 +838,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   O seu navegador bloqueou o microfone. Para fazer ou receber chamadas, siga estes
                   passos no Android/iOS:
                 </p>
-                <div className="text-left text-xs text-zinc-300 space-y-2 bg-white/5 p-4 rounded-2xl border border-white/5 font-medium leading-relaxed">
+                <div className="text-left text-xs text-zinc-300 space-y-2 bg-white/5 p-4 rounded-2xl font-medium leading-relaxed">
                   <p>
                     🟢 <b>1.</b> No topo esquerdo (junto ao link do site), clique no símbolo de{" "}
                     <b>Definições de Site / Cadeado / Info</b>.
@@ -871,7 +871,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       {/* Browser Call Block Dialog */}
       <Dialog open={showBrowserCallBlockDialog} onOpenChange={setShowBrowserCallBlockDialog}>
-        <DialogContent className="bg-zinc-950/98 border-white/10 text-white max-w-[340px] rounded-[32px] p-6 flex flex-col items-center gap-4 text-center shadow-2xl backdrop-blur-2xl">
+        <DialogContent className="bg-zinc-950/98 border-transparent text-white max-w-[340px] rounded-[32px] p-6 flex flex-col items-center gap-4 text-center shadow-2xl backdrop-blur-2xl">
           <DialogHeader className="sr-only">
             <DialogTitle>Funcionalidade de Chamada Bloqueada</DialogTitle>
           </DialogHeader>
