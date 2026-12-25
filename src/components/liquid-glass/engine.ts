@@ -626,14 +626,14 @@ export const LIGHT = {
   sizeMin: 36,
   sizeMax: 180,
   /** A press comes up in about `rise` seconds, overshooting a little (`riseBounce`: 0 = none), and sinks back in `fade` seconds, without bounce. */
-  rise: 0.24,
+  rise: 0.16,
   riseBounce: 0.2,
-  fade: 0.42,
+  fade: 0.26,
 }
 
 /** Every spring the kit uses. Hover width/height bounce out of phase: the glass wobbles like a drop. */
 export const SPRINGS = {
-  press: { omega: 16, zeta: 0.6 },
+  press: { omega: 22, zeta: 0.6 },
   hoverX: { omega: 17, zeta: 0.42 },
   hoverY: { omega: 12, zeta: 0.34 },
   /** A droplet separating from the body: slow, one small overshoot. */
@@ -645,7 +645,7 @@ export const SPRINGS = {
   budOut: { omega: 10.8, zeta: 0.75 },
   budIn: { omega: 31.46, zeta: 1 },
   /** A lens sliding to the newly selected option. */
-  slide: { omega: 14, zeta: 0.75 },
+  slide: { omega: 20, zeta: 0.75 },
   /** A dragged lens following the finger. */
   drag: { omega: 40, zeta: 0.999 },
 } as const

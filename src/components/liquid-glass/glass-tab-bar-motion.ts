@@ -36,17 +36,17 @@ type Period = { response: number; damping: number }
 
 export const TAB_BAR = {
   /** The selection landing on a tab, following a drag, and taking the width of its tab. */
-  settle: { response: 0.4, damping: 0.85 },
+  settle: { response: 0.27, damping: 0.85 },
   follow: { response: 0.2, damping: 0.85 },
-  size: { response: 0.25, damping: 1 },
+  size: { response: 0.18, damping: 1 },
   /** Lifted, the lens is this much wider and taller than the resting pill (px), and magnifies by this much. */
   lift: 16,
   magnify: 0.16,
   /** Rising, and going down again; the glass clears and fades with `rise` and `fade`. */
-  rise: { response: 0.25, damping: 1 },
-  fade: { response: 0.4, damping: 1 },
+  rise: { response: 0.16, damping: 1 },
+  fade: { response: 0.24, damping: 1 },
   /** Up for this long (seconds) at the least, however short the press. */
-  hang: 0.22,
+  hang: 0.1,
   /** Let go, the lens stays up until it is this near its tab (px). */
   near: 8,
   /** The furthest a pull takes the bar (px), whichever way. */

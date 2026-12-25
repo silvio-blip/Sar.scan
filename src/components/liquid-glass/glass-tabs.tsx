@@ -51,7 +51,7 @@ const LABEL_OVER_TEXT = '[[data-glass-over-text]_&]:not-hover:text-neutral-600 d
 const sizes = {
   sm: 'h-7 px-3 text-xs gap-1.5 [&_svg]:size-3.5',
   md: 'h-8 px-3.5 text-[13px] gap-1.5 [&_svg]:size-4',
-  lg: 'h-10 px-4 text-sm gap-2 [&_svg]:size-4',
+  lg: 'h-10 px-2.5 text-[13px] gap-1.5 [&_svg]:size-4',
 }
 
 // Outer corners concentric with the pill items (`item half-height + p-1`).
@@ -101,7 +101,7 @@ export function GlassTabs<T extends string>({
             key={o.value}
             value={o.value}
             aria-label={o['aria-label']}
-            className={`relative inline-flex cursor-pointer items-center justify-center rounded-full font-semibold whitespace-nowrap transition-colors duration-200 outline-none [[data-glass-moving]_&]:transition-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] [&_svg]:shrink-0 ${sizes[size]} ${
+            className={`relative inline-flex min-w-0 cursor-pointer items-center justify-center rounded-full font-semibold whitespace-nowrap transition-colors duration-200 outline-none [[data-glass-moving]_&]:transition-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] [&_svg]:shrink-0 ${sizes[size]} ${
               frosted
                 ? 'text-neutral-900 dark:text-white'
                 : selected
@@ -117,7 +117,7 @@ export function GlassTabs<T extends string>({
               />
             )}
             {o.icon && <span className="relative z-20 flex">{o.icon}</span>}
-            {o.label !== undefined && o.label !== null && o.label !== '' && <span className="relative z-20">{o.label}</span>}
+            {o.label !== undefined && o.label !== null && o.label !== '' && <span className="relative z-20 min-w-0 max-w-full truncate">{o.label}</span>}
           </SegmentedControlItem>
         )
       })}

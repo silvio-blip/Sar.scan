@@ -124,13 +124,20 @@ function DireitosPrivacidadePage() {
         <GlassTabs
           aria-label={t("direitos.title")}
           size="lg"
+          highlightClassName="bg-primary/15"
           className="w-full [&_[role=radio]]:min-w-0 [&_[role=radio]]:flex-1"
           value={activeTab}
           onValueChange={setActiveTab}
           options={tabs.map(({ id, label, Icon }) => ({
             value: id,
-            icon: <Icon className="size-4 shrink-0" />,
-            label: <span className="block truncate">{label}</span>,
+            icon: (
+              <Icon className={`size-4 shrink-0 ${id === activeTab ? "text-primary" : "text-black/45"}`} />
+            ),
+            label: (
+              <span className={`block truncate ${id === activeTab ? "text-primary" : "text-black/55"}`}>
+                {label}
+              </span>
+            ),
           }))}
         />
 
@@ -144,8 +151,8 @@ function DireitosPrivacidadePage() {
             className="space-y-2.5"
           >
             {activeTab === "termos" && (
-              <div className="glass-card flex min-w-0 items-start gap-3.5 overflow-hidden border-accent/25 p-5">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+              <div className="glass-card flex min-w-0 items-start gap-3.5 overflow-hidden border-primary/25 p-5">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/[0.08] text-primary">
                   <ShieldAlert className="size-5" />
                 </div>
                 <div className="min-w-0 space-y-1">
