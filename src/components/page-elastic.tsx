@@ -225,6 +225,7 @@ type Gesture = {
   dir: 1 | -1; // 1 = puxar para baixo no topo, -1 = puxar para cima no fundo
   engaged: boolean;
   cancelled: boolean;
+  startScrollTop: number;
   scrollers: HTMLElement[]; // ancestrais com scroll vertical próprio
 };
 
@@ -254,6 +255,7 @@ export function PageElastic({
   // Página inicial (scanner): sem mão — elástico simples + refresh de
   // dados. A mão só nas páginas internas do site.
   const isInitialPage = !!resetKey && /^\/(scanner|scan)(\/|$)/.test(resetKey);
+  const isChatPage = !!resetKey && /^\/chat(\/|$)/.test(resetKey);
   const reducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -271,6 +273,19 @@ export function PageElastic({
   const pageScaleY = useTransform(y, (v) => 1 + Math.min(Math.abs(v) / 900, 0.05));
   const pageScaleX = useTransform(y, (v) => 1 - Math.min(Math.abs(v) / 900, 0.05) * 0.4);
   const pageOrigin = useTransform(y, (v) => (v >= 0 ? "50% 0%" : "50% 100%"));
+  // Transform DIRETO no DOM do wrapper (não só MotionValue->motion.div):
+  // garante que o esticão aparece mesmo onde o binding do motion era
+  // sobrescrito (scanner/chat). pageY/scale acima ficam como registo.
+  void pageY; void pageScaleY; void pageScaleX; void pageOrigin;
+  const setY = (v: number) => {
+    y.set(v);
+    const el = wrapRef.current;
+    if (!el) return;
+    const s = Math.min(Math.abs(v) / 900, 0.05);
+    el.style.transformOrigin = v >= 0 ? "50% 0%" : "50% 100%";
+    el.style.transform =
+      v === 0 ? "" : `translateY(${(v * 0.86).toFixed(2)}px) scale(${(1 - s * 0.4).toFixed(4)}, ${(1 + s).toFixed(4)})`;
+  };
 
   // Física de gravidade: corre enquanto há gesto/refresh ou elementos a
   // assentar; no fim repõe os transforms originais e para.
@@ -313,7 +328,10 @@ export function PageElastic({
     requestAnimationFrame(step);
   };
   const ensureGravity = () => {
-    if (reducedMotion || gravRef.current.length || !wrapRef.current) return;
+    // Inicial/chat: SEM gravidade por elemento — as secções são motion/
+    // fixed e o transform delas lutava com o elástico (página não mexia
+    // no ecrã do Zerox). Aí move só o wrapper inteiro, direto no DOM.
+    if (reducedMotion || isInitialPage || isChatPage || gravRef.current.length || !wrapRef.current) return;
     gravRef.current = collectGravityElements(wrapRef.current);
     kickPhysics();
   };
@@ -323,7 +341,7 @@ export function PageElastic({
     gesture.current = null;
     controls.current?.stop();
     refreshGen.current++;
-    y.set(0);
+    setY(0);
     refreshingRef.current = false;
     setRefreshing(false);
     setHandVisible(false);
@@ -424,6 +442,7 @@ export function PageElastic({
         dir: 1,
         engaged: false,
         cancelled: false,
+        startScrollTop: document.scrollingElement?.scrollTop ?? window.scrollY,
         scrollers,
       };
     };
@@ -440,15 +459,13 @@ export function PageElastic({
         const dy = touch.clientY - g.startY;
         if (Math.max(Math.abs(dx), Math.abs(dy)) < DIRECTION_LOCK_PX) return;
         if (Math.abs(dx) > Math.abs(dy) * 1.2) {
-          g.cancelled = true; // gesto horizontal: é do swipe entre tabs
+          // Horizontal por agora: NÃO cancela o gesto inteiro (era uma
+          // das causas de "nunca engata") — repõe a origem aqui e volta
+          // a avaliar; se virar vertical na extremidade, engata.
+          g.startX = touch.clientX;
+          g.startY = touch.clientY;
           return;
         }
-        // Só entra na extremidade e na direção para fora dela — página E
-        // qualquer scroll interno sob o dedo (chat). No meio, continua a
-        // acompanhar para entrar com o excesso ao chegar ao topo/fundo.
-        // Página curta/chat: atTop e atBottom são ambos true, por isso
-        // puxar para baixo (refresh) e para cima (esticão) engatam os
-        // dois; a direção bloqueia ao engatar (ver cancelamento abaixo).
         const pull = dy;
         if (
           !(
@@ -456,41 +473,41 @@ export function PageElastic({
             (pull < 0 && atBottom() && scrollersAtBottom(g))
           )
         ) {
-          // Ainda a scrollar para a extremidade: se já está a poucos px
-          // dela, trava o scroll nativo já — senão o browser fica dono
-          // do gesto (touchcancel) e o excesso nunca chega ao elástico
-          // no mesmo arrasto (scanner longo / lista do chat).
           const nearTop = pull > 0 && scrollTop() < 48 && g.scrollers.every((n) => n.scrollTop < 48);
           const docH = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
           const nearBottom = pull < 0 && scrollTop() + Math.max(window.innerHeight, document.documentElement.clientHeight) > docH - 72 && g.scrollers.every((n) => n.scrollTop + n.clientHeight > n.scrollHeight - 72);
           if (nearTop || nearBottom) e.preventDefault();
           return;
         }
-        // Na extremidade desde o primeiro movimento vertical: impede o
-        // browser de ficar dono do gesto/pull-refresh nativo.
         e.preventDefault();
         g.engaged = true;
         if (pull > 0 && handEnabled) void preloadPullHandVideo();
         ensureGravity();
         g.dir = pull > 0 ? 1 : -1;
-        g.overscroll = pull;
+        // Começou já na extremidade: excesso = dy inteiro. Chegou à
+        // extremidade a meio do gesto (scroll mexeu): excesso só do
+        // incremento atual — antes dy gigante prendia/cancelava tudo.
+        const arrivedMidGesture = Math.abs(scrollTop() - g.startScrollTop) > 4;
+        g.overscroll = arrivedMidGesture ? increment : pull;
       } else {
         g.overscroll += increment;
         if (g.overscroll * g.dir <= 0) {
-          // Empurrou de volta para lá da origem: cancela o resto do gesto
-          // (nunca reengata na outra extremidade — era isso que prendia
-          // páginas curtas) e devolve o scroll/taps normais ao levantar.
+          // Empurrou de volta para lá da origem: desengata e repõe a
+          // origem aqui — pode reengatar na outra extremidade no mesmo
+          // gesto, sem ficar preso nem morto até levantar o dedo.
           g.engaged = false;
-          g.cancelled = true;
           g.overscroll = 0;
-          y.set(0);
+          g.startX = touch.clientX;
+          g.startY = touch.clientY;
+          g.startScrollTop = scrollTop();
+          setY(0);
           return;
         }
       }
 
       e.preventDefault(); // sem scroll/pull-refresh nativo enquanto estica
       ensureGravity();
-      y.set(rubberBand(g.overscroll));
+      setY(rubberBand(g.overscroll));
       kickPhysics();
     };
 
@@ -540,7 +557,7 @@ export function PageElastic({
         if (!handEnabled) {
           // Inicial/reduced-motion: elástico simples, skeleton atrás.
           setSkeletonVisible(true);
-          controls.current = animate(y, 0, CLOTH_SPRING);
+          controls.current = animate(y, 0, { ...CLOTH_SPRING, onUpdate: (v) => setY(v) });
           void dataDone.then(() => window.setTimeout(finishRefresh, 200));
           return;
         }
@@ -569,10 +586,10 @@ export function PageElastic({
             if (refreshGen.current !== gen) return;
             const u = Math.min((now - t0) / 950, 1);
             const e = 1 - Math.pow(1 - u, 3);
-            y.set(from * (1 - e));
+            setY(from * (1 - e));
             kickPhysics();
             if (u < 1) requestAnimationFrame(stepSettle);
-            else { y.set(0); waitDataThenFinish(); }
+            else { setY(0); waitDataThenFinish(); }
           };
           requestAnimationFrame(stepSettle);
         };
@@ -583,13 +600,13 @@ export function PageElastic({
           const tVideo = video?.currentTime || 0;
           const t = tVideo > 0 && tClock - tVideo < 0.4 ? tVideo : tClock;
           if (t < HAND_T_PULL) {
-            y.set(releasedY); // espera: bicho a chegar/apalpar/agarrar
+            setY(releasedY); // espera: bicho a chegar/apalpar/agarrar
           } else if (t < HAND_T_RELEASE) {
             // 1:1 com a mão: deslocamento medido escalado ao vídeo
             // exibido (HAND_Y em frames de 320px => x4 em 1280).
             const handDeltaPx =
               (133 - handYAt(t)) * 4 * ((video?.clientHeight || 388) / 1280);
-            y.set(releasedY - handDeltaPx);
+            setY(releasedY - handDeltaPx);
           } else {
             done = true;
             settle();
@@ -625,7 +642,7 @@ export function PageElastic({
         });
         return;
       }
-      controls.current = animate(y, 0, CLOTH_SPRING);
+      controls.current = animate(y, 0, { ...CLOTH_SPRING, onUpdate: (v) => setY(v) });
       kickPhysics();
     };
     const onTouchEnd = () => endGesture(true);
@@ -648,7 +665,7 @@ export function PageElastic({
       html.style.overscrollBehaviorY = prevHtml;
       body.style.overscrollBehaviorY = prevBody;
     };
-  }, [disabled, y, queryClient, handEnabled]);
+  }, [disabled, y, queryClient, handEnabled, resetKey]);
 
   // Desligado explicitamente: conteúdo exatamente como estava, sem wrapper.
   if (disabled) return <>{children}</>;
@@ -658,7 +675,7 @@ export function PageElastic({
       {/* Mão só nas páginas internas, invisível enquanto puxa/segura;
           aparece ao soltar além do limiar, fundida com o branco. */}
       {handEnabled && <PullHandVideo videoRef={videoRef} visible={handVisible} />}
-      <motion.div ref={wrapRef} style={{ y: pageY, scaleY: pageScaleY, scaleX: pageScaleX, transformOrigin: pageOrigin }} className={`relative z-0 ${className}`}>
+      <div ref={wrapRef} style={{ willChange: "transform" }} className={`relative z-0 ${className}`}>
         {children}
         {/* Skeleton da atualização: por cima do conteúdo (que continua
             montado e com o estado intacto por baixo), só até à altura do
@@ -674,7 +691,7 @@ export function PageElastic({
             <RoutePageSkeleton pathname={resetKey} className="h-full" />
           </motion.div>
         )}
-      </motion.div>
+      </div>
     </>
   );
 }

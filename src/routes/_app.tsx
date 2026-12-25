@@ -92,10 +92,8 @@ function AppLayout() {
   });
   const isTopLevel = ROOT_ALLOWED_PATHS.has(loc.pathname);
   const isChatRoute = loc.pathname.startsWith("/chat");
-  const isScannerRoute = loc.pathname.startsWith("/scanner");
-  // Elástico nas páginas internas, exceto scanner (home/câmara intocada)
-  // e chat (scroll interno e composer próprios, quebraria com o gesto).
-  const isElasticDisabled = isScannerRoute || isChatRoute;
+  // Elástico tecido em TODAS as páginas, inicial/scanner e chat incluídos
+  // (Zerox): puxar por cima de cards ou fora, no topo e no fim.
 
   // Bottom navigation is hidden on chat page (which has its own back button)
   const isNavVisible = !isChatRoute;
@@ -439,7 +437,7 @@ function AppLayout() {
             /* A carregar: skeleton da página atual atrás da barra real. */
             <RoutePageSkeleton pathname={loc.pathname} />
           ) : (
-            <PageElastic disabled={isElasticDisabled} resetKey={loc.pathname}>
+            <PageElastic resetKey={loc.pathname}>
               {/* Página a carregar: skeleton da rota, não spin. */}
               <Suspense fallback={<RoutePageSkeleton pathname={loc.pathname} />}>
                 <Outlet />
@@ -470,10 +468,10 @@ function AppLayout() {
         {!isChatRoute && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(100%+56px)] transform-gpu backdrop-blur-[6px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_38%,black_62%,black_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_38%,black_62%,black_100%)]"
+            className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(100%+76px)] transform-gpu backdrop-blur-[2.5px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.3)_34%,black_56%,black_72%,rgba(0,0,0,0.25)_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.3)_34%,black_56%,black_72%,rgba(0,0,0,0.25)_100%)]"
             style={{
               backgroundImage:
-                "linear-gradient(to bottom, transparent 45%, color-mix(in oklab, var(--card) 55%, transparent) 66%, var(--card) 82%, var(--card) 100%)",
+                "linear-gradient(to bottom, transparent 40%, color-mix(in oklab, var(--card) 32%, transparent) 62%, color-mix(in oklab, var(--card) 45%, transparent) 78%, color-mix(in oklab, var(--card) 18%, transparent) 100%)",
             }}
           />
         )}

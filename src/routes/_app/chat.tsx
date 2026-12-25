@@ -724,7 +724,7 @@ export function ChatPage() {
             mensagens desfocam ao passar por baixo dessa faixa. */}
         <div
           aria-hidden="true"
-          className="top-blur-veil pointer-events-none absolute inset-x-0 top-0 -bottom-14 -z-10 transform-gpu"
+          className="top-blur-veil pointer-events-none absolute -inset-x-4 top-0 -bottom-16 -z-10 transform-gpu"
         />
         <div className="flex items-center gap-3 min-w-0">
           <GlassButton
@@ -956,7 +956,7 @@ export function ChatPage() {
           <div
             aria-hidden="true"
             style={{ height: `calc(104px + ${composerClearance})` }}
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] transform-gpu backdrop-blur-[6px] [mask-image:linear-gradient(to_bottom,transparent,black_42%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent,black_42%)]"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] transform-gpu backdrop-blur-[2.5px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)]"
           />
 
           {/* Composer flutuante SEM fundo: só botão de imagem, campo de

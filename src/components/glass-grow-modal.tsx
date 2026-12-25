@@ -222,13 +222,16 @@ export function GlassGrowModal({
   const panelShift =
     seed && typeof window !== "undefined"
       ? {
+          // Enquadrado no ecrã: deslocamento pequeno em direção ao card,
+          // nunca empurra o painel/X para fora (card em baixo na inicial
+          // atirava o modal para lá do fundo — parecia vir de trás).
           x: clampShift(
-            (seed.left + seed.width / 2 - window.innerWidth / 2) * 0.32,
-            28,
+            (seed.left + seed.width / 2 - window.innerWidth / 2) * 0.18,
+            16,
           ),
           y: clampShift(
-            (seed.top + seed.height / 2 - window.innerHeight / 2) * 0.45 - 24,
-            96,
+            (seed.top + seed.height / 2 - window.innerHeight / 2) * 0.16 - 10,
+            30,
           ),
         }
       : { x: 0, y: 0 };
@@ -266,7 +269,7 @@ export function GlassGrowModal({
       aria-modal="true"
       aria-label={ariaLabel}
       onKeyDown={onKeyDown}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[90] flex items-center justify-center px-4 pb-4 pt-[max(5.5rem,env(safe-area-inset-top))]"
     >
       {/* Fundo: toque fora fecha. Fora da fotografia do vidro (data-glass-skip),
           como no GlassDialog da biblioteca: o vidro refrata a página, não o véu. */}
@@ -275,7 +278,7 @@ export function GlassGrowModal({
         data-glass-skip=""
         aria-label={closeLabel}
         onClick={requestClose}
-        className={`absolute inset-0 bg-black/45 transition-opacity duration-200 motion-reduce:transition-none ${settled ? "backdrop-blur-[14px] backdrop-saturate-150" : ""} ${
+        className={`absolute inset-0 bg-black/[0.28] transition-opacity duration-200 motion-reduce:transition-none ${settled ? "backdrop-blur-[6px] backdrop-saturate-125" : ""} ${
           shown ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -285,7 +288,7 @@ export function GlassGrowModal({
           encolher de volta para cá. Sem eventos — o card já foi clicado. */}
       <div
           aria-hidden
-          className="pointer-events-none fixed z-10 rounded-[24px]"
+          className="pointer-events-none fixed z-30 rounded-[24px]"
           style={
             seed
               ? {
@@ -311,7 +314,7 @@ export function GlassGrowModal({
         data-glass-popup=""
         data-glass-skip=""
         {...(phase === "open" ? { "data-open": "" } : { "data-ending-style": "" })}
-        className={`relative z-20 w-full outline-none ${panelClassName}`}
+        className={`relative z-40 flex max-h-[calc(100dvh-7rem)] w-full flex-col outline-none ${panelClassName}`}
         style={
           {
             transform: `translate(${panelShift.x}px, ${panelShift.y}px)`,
@@ -323,7 +326,7 @@ export function GlassGrowModal({
         <div
           data-glass-list-root=""
           data-glass-list=""
-          className={`glass-grow-content relative ${contentClassName}`}
+          className={`glass-grow-content relative min-h-0 overflow-y-auto overscroll-contain ${contentClassName}`}
         >
           <div className="glass-grow-inner" data-in={contentIn ? "true" : "false"} data-phase={phase}>
             {node}

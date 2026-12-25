@@ -55,6 +55,7 @@ import { flushSync } from "react-dom";
 import { CreditDisplay } from "@/components/credit-display";
 import { GlassBadge } from "@/components/liquid-glass/glass-badge";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { useScrollCardLife } from "@/components/scroll-card-life";
 import { sweepPage } from "@/components/liquid-glass/glass-sweep";
 
 export const Route = createFileRoute("/_app/scanner")({ component: ScannerPage });
@@ -99,6 +100,7 @@ export function ScannerPage() {
   useSubscriptionRealtime(user?.id);
   useRewardsRealtime(user?.id);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const [scanning, setScanning] = useState(false);
@@ -252,6 +254,7 @@ export function ScannerPage() {
     },
   });
 
+  useScrollCardLife(pageRef, [sugestoesLoading, sugestoes?.length ?? 0]);
   const remaining = isUnlimited
     ? Infinity
     : (subscription?.scans_credits ?? 0) + (usage?.bonus ?? 0);
@@ -763,7 +766,7 @@ export function ScannerPage() {
   };
 
   return (
-    <div className="flex w-full max-w-full flex-col gap-5 overflow-x-clip select-none">
+    <div ref={pageRef} className="flex w-full max-w-full flex-col gap-5 overflow-x-clip select-none">
       {/* Top Header */}
       <motion.header {...rise(0)} className="flex items-center justify-between px-1 pt-1">
         <SarLogo size="sm" align="left" />
@@ -1058,7 +1061,7 @@ export function ScannerPage() {
       />
 
       {/* Motivação + desconto Premium + feedback */}
-      <motion.section {...rise(0.28)} className="scroll-card-in glass-card w-full p-5">
+      <section className="scroll-card-in glass-card w-full p-5">
         <p className="text-[11px] font-bold tracking-[0.14em] text-primary uppercase">Continua assim</p>
         <h2 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-black">
           {(consumption ?? 0) >= (profile?.meta_calorias ?? 2000)
@@ -1074,7 +1077,7 @@ export function ScannerPage() {
             <Link to="/chat">Dar feedback</Link>
           </GlassButton>
         </div>
-      </motion.section>
+      </section>
 
       {/* Sugestões — grelha 2 colunas, cards mais quadrados e arrumados */}
       <section className="w-full space-y-4 pt-2" aria-busy={sugestoesLoading}>
@@ -1109,32 +1112,25 @@ export function ScannerPage() {
             : sugestoes?.slice(0, 6).map((f, i) => {
                 const displayName = translateFoodName(f.nome, lang);
                 return (
-                  <motion.button
+                  <button
                     key={`${f.nome}-${i}`}
                     type="button"
-                    initial={reduceMotion ? false : { opacity: 0, y: 22, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{
-                      delay: 0.34 + i * 0.07,
-                      type: "spring",
-                      stiffness: 300,
-                      damping: 28,
-                      mass: 0.9,
-                    }}
-                    whileTap={reduceMotion ? undefined : { scale: 0.965 }}
+                    style={{ ["--card-delay" as string]: `${i * 45}ms` }}
                     onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPickedOrigin({ left: r.left, top: r.top, width: r.width, height: r.height }); setPicked(f); }}
-                    className="scroll-card-in glass-card group relative flex aspect-[4/5] w-full flex-col overflow-hidden rounded-[26px]! p-4 text-left"
+                    className="scroll-card-in glass-card group relative flex aspect-[4/5] w-full flex-col overflow-hidden rounded-[26px]! p-3 text-left active:scale-[.97]"
                   >
                     {/* brilho a atravessar continuamente enquanto não clica */}
                     <span
                       aria-hidden
-                      className="suggestion-shine pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/50 to-transparent"
+                      className="suggestion-shine pointer-events-none absolute inset-y-0 -left-1/3 z-10 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/50 to-transparent"
                       style={{ animationDelay: `${i * 0.9}s` }}
                     />
-                    <span className="flex size-13 shrink-0 items-center justify-center rounded-[18px] bg-white/65 text-2xl shadow-[0_8px_20px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:scale-105 group-active:scale-95">
-                      <FoodIcon name={f.nome} sizeClassName="text-2xl" />
+                    {/* Área de imagem pronta para fotos reais: foto_url quando
+                        utilizável, senão placeholder com ícone do alimento. */}
+                    <span className="relative block aspect-[16/10] w-full shrink-0 overflow-hidden rounded-[18px] bg-gradient-to-br from-primary/[0.14] to-black/[0.05] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.35)]">
+                      <FoodImage src={f.foto_url} alt={displayName} foodName={f.nome} className="absolute inset-0 h-full w-full" textSizeClass="text-4xl" />
                     </span>
-                    <span className="mt-3 min-w-0 flex-1">
+                    <span className="mt-2.5 min-w-0 flex-1">
                       <span className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-black">
                         {displayName}
                       </span>
@@ -1167,9 +1163,31 @@ export function ScannerPage() {
                         </span>
                       </span>
                     </span>
-                  </motion.button>
+                  </button>
                 );
               })}
+        </div>
+      </section>
+
+      {/* Abaixo das sugestões: dica do dia + atalhos rápidos */}
+      <section className="scroll-card-in glass-card w-full p-5">
+        <p className="text-[11px] font-bold tracking-[0.14em] text-primary uppercase">Dica do dia</p>
+        <h2 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-black">
+          Proteína em cada refeição mantém-te saciado por mais tempo.
+        </h2>
+        <p className="mt-1 text-sm text-black/55">
+          Já vais em <CountUp value={Math.round(consumption ?? 0)} /> de {profile?.meta_calorias ?? 2000} kcal hoje.
+          Um scan rápido e ficas a saber exatamente onde estás.
+        </p>
+        <div className="mt-4 grid grid-cols-2 gap-2.5">
+          <Link to="/diario" className="pressable flex items-center gap-2.5 rounded-[20px] bg-white/65 px-4 py-3.5 shadow-[0_6px_18px_rgba(0,0,0,0.06)]">
+            <History className="size-5 shrink-0 text-primary" />
+            <span className="text-sm font-semibold text-black">O meu diário</span>
+          </Link>
+          <Link to="/chat" className="pressable flex items-center gap-2.5 rounded-[20px] bg-white/65 px-4 py-3.5 shadow-[0_6px_18px_rgba(0,0,0,0.06)]">
+            <Sparkles className="size-5 shrink-0 text-primary" />
+            <span className="text-sm font-semibold text-black">Perguntar à IA</span>
+          </Link>
         </div>
       </section>
     </div>

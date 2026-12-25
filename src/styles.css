@@ -249,56 +249,47 @@
   .skeleton-shimmer, .skeleton-pulse { animation: none; }
 }
 
-/* Cards da Busca: entram GRANDES e encolhem/agrupam no lugar — nunca
-   sobem/deslizam. Só transform+opacity (compositor); stagger por
-   animation-delay inline (limitado aos primeiros). Fill backwards:
-   durante o atraso ficam no estado inicial e no fim libertam o
-   transform para o pressable (:active) voltar a funcionar. */
-.search-card-in {
+/* Cards ligados ao scroll (Busca/inicial): IntersectionObserver
+   (scroll-card-life.ts) alterna is-in/is-out-*. Sem animation-timeline
+   view(): com content-visibility e animation-delay prendia os cards e
+   apagava-os ainda parcialmente visíveis. Entram GRANDES e encolhem/
+   agrupam no lugar (nunca sobem em fileira); saem diferente (encolhem
+   por cima, voltam a grande por baixo); parcialmente no ecrã ficam
+   visíveis esbatidos, nunca desaparecem cedo. Só transform+opacity. */
+.search-card-in, .scroll-card-in {
+  position: relative;
   transform-origin: center;
-  animation: search-card-in .55s cubic-bezier(.22, 1.2, .36, 1) backwards;
-  will-change: transform, opacity;
+  opacity: .38;
+  transform: scale(1.14);
+  transition: transform .5s cubic-bezier(.22, 1.15, .36, 1), opacity .35s ease-out;
 }
-@keyframes search-card-in {
-  from { opacity: 0; transform: scale(1.28); }
-  60% { opacity: 1; }
-  82% { transform: scale(.985); }
-  to { opacity: 1; transform: scale(1); }
+.search-card-in.is-in, .scroll-card-in.is-in {
+  opacity: 1;
+  transform: scale(1);
+  transition-delay: var(--card-delay, 0ms);
+  z-index: 1;
 }
+.search-card-in.is-out-top, .scroll-card-in.is-out-top { opacity: .38; transform: scale(.92); }
+.search-card-in.is-out-bottom, .scroll-card-in.is-out-bottom { opacity: .38; transform: scale(1.14); }
 @media (prefers-reduced-motion: reduce) {
-  .search-card-in { animation: none; }
-}
-/* Scroll-linked: entra grande->normal, sai diferente (encolhe+fade).
-   Onde view() não existe fica a animação de entrada acima. */
-@supports (animation-timeline: view()) {
-  .search-card-in, .scroll-card-in {
-    animation: card-scroll-life linear both;
-    animation-timeline: view();
-    animation-range: entry 0% exit 100%;
-  }
-}
-.scroll-card-in { transform-origin: center; will-change: transform, opacity; }
-@keyframes card-scroll-life {
-  0% { opacity: 0; transform: scale(1.28); }
-  16% { opacity: 1; transform: scale(.985); }
-  22%, 80% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(.8); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .scroll-card-in { animation: none; }
+  .search-card-in, .scroll-card-in { transition: none; opacity: 1; transform: none; }
 }
 
-/* Véu de blur atrás das secções superiores (Busca: pesquisa+categorias;
-   Chat IA: cabeçalho) — igual ao de trás da barra de navegação: só
-   backdrop-blur, sem fundo/cor e sem linha, mascarado em gradiente suave.
-   Cheio atrás da secção e a esvanecer de cima para baixo nos últimos
-   48px (a camada estende-se para lá da secção), por isso o conteúdo que
-   passa por baixo desfoca e a secção lê-se perfeitamente. */
+/* Véu de blur FRACO atrás das secções superiores (Busca/chat): só
+   2,5px — vê-se o que passa por trás — sem cor/linha, a desvanecer
+   quase invisível em TODAS as bordas (topo, fundo e lados, máscaras
+   intersectadas), nunca cortado. */
 .top-blur-veil {
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(100% - 48px), rgba(0, 0, 0, 0.35) calc(100% - 18px), transparent 100%);
-  mask-image: linear-gradient(to bottom, black 0, black calc(100% - 48px), rgba(0, 0, 0, 0.35) calc(100% - 18px), transparent 100%);
+  -webkit-backdrop-filter: blur(2.5px);
+  backdrop-filter: blur(2.5px);
+  -webkit-mask-image:
+    linear-gradient(to bottom, transparent 0, black 30px, black calc(100% - 64px), rgba(0,0,0,.35) calc(100% - 22px), transparent 100%),
+    linear-gradient(to right, transparent 0, black 28px, black calc(100% - 28px), transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to bottom, transparent 0, black 30px, black calc(100% - 64px), rgba(0,0,0,.35) calc(100% - 22px), transparent 100%),
+    linear-gradient(to right, transparent 0, black 28px, black calc(100% - 28px), transparent 100%);
+  mask-composite: intersect;
 }
 
 /* Dispositivo fraco (src/lib/perf-tier.ts): qualidade do vidro IGUAL ao

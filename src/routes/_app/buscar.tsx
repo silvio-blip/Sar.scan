@@ -29,6 +29,7 @@ import { WORLD_FOOD_DATABASE } from "@/data/foodDatabase";
 import { FOOD_CATEGORIES, matchesCategory, type FoodCategory } from "@/lib/food-categories";
 import { useTranslation } from "@/lib/strings";
 import { usePerfTier } from "@/lib/perf-tier";
+import { useScrollCardLife } from "@/components/scroll-card-life";
 
 export const Route = createFileRoute("/_app/buscar")({ component: BuscarPage });
 
@@ -65,8 +66,8 @@ const FoodListItem = memo(function FoodListItem({
   return (
     <button
       onClick={handleClick}
-      style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}
-      className="search-card-in content-auto-item pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.12] transition-colors flex items-center gap-4 text-left"
+      style={{ ["--card-delay" as string]: `${Math.min(index, 12) * 35}ms` }}
+      className="search-card-in group-hover:z-10 pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.12] transition-colors flex items-center gap-4 text-left"
     >
       <div className="size-12 shrink-0 rounded-2xl bg-white/65 shadow-[0_8px_20px_rgba(0,0,0,0.06)] flex items-center justify-center text-2xl transition-transform duration-300 group-hover:scale-105">
         <FoodIcon name={food.nome} sizeClassName="text-2xl" />
@@ -298,6 +299,8 @@ export function BuscarPage() {
   // overflow-y-hidden + overscroll contido — a faixa nunca move cima/baixo
   // nem arrasta a página). Rato: pressionar e arrastar faz scroll.
   // Arrastar > 8px não seleciona; toque simples seleciona.
+  const listRef = useRef<HTMLDivElement>(null);
+  useScrollCardLife(listRef, [visibleList.length, selectedCategory, q, replay]);
   const categoryBarRef = useRef<HTMLDivElement>(null);
   const categoryDragRef = useRef<{
     pointerId: number;
@@ -384,7 +387,7 @@ export function BuscarPage() {
         <div
           aria-hidden="true"
           style={{ top: "calc(-1 * max(0.75rem, env(safe-area-inset-top)))" }}
-          className="top-blur-veil pointer-events-none absolute -inset-x-3.5 -bottom-12 -z-10 transform-gpu sm:-inset-x-5"
+          className="top-blur-veil pointer-events-none absolute -inset-x-3.5 -bottom-16 -z-10 transform-gpu sm:-inset-x-5"
         />
         <GlassInput
           size="lg"
@@ -485,7 +488,7 @@ export function BuscarPage() {
       {(isLoading || aiBusy) && <FoodListSkeleton rows={aiBusy ? 3 : 5} />}
 
       {!aiBusy && visibleList.length > 0 && (
-        <div key={`${selectedCategory}|${q}|${variants ? "ai" : ""}|${replay}`} className="glass-card overflow-hidden">
+        <div ref={listRef} key={`${selectedCategory}|${q}|${variants ? "ai" : ""}|${replay}`} className="glass-card overflow-visible">
           <div className="divide-y divide-black/[0.07]">
             {visibleList.map((f, i) => (
               <FoodListItem
