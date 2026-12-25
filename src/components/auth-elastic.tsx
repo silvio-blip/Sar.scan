@@ -42,7 +42,7 @@ export function AuthElastic({ children }: { children: ReactNode }) {
     const isInteractive = (target: EventTarget | null) =>
       target instanceof HTMLElement &&
       !!target.closest(
-        "input, textarea, select, [role='slider'], [contenteditable='true'], [data-no-elastic]",
+        "[role='slider'], [data-no-elastic]",
       );
     let suppressClickUntil = 0;
     const onClickCapture = (e: MouseEvent) => {
@@ -111,17 +111,17 @@ export function AuthElastic({ children }: { children: ReactNode }) {
       animate(y, 0, CLOTH_SPRING);
     };
 
-    el.addEventListener("click", onClickCapture, true);
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", endGesture, { passive: true });
-    el.addEventListener("touchcancel", endGesture, { passive: true });
+    window.addEventListener("click", onClickCapture, true);
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("touchend", endGesture, { passive: true });
+    window.addEventListener("touchcancel", endGesture, { passive: true });
     return () => {
-      el.removeEventListener("click", onClickCapture, true);
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", endGesture);
-      el.removeEventListener("touchcancel", endGesture);
+      window.removeEventListener("click", onClickCapture, true);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", endGesture);
+      window.removeEventListener("touchcancel", endGesture);
     };
   }, [y, queryClient]);
 

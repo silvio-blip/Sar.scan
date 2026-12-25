@@ -103,7 +103,7 @@ export const CLOTH_SPRING = { type: "spring", stiffness: 260, damping: 19, mass:
 // (conector Git só envia texto), importados dinamicamente só ao puxar.
 export const HAND_T_PULL = 1.583;
 export const HAND_T_RELEASE = 3.25;
-export const HAND_RATE = 1.25;
+export const HAND_RATE = 1.55; // um pouco mais rápida (Zerox); sync lê o tempo do vídeo, calibração proporcional
 const HAND_Y: ReadonlyArray<readonly [number, number]> = [
   [1.583, 133], [1.667, 132], [1.75, 130], [1.833, 126], [1.917, 122],
   [2.0, 116], [2.167, 104], [2.333, 91], [2.5, 76], [2.667, 62],
@@ -209,10 +209,13 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
   }));
 }
 
-// Só estes bloqueiam o início do gesto. Cards/botões/links/vídeo NÃO:
-// puxar por cima deles na extremidade tem de esticar igual (Zerox).
-const HARD_BLOCK_SELECTOR =
-  "input, textarea, select, [role='slider'], [role='dialog'], [role='alertdialog'], [contenteditable='true'], [data-no-elastic]";
+// Só estes bloqueiam o início do gesto: sliders/rodas com arrasto
+// vertical próprio. Cards/botões/links/vídeo/câmara/modais/ferramentas/
+// inputs NÃO bloqueiam: puxar por cima de qualquer coisa na extremidade
+// (topo ou fundo, qualquer página, scanner incluído) tem de esticar
+// igual (Zerox, 2026-12-25). Taps continuam: só engata com arrasto
+// vertical claro já na extremidade.
+const HARD_BLOCK_SELECTOR = "[role='slider'], [data-no-elastic]";
 
 type Gesture = {
   startX: number;
@@ -352,15 +355,12 @@ export function PageElastic({
     // Caso contrário devolve os ancestrais com scroll vertical próprio:
     // eles não bloqueiam, só adiam o engate até estarem na extremidade.
     const collectGesture = (target: EventTarget | null): HTMLElement[] | null => {
-      if (document.querySelector("[role='dialog'][data-state='open'], [role='alertdialog'][data-state='open']"))
-        return null;
       const start = target instanceof Element ? target : null;
       if (!start) return [];
-      const hard = start.closest(HARD_BLOCK_SELECTOR);
-      if (hard && el.contains(hard)) return null;
+      if (start.closest(HARD_BLOCK_SELECTOR)) return null;
       const scrollers: HTMLElement[] = [];
       let node: Element | null = start;
-      while (node && node !== el) {
+      while (node && node !== document.documentElement) {
         if (node instanceof HTMLElement && node.scrollHeight > node.clientHeight + 4) {
           const style = window.getComputedStyle(node);
           if (style.overflowY === "auto" || style.overflowY === "scroll")
@@ -371,9 +371,19 @@ export function PageElastic({
       return scrollers;
     };
 
-    const atTop = () => window.scrollY <= 0;
-    const atBottom = () =>
-      window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+    // Extremidades robustas: scrollingElement (html/body conforme o
+    // browser) + visualViewport; tolerância de 4px para sub-píxeis.
+    // Era aqui que o scanner falhava no fundo: scrollHeight/innerHeight
+    // nem sempre fechavam a conta e atBottom nunca era verdade.
+    const scrollTop = () =>
+      document.scrollingElement?.scrollTop ?? window.scrollY;
+    const atTop = () => scrollTop() <= 4;
+    const atBottom = () => {
+      const doc = document.documentElement;
+      const height = Math.max(doc.scrollHeight, document.body?.scrollHeight ?? 0);
+      const view = window.visualViewport?.height ?? window.innerHeight;
+      return scrollTop() + view >= height - 4;
+    };
     const scrollersAtTop = (g: Gesture) => g.scrollers.every((n) => n.scrollTop <= 0);
     const scrollersAtBottom = (g: Gesture) =>
       g.scrollers.every((n) => n.scrollTop + n.clientHeight >= n.scrollHeight - 2);
@@ -431,18 +441,19 @@ export function PageElastic({
         // Página curta/chat: atTop e atBottom são ambos true, por isso
         // puxar para baixo (refresh) e para cima (esticão) engatam os
         // dois; a direção bloqueia ao engatar (ver cancelamento abaixo).
+        const pull = increment !== 0 ? increment : dy;
         if (
           !(
-            (increment > 0 && atTop() && scrollersAtTop(g)) ||
-            (increment < 0 && atBottom() && scrollersAtBottom(g))
+            (pull > 0 && atTop() && scrollersAtTop(g)) ||
+            (pull < 0 && atBottom() && scrollersAtBottom(g))
           )
         )
           return;
         g.engaged = true;
-        if (increment > 0 && handEnabled) void preloadPullHandVideo();
+        if (pull > 0 && handEnabled) void preloadPullHandVideo();
         ensureGravity();
-        g.dir = increment > 0 ? 1 : -1;
-        g.overscroll = increment;
+        g.dir = pull > 0 ? 1 : -1;
+        g.overscroll = pull;
       } else {
         g.overscroll += increment;
         if (g.overscroll * g.dir <= 0) {
@@ -599,17 +610,20 @@ export function PageElastic({
     const onTouchEnd = () => endGesture(true);
     const onTouchCancel = () => endGesture(false);
 
-    el.addEventListener("click", onClickCapture, true);
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd, { passive: true });
-    el.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    // Listeners na JANELA, não só no conteúdo: dedo sobre barra inferior,
+    // padding do shell, modal em portal ou ferramenta fixa também engata
+    // (antes esses toques nunca chegavam ao wrapper — scanner incluído).
+    window.addEventListener("click", onClickCapture, true);
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchCancel, { passive: true });
     return () => {
-      el.removeEventListener("click", onClickCapture, true);
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", onTouchEnd);
-      el.removeEventListener("touchcancel", onTouchCancel);
+      window.removeEventListener("click", onClickCapture, true);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchCancel);
       html.style.overscrollBehaviorY = prevHtml;
       body.style.overscrollBehaviorY = prevBody;
     };
