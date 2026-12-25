@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useMotionValue, useTransform, animate } from "motion/react";
 import { RefreshCw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CLOTH_SPRING, ELASTIC_RELOAD_THRESHOLD, rubberBand, useClothTransform } from "./page-elastic";
+import { CLOTH_SPRING, TOP_SPRING, ELASTIC_RELOAD_THRESHOLD, rubberBand, useClothTransform } from "./page-elastic";
 
 // Efeito elástico sem scroll nas páginas de autenticação (Zerox, 2026-12-25):
 // a página tem altura fixa (h-dvh) e nunca faz scroll; ao puxar para baixo
@@ -91,7 +91,7 @@ export function AuthElastic({ children }: { children: ReactNode }) {
         refreshingRef.current = true;
         setRefreshing(true);
         // Auth/inicial: elástico simples, SEM mão (só páginas internas).
-        animate(y, 0, CLOTH_SPRING);
+        animate(y, 0, TOP_SPRING);
         window.dispatchEvent(new Event("auth:refresh"));
         const started = Date.now();
         Promise.race([
@@ -108,7 +108,7 @@ export function AuthElastic({ children }: { children: ReactNode }) {
           });
         return;
       }
-      animate(y, 0, CLOTH_SPRING);
+      animate(y, 0, y.get() >= 0 ? TOP_SPRING : CLOTH_SPRING);
     };
 
     window.addEventListener("click", onClickCapture, true);

@@ -34,21 +34,28 @@ import { RoutePageSkeleton } from "./page-skeleton";
 //   gravidade dos elementos), barra intacta, sem spin nem reload.
 // Quem usa pode desligar com a prop `disabled`; no shell está ativo em
 // todas as rotas, scanner e chat incluídos.
-export const ELASTIC_RELOAD_THRESHOLD = 34; // limiar proporcional ao damping pesado (intenção bruta mantém-se) // px de esticão (já com damping)
+export const ELASTIC_RELOAD_THRESHOLD = 56; // topo: limiar/agressividade originais (refresh+mão)
 // Intenção clara (Zerox): toquezinho rápido/quase sem puxar NUNCA dispara
 // mão/refresh. Exige distância bruta real além da extremidade E tempo
 // mínimo engatado (ou distância muito grande, puxão rápido intencional).
 export const PULL_INTENT_MIN_RAW_PX = 118;
 export const PULL_INTENT_FAST_RAW_PX = 165;
 export const PULL_INTENT_MIN_MS = 110;
-const MAX_STRETCH = 72;
-const DAMPING = 0.32; // pesado: dedo anda muito, página mexe pouco
+// Divisão (Zerox): TOPO (puxar p/ baixo, refresh) = agressividade/timing
+// originais sincronizados com o vídeo; FUNDO (puxar p/ cima no fim) =
+// pesado/subtil. Só o fundo ficou suave.
+const MAX_STRETCH_TOP = 150;
+const DAMPING_TOP = 0.55;
+const MAX_STRETCH_BOTTOM = 72;
+const DAMPING_BOTTOM = 0.32;
 const DIRECTION_LOCK_PX = 6;
 
 export function rubberBand(delta: number) {
   const sign = Math.sign(delta);
-  const abs = Math.abs(delta) * DAMPING;
-  return sign * (abs > MAX_STRETCH ? MAX_STRETCH + (abs - MAX_STRETCH) * 0.06 : abs);
+  const damping = delta >= 0 ? DAMPING_TOP : DAMPING_BOTTOM;
+  const max = delta >= 0 ? MAX_STRETCH_TOP : MAX_STRETCH_BOTTOM;
+  const abs = Math.abs(delta) * damping;
+  return sign * (abs > max ? max + (abs - max) * 0.06 : abs);
 }
 
 // Deformação de tecido (referência em vídeo do Zerox, 2026-12-25): puxar
@@ -64,12 +71,12 @@ export function useClothTransform(y: MotionValue<number>) {
   const reduced =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const stretch = (v: number) => Math.min(Math.abs(v), MAX_STRETCH);
-  const translateY = useTransform(y, (v) => (reduced ? v : v * 0.55));
-  const scaleY = useTransform(y, (v) => (reduced ? 1 : 1 + stretch(v) * 0.00007));
-  const scaleX = useTransform(y, (v) => (reduced ? 1 : 1 - stretch(v) * 0.00018));
+  const stretch = (v: number) => Math.min(Math.abs(v), v >= 0 ? MAX_STRETCH_TOP : MAX_STRETCH_BOTTOM);
+  const translateY = useTransform(y, (v) => (reduced ? v : v * (v >= 0 ? 0.86 : 0.55)));
+  const scaleY = useTransform(y, (v) => (reduced ? 1 : 1 + stretch(v) * (v >= 0 ? 0.00033 : 0.00007)));
+  const scaleX = useTransform(y, (v) => (reduced ? 1 : 1 - stretch(v) * (v >= 0 ? 0.0004 : 0.00018)));
   const rotateX = useTransform(y, (v) =>
-    reduced ? 0 : Math.max(-1.2, Math.min(1.2, -v * 0.008)),
+    reduced ? 0 : Math.max(v>=0?-3:-1.2, Math.min(v>=0?3:1.2, -v * (v>=0?0.02:0.008))),
   );
   const skewX = useTransform(velocity, (v) =>
     reduced ? 0 : Math.max(-0.8, Math.min(0.8, v * -0.0006)),
@@ -88,7 +95,8 @@ export function useClothTransform(y: MotionValue<number>) {
 
 // Mola do tecido: subamortecida de propósito — ao largar, o pano volta,
 // passa ligeiramente do sítio e assenta com uma ondulação curta.
-export const CLOTH_SPRING = { type: "spring", stiffness: 110, damping: 24, mass: 1.2 } as const; // calma, quase sem overshoot
+export const CLOTH_SPRING = { type: "spring", stiffness: 110, damping: 24, mass: 1.2 } as const; // fundo: calma/pesada
+export const TOP_SPRING = { type: "spring", stiffness: 260, damping: 19, mass: 0.9 } as const; // topo: original
 
 // Mãozinha da criatura — animação APROVADA na prévia (Zerox, 2026-12-25,
 // workspace/sar-scan/preview-hand/index.html), aplicada tal e qual em
@@ -162,12 +170,14 @@ export function PullHandVideo({
     <video
       ref={videoRef}
       aria-hidden="true"
+      data-elastic-hand="1"
       muted
       playsInline
       preload="auto"
       disablePictureInPicture
-      className="pointer-events-none fixed left-1/2 top-0 z-30 aspect-[9/16] w-[min(56vw,280px)] -translate-x-1/2 select-none object-cover transition-opacity duration-[180ms]"
+      className="pointer-events-none absolute left-1/2 top-0 z-30 aspect-[9/16] w-[min(56vw,280px)] select-none object-cover transition-opacity duration-[180ms]"
       style={{
+        transform: "translateX(-50%)",
         opacity: visible ? 1 : 0,
         filter: "none",
         WebkitMaskImage: HAND_MASK,
@@ -199,7 +209,7 @@ type GravEl = {
 function collectGravityElements(wrap: HTMLElement): GravEl[] {
   // Desce por contentores de filho único até aos blocos da página.
   let level: Element[] = Array.from(wrap.children).filter(
-    (c) => !(c as HTMLElement).dataset?.elasticSkeleton,
+    (c) => !(c as HTMLElement).dataset?.elasticSkeleton && !(c as HTMLElement).dataset?.elasticHand,
   );
   while (level.length === 1 && level[0].children.length > 1) {
     level = Array.from(level[0].children);
@@ -221,11 +231,11 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
     return {
       el,
       // Diferença clara (referência): topo move quase tudo, fundo ~62%.
-      f: 1 - 0.22 * depth,
+      f: 1 - 0.38 * depth,
       depth,
       // Fase: fundo começa ~110ms depois do topo — quando o topo já
       // desce/assenta, o fundo ainda está a subir (efeito dinâmico).
-      delayMs: depth * 60,
+      delayMs: depth * 110,
       pos: 0,
       vel: 0,
       origTransform: el.style.transform,
@@ -308,12 +318,18 @@ export function PageElastic({
   void pageY; void pageScaleY; void pageScaleX; void pageOrigin;
   const setY = (v: number) => {
     y.set(v);
+    // Mão ancorada ao topo do documento: compensa só o translate
+    // elástico do wrapper (sync frame a frame intacto), mas como é
+    // absolute dentro da página, scroll para cima leva a mão junto.
+    if (videoRef.current)
+      videoRef.current.style.transform = `translate(-50%, ${(-Math.max(v, 0) * 0.86).toFixed(2)}px)`;
     const el = wrapRef.current;
     if (!el) return;
-    const s = Math.min(Math.abs(v) / 2400, 0.018);
-    el.style.transformOrigin = v >= 0 ? "50% 0%" : "50% 100%";
+    const top = v >= 0;
+    const s = top ? Math.min(Math.abs(v) / 3000, 0.05) : Math.min(Math.abs(v) / 2400, 0.018);
+    el.style.transformOrigin = top ? "50% 0%" : "50% 100%";
     el.style.transform =
-      v === 0 ? "" : `translateY(${(v * 0.58).toFixed(2)}px) scale(${(1 - s * 0.4).toFixed(4)}, ${(1 + s).toFixed(4)})`;
+      v === 0 ? "" : `translateY(${(v * (top ? 0.86 : 0.58)).toFixed(2)}px) scale(${(1 - s * 0.4).toFixed(4)}, ${(1 + s).toFixed(4)})`;
   };
 
   // Física de gravidade: corre enquanto há gesto/refresh ou elementos a
@@ -341,30 +357,32 @@ export function PageElastic({
         // Gravidade/peso: frente rígida e quase criticamente amortecida
         // (chega e para primeiro); atrás mais macia/pesada e subamortecida
         // (atrasa, passa um pouco e assenta depois, como peso real).
-        const stiffness = (30 + 120 * g.f) / g.weight;
+        const topDir = targetD >= 0;
+        const stiffness = ((topDir ? 60 : 30) + (topDir ? 240 : 120) * g.f) / g.weight;
         // Todos subamortecidos q.b. para passar um bocadinho do sítio e
         // descer/assentar; frente menos (para primeiro), trás mais.
-        const dampingRatio = 0.82 + 0.14 * g.f; // quase crítico: assenta sem balançar
-        const gTarget = (0.66 - 0.16 * g.depth) * delayedTarget(g.delayMs); // amplitude subtil à volta da página (0,58)
+        const dampingRatio = topDir ? 0.65 + 0.09 * g.f : 0.82 + 0.14 * g.f;
+        const gTarget = (topDir ? (1.0 - 0.38 * g.depth) : (0.66 - 0.16 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
         const damping = 2 * Math.sqrt(stiffness * g.weight) * dampingRatio;
         // Subpassos: estável mesmo com frame lento, sem saltos.
         const steps = 3;
         const h = dt / steps;
         for (let i = 0; i < steps; i++) {
           const acc = (stiffness * (gTarget - g.pos) - damping * g.vel) / g.weight;
-          g.vel = Math.max(-600, Math.min(600, g.vel + acc * h));
+          const vmax = topDir ? 2400 : 600; g.vel = Math.max(-vmax, Math.min(vmax, g.vel + acc * h));
           g.pos += g.vel * h;
           // Passa só um bocadinho do sítio (overshoot natural da
           // referência: sobe ligeiramente além e desce), nunca muito:
           // teto suave de 7-15px além do alvo/página, conforme fundo.
-          const over = 2 + 3 * g.depth;
-          const hi = Math.max(0, targetD * 0.72) + over;
-          const lo = Math.min(0, targetD * 0.72) - over;
+          const over = topDir ? 7 + 8 * g.depth : 2 + 3 * g.depth;
+          const capF = topDir ? 1 : 0.72;
+          const hi = Math.max(0, targetD * capF) + over;
+          const lo = Math.min(0, targetD * capF) - over;
           if (g.pos > hi) { g.pos = hi; g.vel = Math.min(g.vel, 0); }
           else if (g.pos < lo) { g.pos = lo; g.vel = Math.max(g.vel, 0); }
         }
         g.el.style.willChange = "transform";
-        const offset = g.pos - targetD * 0.58;
+        const offset = g.pos - targetD * (topDir ? 0.86 : 0.58);
         // Compõe com transform original (motion/secções) em vez de apagar.
         g.el.style.transform = g.origTransform
           ? `${g.origTransform} translateY(${offset.toFixed(2)}px)`
@@ -633,7 +651,7 @@ export function PageElastic({
         if (!handEnabled) {
           // Reduced-motion: elástico simples, skeleton atrás.
           setSkeletonVisible(true);
-          controls.current = animate(y, 0, { ...CLOTH_SPRING, onUpdate: (v) => setY(v) });
+          controls.current = animate(y, 0, { ...TOP_SPRING, onUpdate: (v) => setY(v) });
           void dataDone.then(() => window.setTimeout(finishRefresh, 200));
           return;
         }
@@ -660,7 +678,7 @@ export function PageElastic({
           const t0 = performance.now();
           const stepSettle = (now: number) => {
             if (refreshGen.current !== gen) return;
-            const u = Math.min((now - t0) / 1300, 1);
+            const u = Math.min((now - t0) / 950, 1);
             const e = 1 - Math.pow(1 - u, 3);
             setY(from * (1 - e));
             kickPhysics();
@@ -682,7 +700,7 @@ export function PageElastic({
             // exibido (HAND_Y em frames de 320px => x4 em 1280).
             const handDeltaPx =
               (133 - handYAt(t)) * 4 * ((video?.clientHeight || 388) / 1280);
-            setY(releasedY - handDeltaPx * 0.45); // subida suave, sem abanar o ecrã
+            setY(releasedY - handDeltaPx); // 1:1 com a mão, frame a frame
           } else {
             done = true;
             settle();
@@ -718,7 +736,7 @@ export function PageElastic({
         });
         return;
       }
-      controls.current = animate(y, 0, { ...CLOTH_SPRING, onUpdate: (v) => setY(v) });
+      controls.current = animate(y, 0, { ...(g.dir > 0 ? TOP_SPRING : CLOTH_SPRING), onUpdate: (v) => setY(v) });
       kickPhysics();
     };
     const onTouchEnd = () => endGesture(true);
@@ -750,8 +768,12 @@ export function PageElastic({
     <>
       {/* Mão só nas páginas internas, invisível enquanto puxa/segura;
           aparece ao soltar além do limiar, fundida com o branco. */}
-      {handEnabled && <PullHandVideo videoRef={videoRef} visible={handVisible} />}
       <div ref={wrapRef} style={{ willChange: "transform" }} className={`relative z-0 ${className}`}>
+        {/* Mão ANCORADA ao topo do conteúdo (absolute, não fixed): faz
+            parte da parte de cima da página — se o utilizador fizer
+            scroll para cima durante o refresh, a mão vai junto com a
+            página, nunca flutua fixa no ecrã. */}
+        {handEnabled && <PullHandVideo videoRef={videoRef} visible={handVisible} />}
         {children}
         {/* Skeleton da atualização: por cima do conteúdo (que continua
             montado e com o estado intacto por baixo), só até à altura do
