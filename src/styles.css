@@ -212,10 +212,29 @@
   }
 }
 
-@keyframes shimmer {
-  100% {
-    transform: translateX(100%);
-  }
+/* Skeleton: flash (shimmer) a atravessar os blocos + pulsar suave.
+   Causa de não se ver antes: a faixa combinava -translate-x-full do
+   Tailwind (propriedade translate) com o keyframe transform 0->100%,
+   somando -100%+0..100% — ficava fora do ecrã à esquerda quase todo o
+   ciclo; e branco 55% sobre blocos quase brancos era invisível.
+   Agora uma só classe, de -100% a 100%, banda forte sobre blocos com
+   contraste. Só transform/opacity (compositor), barato em fraco. */
+@keyframes skeleton-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.skeleton-shimmer {
+  background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,0.95) 50%, transparent 70%);
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  will-change: transform;
+}
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.skeleton-pulse { animation: skeleton-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer, .skeleton-pulse { animation: none; }
 }
 
 /* Dispositivo fraco (src/lib/perf-tier.ts): MESMOS efeitos/animações,

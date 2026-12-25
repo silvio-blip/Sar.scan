@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useMotionValue, useTransform, animate } from "motion/react";
 import { RefreshCw } from "lucide-react";
-import { GenericPageSkeleton } from "./page-skeleton";
+import { RoutePageSkeleton } from "./page-skeleton";
 
 // Efeito elástico reutilizável (Zerox, 2026-12-25), adaptado do AuthElastic:
 // envolve o conteúdo scrollável das páginas internas (shell _app).
@@ -306,7 +306,7 @@ export function PageElastic({
             transition={{ duration: 0.18, ease: "easeOut" }}
             className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[min(100%,100dvh)] overflow-hidden bg-white/[0.92] backdrop-blur-[3px]"
           >
-            <GenericPageSkeleton className="h-full" />
+            <RoutePageSkeleton pathname={resetKey} className="h-full" />
           </motion.div>
         )}
       </motion.div>

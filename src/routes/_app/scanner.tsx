@@ -778,7 +778,7 @@ export function ScannerPage() {
               {t("home.remainingScans")}
             </span>
             {usageLoading ? (
-              <span className="mt-1.5 h-3.5 w-10 animate-pulse rounded-full bg-black/10" aria-hidden />
+              <span className="mt-1.5 h-3.5 w-10 skeleton-pulse rounded-full bg-black/10" aria-hidden />
             ) : (
               <span className="mt-0.5 text-sm leading-none font-bold tracking-tight text-black">
                 <CreditDisplay value={remaining} />
@@ -796,18 +796,18 @@ export function ScannerPage() {
             <div className="flex flex-col items-center" aria-hidden>
               <div className="flex h-[136px] w-full flex-col items-center justify-end">
                 <div className="relative h-28 w-56 max-w-full animate-pulse rounded-t-full border-[14px] border-b-0 border-black/[0.07]" />
-                <div className="-mt-12 h-7 w-24 animate-pulse rounded-full bg-black/[0.08]" />
-                <div className="mt-2 h-2.5 w-32 animate-pulse rounded-full bg-black/[0.06]" />
+                <div className="-mt-12 h-7 w-24 skeleton-pulse rounded-full bg-black/[0.12]" />
+                <div className="mt-2 h-2.5 w-32 skeleton-pulse rounded-full bg-black/[0.12]" />
               </div>
               <div className="mt-5 flex w-full items-center justify-center gap-3">
-                <div className="h-7 w-28 animate-pulse rounded-full bg-black/[0.08]" />
+                <div className="h-7 w-28 skeleton-pulse rounded-full bg-black/[0.12]" />
               </div>
               <div className="mt-4 flex w-full items-center justify-center gap-1.5 px-4">
                 {Array.from({ length: 10 }).map((_, i) => (
-                  <div key={i} className="h-3 w-2 animate-pulse rounded-full bg-black/[0.07]" />
+                  <div key={i} className="h-3 w-2 skeleton-pulse rounded-full bg-black/[0.12]" />
                 ))}
               </div>
-              <div className="mt-3 h-3 w-20 animate-pulse rounded-full bg-black/[0.06]" />
+              <div className="mt-3 h-3 w-20 skeleton-pulse rounded-full bg-black/[0.12]" />
             </div>
           ) : (
             <>
@@ -1084,14 +1084,14 @@ export function ScannerPage() {
                   className="glass-card flex w-full items-center gap-3.5 rounded-[26px]! p-3.5"
                   style={{ opacity: 1 - i * 0.13 }}
                 >
-                  <div className="size-13 shrink-0 animate-pulse rounded-[18px] bg-black/[0.06]" />
+                  <div className="size-13 shrink-0 skeleton-pulse rounded-[18px] bg-black/[0.12]" />
                   <div className="min-w-0 flex-1">
-                    <div className="h-4 w-2/3 max-w-44 animate-pulse rounded-full bg-black/[0.09]" />
-                    <div className="mt-2.5 h-6 w-[74px] animate-pulse rounded-full bg-primary/15" />
+                    <div className="h-4 w-2/3 max-w-44 skeleton-pulse rounded-full bg-black/[0.12]" />
+                    <div className="mt-2.5 h-6 w-[74px] skeleton-pulse rounded-full bg-primary/15" />
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {[0, 1, 2].map((j) => (
-                      <div key={j} className="h-[42px] w-10 animate-pulse rounded-2xl bg-black/[0.05] sm:w-11" />
+                      <div key={j} className="h-[42px] w-10 skeleton-pulse rounded-2xl bg-black/[0.12] sm:w-11" />
                     ))}
                   </div>
                 </div>

@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { Camera, Search, User, Sparkles, ShoppingBag } from "lucide-react";
 import { motion } from "motion/react";
 import { PageElastic } from "@/components/page-elastic";
+import { RoutePageSkeleton } from "@/components/page-skeleton";
 import { GlassTabBar } from "@/components/liquid-glass/glass-tab-bar";
 import { App } from "@capacitor/app";
 import { useTranslation } from "@/lib/strings";
@@ -61,67 +62,10 @@ const ROOT_ALLOWED_PATHS = new Set([
   "/premium/",
 ]);
 
-/**
- * Skeletons (regra Zerox): estrutura conhecida a carregar = skeleton com a
- * mesma estrutura, nunca spin. Spin/indicador próprio só quando não se sabe
- * o que vem a seguir (ex.: resposta da IA a gerar, no chat).
- * Só opacity (animate-pulse), paleta branco/preto/verde, sem vidro pesado.
- */
-function PageSkeleton() {
-  return (
-    <div aria-busy="true" className="w-full animate-pulse space-y-4 py-2 motion-reduce:animate-none">
-      <div className="h-8 w-2/5 rounded-full bg-black/[0.08]" />
-      <div className="h-4 w-3/5 rounded-full bg-black/[0.06]" />
-      <div className="h-44 w-full rounded-[28px] border border-black/[0.06] bg-primary/[0.07]" />
-      <div className="grid grid-cols-2 gap-3">
-        <div className="h-32 rounded-[24px] border border-black/[0.06] bg-black/[0.04]" />
-        <div className="h-32 rounded-[24px] border border-black/[0.06] bg-black/[0.04]" />
-      </div>
-      <div className="space-y-3">
-        <div className="h-16 w-full rounded-[24px] border border-black/[0.06] bg-black/[0.04]" />
-        <div className="h-16 w-full rounded-[24px] border border-black/[0.06] bg-black/[0.04]" />
-      </div>
-    </div>
-  );
-}
-
-function AppShellSkeleton() {
-  return (
-    <div
-      aria-busy="true"
-      className="flex min-h-[100dvh] flex-col items-center bg-background font-sans"
-    >
-      <main className="relative flex w-full max-w-[500px] flex-1 flex-col border-x border-border bg-card px-3.5 pt-[max(1.75rem,env(safe-area-inset-top,28px))] shadow-xl sm:px-5">
-        <PageSkeleton />
-      </main>
-      {/* Barra inferior com a mesma estrutura da real (scanner dentro dela). */}
-      <div
-        aria-hidden="true"
-        className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[500px]"
-      >
-        <div
-          style={{
-            paddingBottom:
-              "calc(var(--android-nav-bottom, 12px) + env(safe-area-inset-bottom, 0px))",
-          }}
-          className="w-full rounded-t-[24px] border-t border-black/[0.08] bg-white shadow-[0_-10px_28px_rgba(0,0,0,0.08)]"
-        >
-          <div className="grid w-full animate-pulse grid-cols-5 items-start px-2 pt-2 motion-reduce:animate-none">
-            {[0, 1, 2, 3, 4].map((i) => (
-              <div key={i} className="flex flex-col items-center gap-1 px-1 py-1">
-                <span className="grid h-7 w-12 place-items-center">
-                  <span className="size-[22px] rounded-full bg-black/[0.08]" />
-                </span>
-                <span className="h-2.5 w-10 rounded-full bg-black/[0.08]" />
-                <span className="size-1" />
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
+// Skeleton (regra Zerox): estrutura conhecida a carregar = skeleton com a
+// estrutura REAL dessa página (RoutePageSkeleton) e shimmer a passar.
+// A barra de navegação NUNCA entra em skeleton nem recarrega: é sempre a
+// barra real do shell; o skeleton vive só na área da página, atrás dela.
 
 function AppLayout() {
   const { user, profile, loading } = useAuth();
@@ -460,9 +404,7 @@ function AppLayout() {
     return () => clearTimeout(t);
   }, [router]);
 
-  // Estrutura do shell é conhecida: skeleton, não spin.
-  if (loading) return <AppShellSkeleton />;
-  if (!user) return <Navigate to="/login" />;
+  if (!loading && !user) return <Navigate to="/login" />;
   if (profile && !profile.onboarding_done) return <Navigate to="/onboarding" />;
 
   return (
@@ -493,12 +435,17 @@ function AppLayout() {
         <div
           className={`w-full flex-1 flex flex-col min-h-0 ${isChatRoute ? "px-0" : "px-3.5 sm:px-5"}`}
         >
-          <PageElastic disabled={isElasticDisabled} resetKey={loc.pathname}>
-            {/* Página a carregar: estrutura conhecida = skeleton, não spin. */}
-            <Suspense fallback={<PageSkeleton />}>
-              <Outlet />
-            </Suspense>
-          </PageElastic>
+          {loading ? (
+            /* A carregar: skeleton da página atual atrás da barra real. */
+            <RoutePageSkeleton pathname={loc.pathname} />
+          ) : (
+            <PageElastic disabled={isElasticDisabled} resetKey={loc.pathname}>
+              {/* Página a carregar: skeleton da rota, não spin. */}
+              <Suspense fallback={<RoutePageSkeleton pathname={loc.pathname} />}>
+                <Outlet />
+              </Suspense>
+            </PageElastic>
+          )}
         </div>
       </main>
 

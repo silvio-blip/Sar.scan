@@ -62,7 +62,7 @@ const FoodListItem = memo(function FoodListItem({
   return (
     <button
       onClick={handleClick}
-      className="content-auto-item pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors flex items-center gap-4 text-left"
+      className="content-auto-item pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.12] transition-colors flex items-center gap-4 text-left"
     >
       <div className="size-12 shrink-0 rounded-2xl border border-white/70 bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_8px_20px_rgba(0,0,0,0.06)] flex items-center justify-center text-2xl transition-transform duration-300 group-hover:scale-105">
         <FoodIcon name={food.nome} sizeClassName="text-2xl" />
@@ -96,15 +96,15 @@ function FoodListSkeleton({ rows = 5 }: { rows?: number }) {
         {Array.from({ length: rows }).map((_, i) => (
           <div
             key={i}
-            className="flex items-center gap-4 px-5 py-4 animate-pulse motion-reduce:animate-none"
+            className="flex items-center gap-4 px-5 py-4 skeleton-pulse motion-reduce:animate-none"
           >
-            <div className="size-12 shrink-0 rounded-2xl bg-black/[0.07]" />
+            <div className="size-12 shrink-0 rounded-2xl bg-black/[0.12]" />
             <div className="min-w-0 flex-1 space-y-2">
-              <div className="h-4 w-2/3 rounded-full bg-black/[0.07]" />
-              <div className="h-3 w-1/3 rounded-full bg-black/[0.05]" />
+              <div className="h-4 w-2/3 rounded-full bg-black/[0.12]" />
+              <div className="h-3 w-1/3 rounded-full bg-black/[0.12]" />
             </div>
-            <div className="h-11 w-14 shrink-0 rounded-[16px] bg-black/[0.06]" />
-            <div className="size-8 shrink-0 rounded-full bg-black/[0.05]" />
+            <div className="h-11 w-14 shrink-0 rounded-[16px] bg-black/[0.12]" />
+            <div className="size-8 shrink-0 rounded-full bg-black/[0.12]" />
           </div>
         ))}
       </div>

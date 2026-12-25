@@ -95,7 +95,7 @@ export function PerfilPage() {
               className="object-cover w-full h-full"
             />
           )}
-          <AvatarFallback className="bg-black/[0.06] text-black text-xl font-bold">
+          <AvatarFallback className="bg-black/[0.12] text-black text-xl font-bold">
             {initials}
           </AvatarFallback>
         </Avatar>
@@ -277,13 +277,13 @@ export function PerfilPage() {
 
 /** Skeleton do perfil com a estrutura real: título, identidade e secções de linhas. */
 function PerfilSkeleton() {
-  const bar = "animate-pulse rounded-full bg-black/[0.07]";
+  const bar = "skeleton-pulse rounded-full bg-black/[0.12]";
   const section = (rows: number) => (
     <section className="space-y-2.5">
       <div className={`${bar} ml-2 h-3 w-28`} />
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="glass-card flex items-center gap-4 overflow-hidden px-5 py-4">
-          <div className="size-10 shrink-0 animate-pulse rounded-xl bg-black/[0.06]" />
+          <div className="size-10 shrink-0 skeleton-pulse rounded-xl bg-black/[0.12]" />
           <div className={`${bar} h-4 w-36 max-w-full`} />
         </div>
       ))}
@@ -296,7 +296,7 @@ function PerfilSkeleton() {
       </div>
       <div className="glass-card overflow-hidden">
         <div className="flex items-center gap-4 p-5">
-          <div className="size-[68px] shrink-0 animate-pulse rounded-full bg-black/[0.06]" />
+          <div className="size-[68px] shrink-0 skeleton-pulse rounded-full bg-black/[0.12]" />
           <div className="min-w-0 flex-1 space-y-2">
             <div className={`${bar} h-5 w-40 max-w-full`} />
             <div className={`${bar} h-3.5 w-52 max-w-full`} />

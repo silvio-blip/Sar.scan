@@ -209,11 +209,11 @@ const ChatMessageItem = memo(function ChatMessageItem({
  * Skeleton do histórico: a estrutura das mensagens já se conhece, por isso
  * skeleton com a mesma forma (avatar + bolhas alternadas), nunca spin.
  * O indicador de "a gerar" da IA mantém-se próprio: aí não se sabe o que
- * vem a seguir. Só opacity (animate-pulse), branco/preto/verde.
+ * vem a seguir. Só opacity (skeleton-pulse), branco/preto/verde.
  */
 function ChatHistorySkeleton() {
   return (
-    <div aria-busy="true" className="animate-pulse space-y-4 motion-reduce:animate-none">
+    <div aria-busy="true" className="skeleton-pulse space-y-4 motion-reduce:animate-none">
       <div className="flex items-end gap-2.5">
         <span className="size-8 shrink-0 rounded-full bg-primary/15" />
         <span className="h-16 w-[72%] rounded-[24px] rounded-bl-[6px] border border-black/[0.06] bg-black/[0.04]" />
@@ -738,7 +738,7 @@ export function ChatPage() {
               <GlassBadge className="bg-primary! text-white w-14! text-[10px]">PRO</GlassBadge>
             </div>
             <p className="text-xs text-black/55 flex items-center gap-1.5 truncate mt-0.5">
-              <span className="size-1.5 rounded-full bg-primary animate-pulse shrink-0" />
+              <span className="size-1.5 rounded-full bg-primary skeleton-pulse shrink-0" />
               {t("chat.statusOnline")}
             </p>
           </div>
@@ -748,7 +748,7 @@ export function ChatPage() {
           {!usageInfo ? (
             <div
               aria-busy="true"
-              className="glass-pill h-9 w-[76px] animate-pulse motion-reduce:animate-none"
+              className="glass-pill h-9 w-[76px] skeleton-pulse motion-reduce:animate-none"
             />
           ) : usageInfo.limit !== -1 ? (
             <div className="glass-pill px-3 py-1.5 flex flex-col items-center">

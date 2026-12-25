@@ -31,8 +31,8 @@ const fieldLabel =
 
 /** Skeleton com a mesma estrutura do editor — carregar não é spin. */
 function MetasSkeleton() {
-  const bar = "animate-pulse rounded-full bg-black/[0.07]";
-  const box = "animate-pulse rounded-2xl bg-black/[0.06]";
+  const bar = "skeleton-pulse rounded-full bg-black/[0.12]";
+  const box = "skeleton-pulse rounded-2xl bg-black/[0.12]";
   return (
     <div className="space-y-4" aria-busy="true" aria-hidden="true">
       <div className="space-y-2">
@@ -54,7 +54,7 @@ function MetasSkeleton() {
         <div className={`${box} h-16`} />
         <div className={`${box} h-16`} />
       </div>
-      <div className="animate-pulse rounded-full bg-black/[0.08]" style={{ height: 54 }} />
+      <div className="skeleton-pulse rounded-full bg-black/[0.12]" style={{ height: 54 }} />
     </div>
   );
 }
