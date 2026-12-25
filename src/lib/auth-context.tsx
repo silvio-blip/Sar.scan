@@ -341,18 +341,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    // A sessão entregue por onAuthStateChange (SIGNED_IN) é a fonte de
+    // verdade. Sem esta guarda, a resolução inicial podia apagar um
+    // login acabado de fazer: o INITIAL_SESSION com null (ex.: retorno
+    // OAuth ?code= em que o detectSessionInUrl e a troca manual do
+    // código competem, e um deles falha por código já usado) ou o
+    // getSession() inicial a resolver tarde com null sobrescreviam o
+    // utilizador já entrado — entrava e "deslogava" sozinho para /login.
+    // Só um SIGNED_OUT real limpa uma sessão já entregue.
+    let hasSession = false;
+    let signedOutSeen = false;
     const {
       data: { subscription: sub },
-    } = supabase.auth.onAuthStateChange((_event, s) => {
-      setSession(s);
-      setUser(s?.user ?? null);
+    } = supabase.auth.onAuthStateChange((event, s) => {
       if (s?.user) {
+        hasSession = true;
+        setSession(s);
+        setUser(s.user);
         setTimeout(() => loadUserData(s.user.id), 0);
-      } else {
+      } else if (event === "SIGNED_OUT" || !hasSession) {
+        if (event === "SIGNED_OUT") signedOutSeen = true;
+        hasSession = false;
+        setSession(null);
+        setUser(null);
         setProfile(null);
         setSubscription(null);
         setIsAdmin(false);
       }
+      // null sem SIGNED_OUT e já com sessão: evento inicial atrasado,
+      // ignorar em vez de deslogar quem acabou de entrar.
     });
 
     // Retorno OAuth na web: se o URL traz ?code= (PKCE) ou erro,
@@ -381,6 +398,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.auth
       .getSession()
       .then(({ data: { session: s } }) => {
+        // Se um evento de auth já entregou o estado (ex.: SIGNED_IN do
+        // Google enquanto isto resolvia), não sobrescrever com este
+        // retrato inicial — era outra forma de apagar o login novo.
+        if (hasSession || signedOutSeen) {
+          setLoading(false);
+          return;
+        }
         setSession(s);
         setUser(s?.user ?? null);
         if (s?.user) {
