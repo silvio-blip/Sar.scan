@@ -6,6 +6,7 @@ import { Loader2, Mail, Lock, UserPlus, User, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { motion } from "motion/react";
 import { useTranslation } from "@/lib/strings";
+import { AuthElastic } from "@/components/auth-elastic";
 import { LanguageSelector } from "@/components/language-selector";
 
 export const Route = createFileRoute("/signup")({ component: SignupPage });
@@ -78,7 +79,7 @@ function SignupPage() {
   }, [user, authLoading, nav]);
 
   return (
-    <div className="relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-black text-white">
+    <AuthElastic>
       {/* Planeta na metade superior, a desvanecer para o preto do meio */}
       <motion.div
         aria-hidden="true"
@@ -96,7 +97,7 @@ function SignupPage() {
         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black" />
       </motion.div>
 
-      <main className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <main className="relative z-10 mx-auto flex min-h-full w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         <motion.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -292,6 +293,6 @@ function SignupPage() {
           </motion.p>
         </div>
       </main>
-    </div>
+    </AuthElastic>
   );
 }

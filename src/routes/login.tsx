@@ -7,6 +7,7 @@ import { Loader2, Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
 import { useTranslation } from "@/lib/strings";
+import { AuthElastic } from "@/components/auth-elastic";
 
 export const Route = createFileRoute("/login")({ component: LoginPage });
 
@@ -93,7 +94,7 @@ function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-black text-white">
+    <AuthElastic>
       {/* Planeta na metade superior, a desvanecer para o preto do meio */}
       <motion.div
         aria-hidden="true"
@@ -115,7 +116,7 @@ function LoginPage() {
         initial="hidden"
         animate="show"
         variants={{ hidden: {}, show: { transition: { staggerChildren: 0.35, delayChildren: 0.2 } } }}
-        className={`relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] ${ACTIONS_BOTTOM}`}
+        className={`relative z-10 mx-auto flex min-h-full w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] ${ACTIONS_BOTTOM}`}
       >
         {/* Planeta e meio livres: nada aqui */}
         <div className="min-h-[34dvh] flex-1" />
@@ -281,6 +282,6 @@ function LoginPage() {
           </motion.p>
         </div>
       </motion.main>
-    </div>
+    </AuthElastic>
   );
 }

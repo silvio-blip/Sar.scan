@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Loader2, Mail, Lock, ShieldAlert, KeyRound, Eye, EyeOff, CheckCircle } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
+import { AuthElastic } from "@/components/auth-elastic";
 
 export const Route = createFileRoute("/reset-password")({ component: ResetPage });
 
@@ -110,7 +111,7 @@ function ResetPage() {
   };
 
   return (
-    <div className="relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-black text-white">
+    <AuthElastic>
       {/* Planeta na metade superior, a desvanecer para o preto do meio */}
       <motion.div
         aria-hidden="true"
@@ -128,7 +129,7 @@ function ResetPage() {
         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black" />
       </motion.div>
 
-      <main className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <main className="relative z-10 mx-auto flex min-h-full w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         {/* Planeta e meio livres */}
         <div className="min-h-[22dvh] flex-1" />
 
@@ -321,6 +322,6 @@ function ResetPage() {
           )}
         </div>
       </main>
-    </div>
+    </AuthElastic>
   );
 }
