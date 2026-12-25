@@ -1,23 +1,62 @@
-// Logo Sar Scan vetorizada (SVG limpo, sem fundo) a partir da imagem
-// original: duas barras diagonais paralelas azuis, cada uma com um ramo
-// perpendicular — a de cima para a direita, a de baixo para a esquerda.
+import { useId } from "react";
+
+// Logo Sar Scan vetorizada (SVG limpo, sem fundo).
+// Geometria exacta: um único X centrado em (50, 50) — as duas diagonais
+// são rectas únicas (NW–SE: y = x; NE–SW: x + y = 100), cortado ao meio
+// na horizontal (corte superior em y = 44, inferior em y = 56). As duas
+// peças são simétricas (espelho horizontal e vertical), encaixam alinhadas
+// a 100% e nenhuma está deslocada. Ao entrar, a peça de cima vem de cima
+// e a de baixo vem de baixo e encaixam — animação só da logo, rápida.
 export function SarLogoMark({ className = "size-10" }: { className?: string }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const gradientId = `sar-logo-blue-${uid}`;
+  const topClipId = `sar-logo-top-${uid}`;
+  const bottomClipId = `sar-logo-bottom-${uid}`;
+
+  const diagonals = (
+    <g fill="none" stroke={`url(#${gradientId})`} strokeWidth="20" strokeLinecap="butt">
+      <path d="M19 19 L81 81" />
+      <path d="M81 19 L19 81" />
+    </g>
+  );
+
   return (
     <svg viewBox="0 0 100 100" className={className} role="img" aria-label="Sar Scan">
+      <style>{`
+        .sar-logo-piece-top { animation: sar-logo-from-top 0.55s cubic-bezier(0.32, 0.72, 0, 1) both; }
+        .sar-logo-piece-bottom { animation: sar-logo-from-bottom 0.55s cubic-bezier(0.32, 0.72, 0, 1) both; }
+        @keyframes sar-logo-from-top {
+          0% { transform: translateY(-16px); opacity: 0; }
+          70% { transform: translateY(1.5px); opacity: 1; }
+          100% { transform: translateY(0); opacity: 1; }
+        }
+        @keyframes sar-logo-from-bottom {
+          0% { transform: translateY(16px); opacity: 0; }
+          70% { transform: translateY(-1.5px); opacity: 1; }
+          100% { transform: translateY(0); opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .sar-logo-piece-top, .sar-logo-piece-bottom { animation: none; }
+        }
+      `}</style>
       <defs>
-        <linearGradient id="sar-logo-blue" x1="0" y1="1" x2="1" y2="0">
+        <linearGradient id={gradientId} x1="0" y1="1" x2="1" y2="0">
           <stop offset="0%" stopColor="#6FBCEB" />
           <stop offset="55%" stopColor="#63B3E6" />
           <stop offset="100%" stopColor="#4E9BDD" />
         </linearGradient>
+        <clipPath id={topClipId}>
+          <rect x="0" y="0" width="100" height="44" />
+        </clipPath>
+        <clipPath id={bottomClipId}>
+          <rect x="0" y="56" width="100" height="44" />
+        </clipPath>
       </defs>
-      <g fill="none" stroke="url(#sar-logo-blue)" strokeWidth="20" strokeLinecap="butt">
-        {/* Peça superior: barra diagonal + ramo para cima/direita */}
-        <path d="M27 6 L55 34 L81 8" />
-        <path d="M55 34 L83 62" />
-        {/* Peça inferior: a mesma rodada 180° */}
-        <path d="M73 94 L45 66 L19 92" />
-        <path d="M45 66 L17 38" />
+      <g className="sar-logo-piece-top">
+        <g clipPath={`url(#${topClipId})`}>{diagonals}</g>
+      </g>
+      <g className="sar-logo-piece-bottom">
+        <g clipPath={`url(#${bottomClipId})`}>{diagonals}</g>
       </g>
     </svg>
   );
