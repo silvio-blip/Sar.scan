@@ -1,12 +1,14 @@
-import React, { useEffect, useRef, type ReactNode } from "react";
+import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useMotionValue, useTransform, animate } from "motion/react";
 import { RefreshCw } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ELASTIC_RELOAD_THRESHOLD, rubberBand } from "./page-elastic";
 
 // Efeito elástico sem scroll nas páginas de autenticação (Zerox, 2026-12-25):
 // a página tem altura fixa (h-dvh) e nunca faz scroll; ao puxar para baixo
 // ou para cima ela estica com resistência e volta com spring. Puxar muito
-// para baixo (além do limiar) atualiza/recarrega a página. Se o conteúdo
+// para baixo (além do limiar) atualiza só os dados do servidor
+// (sessão/perfil + queries ativas), sem refresh do navegador. Se o conteúdo
 // não couber (ex.: formulário de email aberto em ecrã pequeno), só a área
 // interna faz scroll — nunca a página. O gesto não bloqueia cliques nem
 // escrita: começa apenas fora de inputs/botões/links e com movimento
@@ -18,6 +20,9 @@ export function AuthElastic({ children }: { children: ReactNode }) {
   const y = useMotionValue(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ startY: number; active: boolean; pulling: boolean } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshingRef = useRef(false);
+  const queryClient = useQueryClient();
   const indicatorOpacity = useTransform(y, [10, RELOAD_THRESHOLD], [0, 1]);
   const indicatorRotate = useTransform(y, [0, RELOAD_THRESHOLD], [0, 180]);
 
@@ -37,7 +42,7 @@ export function AuthElastic({ children }: { children: ReactNode }) {
       !!target.closest("input, textarea, select, button, a, [data-no-elastic]");
 
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || isInteractive(e.target)) {
+      if (e.touches.length !== 1 || refreshingRef.current || isInteractive(e.target)) {
         gesture.current = null;
         return;
       }
@@ -69,7 +74,25 @@ export function AuthElastic({ children }: { children: ReactNode }) {
       gesture.current = null;
       if (!g?.pulling) return;
       if (y.get() >= RELOAD_THRESHOLD) {
-        window.location.reload();
+        // Sem reload: puxa sessão/perfil e queries ativas do servidor,
+        // indicador a pulsar um instante e a página volta com spring.
+        refreshingRef.current = true;
+        setRefreshing(true);
+        animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
+        window.dispatchEvent(new Event("auth:refresh"));
+        const started = Date.now();
+        Promise.race([
+          queryClient.invalidateQueries({ refetchType: "active" }),
+          new Promise((resolve) => window.setTimeout(resolve, 8000)),
+        ])
+          .catch(() => {})
+          .finally(() => {
+            const wait = Math.max(0, 450 - (Date.now() - started));
+            window.setTimeout(() => {
+              refreshingRef.current = false;
+              setRefreshing(false);
+            }, wait);
+          });
         return;
       }
       animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
@@ -85,18 +108,18 @@ export function AuthElastic({ children }: { children: ReactNode }) {
       el.removeEventListener("touchend", endGesture);
       el.removeEventListener("touchcancel", endGesture);
     };
-  }, [y]);
+  }, [y, queryClient]);
 
   return (
     <div className="relative h-dvh w-full overflow-hidden overscroll-none bg-black text-white">
       {/* Indicador discreto de atualizar ao puxar para baixo */}
       <motion.div
         aria-hidden="true"
-        style={{ opacity: indicatorOpacity }}
+        style={{ opacity: refreshing ? 1 : indicatorOpacity }}
         className="pointer-events-none absolute inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex justify-center"
       >
         <motion.span style={{ rotate: indicatorRotate }} className="text-white/70">
-          <RefreshCw className="size-5" />
+          <RefreshCw className={`size-5 ${refreshing ? "animate-pulse motion-reduce:animate-none" : ""}`} />
         </motion.span>
       </motion.div>
       <motion.div

@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useMotionValue, useTransform, animate } from "motion/react";
 import { RefreshCw } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { RoutePageSkeleton } from "./page-skeleton";
 
 // Efeito elástico reutilizável (Zerox, 2026-12-25), adaptado do AuthElastic:
 // envolve o conteúdo scrollável das páginas internas (shell _app).
 // - Puxar para baixo já no topo: estica com resistência (rubber-band);
-//   além do limiar, ao largar, atualiza a página (reload na mesma rota).
+//   além do limiar, ao largar, atualiza SÓ os dados do servidor
+//   (invalidate/refetch das queries ativas + perfil), sem refresh do
+//   navegador: a barra de navegação e o shell nunca recarregam.
 // - Puxar para cima já no fundo: estica e volta com spring, sem atualizar.
 //   Só em página realmente scrollável: em página curta (topo e fundo ao
 //   mesmo tempo) puxar para cima NÃO engata nem faz preventDefault —
@@ -20,15 +23,14 @@ import { RoutePageSkeleton } from "./page-skeleton";
 //   horizontal) — essas mantêm o scroll interno intacto. Gestos mais
 //   horizontais que verticais são ignorados (swipe entre tabs do shell).
 // - Sem overflow escondido a cortar: é só translateY do conteúdo, que
-//   regressa sempre a 0 (spring) ou recarrega; nunca fica preso.
+//   regressa sempre a 0 (spring); nunca fica preso.
 // - Ao atualizar (regra skeleton vs spin): a estrutura da página já se
 //   conhece, por isso mostra-se um skeleton com essa forma por cima do
 //   conteúdo (que fica montado por baixo) em vez de só spin; o indicador
-//   fica discreto e sem rodar. O reload espera um instante para o skeleton
-//   pintar — com reload imediato ele nunca chegava a aparecer.
+//   fica discreto e sem rodar, até os dados novos chegarem.
 // Quem usa decide onde desligar (prop `disabled`): no shell fica desligado
 // no scanner (home/câmara intocada) e no chat (scroll e composer próprios).
-export const ELASTIC_RELOAD_THRESHOLD = 90; // px de esticão (já com damping) para recarregar
+export const ELASTIC_RELOAD_THRESHOLD = 90; // px de esticão (já com damping) para atualizar dados
 const MAX_STRETCH = 150;
 const DAMPING = 0.45;
 const DIRECTION_LOCK_PX = 10;
@@ -70,15 +72,10 @@ export function PageElastic({
   const controls = useRef<ReturnType<typeof animate> | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const refreshingRef = useRef(false);
-  const reloadTimer = useRef<number | null>(null);
-  const restoreTimer = useRef<number | null>(null);
-
-  const clearRefreshTimers = useCallback(() => {
-    if (reloadTimer.current !== null) window.clearTimeout(reloadTimer.current);
-    if (restoreTimer.current !== null) window.clearTimeout(restoreTimer.current);
-    reloadTimer.current = null;
-    restoreTimer.current = null;
-  }, []);
+  const queryClient = useQueryClient();
+  // Geração do refresh: mudar de rota/desmontar invalida o refresh em
+  // curso para ele nunca esconder o skeleton de outra página.
+  const refreshGen = useRef(0);
 
   const indicatorOpacity = useTransform(y, [10, ELASTIC_RELOAD_THRESHOLD], [0, 1]);
   const indicatorRotate = useTransform(y, [0, ELASTIC_RELOAD_THRESHOLD], [0, 180]);
@@ -89,14 +86,18 @@ export function PageElastic({
   useEffect(() => {
     gesture.current = null;
     controls.current?.stop();
-    clearRefreshTimers();
+    refreshGen.current++;
     y.set(0);
     refreshingRef.current = false;
     setRefreshing(false);
-  }, [resetKey, y, clearRefreshTimers]);
+  }, [resetKey, y]);
 
-  // Desmontar a meio de um refresh não deixa timers a recarregar depois.
-  useEffect(() => clearRefreshTimers, [clearRefreshTimers]);
+  useEffect(
+    () => () => {
+      refreshGen.current++;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (disabled) return;
@@ -219,33 +220,38 @@ export function PageElastic({
       y.set(rubberBand(g.overscroll));
     };
 
-    const endGesture = (allowReload: boolean) => {
+    const endGesture = (allowRefresh: boolean) => {
       const g = gesture.current;
       gesture.current = null;
       if (!g?.engaged) return;
-      if (allowReload && y.get() >= ELASTIC_RELOAD_THRESHOLD) {
+      if (allowRefresh && y.get() >= ELASTIC_RELOAD_THRESHOLD) {
         refreshingRef.current = true;
         setRefreshing(true);
+        const gen = ++refreshGen.current;
         // O skeleton é o feedback: o conteúdo assenta de volta a 0 para o
         // skeleton alinhar com o topo da página, em vez de ficar pendurado
-        // a mostrar um spinner.
+        // a mostrar um spinner. A barra de navegação fica intacta: nada
+        // recarrega, só os dados vêm do servidor.
         controls.current = animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
-        clearRefreshTimers();
-        // Um instante para o skeleton pintar antes do reload na mesma rota
-        // (lógica de atualização inalterada); sem isto ele nunca aparecia.
-        reloadTimer.current = window.setTimeout(() => window.location.reload(), 450);
-        // Se o reload não acontecer (navegador a impedi-lo), nunca ficar
-        // preso no skeleton: repõe a página tal como estava.
-        restoreTimer.current = window.setTimeout(() => {
-          refreshingRef.current = false;
-          setRefreshing(false);
-          controls.current = animate(y, 0, {
-            type: "spring",
-            stiffness: 260,
-            damping: 24,
-            mass: 0.9,
+        const started = Date.now();
+        // Perfil/assinatura (auth-context) + todas as queries ativas da
+        // página atual. Teto de espera: rede lenta/offline nunca deixa a
+        // página presa no skeleton.
+        window.dispatchEvent(new Event("auth:refresh"));
+        Promise.race([
+          queryClient.invalidateQueries({ refetchType: "active" }),
+          new Promise((resolve) => window.setTimeout(resolve, 8000)),
+        ])
+          .catch(() => {})
+          .finally(() => {
+            // Skeleton visível um instante mínimo para não piscar.
+            const wait = Math.max(0, 450 - (Date.now() - started));
+            window.setTimeout(() => {
+              if (refreshGen.current !== gen) return;
+              refreshingRef.current = false;
+              setRefreshing(false);
+            }, wait);
           });
-        }, 6000);
         return;
       }
       controls.current = animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
@@ -265,7 +271,7 @@ export function PageElastic({
       html.style.overscrollBehaviorY = prevHtml;
       body.style.overscrollBehaviorY = prevBody;
     };
-  }, [disabled, y, clearRefreshTimers]);
+  }, [disabled, y, queryClient]);
 
   // Desligado (scanner/chat): conteúdo exatamente como estava, sem wrapper.
   if (disabled) return <>{children}</>;
