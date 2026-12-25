@@ -13,6 +13,7 @@ import { FoodDetectionStatusBadge } from "@/components/food-status-badge";
 import { getSavedHandCalibration, type HandCalibrationData } from "@/lib/hand-calibration";
 import { optimizeImageForUpload } from "@/lib/image-optimizer";
 import { safeFetchJson } from "@/lib/safe-fetch";
+import { apiAuthHeaders } from "@/lib/api-auth";
 import { Button } from "@/components/ui/button";
 import {
   Camera,
@@ -418,7 +419,7 @@ export function ScannerPage() {
         console.log("🔌 Escaneando alimento diretamente...");
         const result = await safeFetchJson<{ result: string }>(getApiUrl("/api/gemini-scan"), {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
           body: JSON.stringify({
             base64Data: imageStr,
             user_id: user?.id,

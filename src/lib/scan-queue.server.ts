@@ -97,6 +97,10 @@ class ScanQueueManager {
     };
   }
 
+  public getJobOwner(jobId: string): string | null {
+    return this.resultsCache.get(jobId)?.userId ?? null;
+  }
+
   public getOverview(): { totalInQueue: number; activeJobs: number } {
     return {
       totalInQueue: this.queue.length,

@@ -1,4 +1,5 @@
 import { getApiUrl } from "./utils";
+import { apiAuthHeaders } from "./api-auth";
 
 type Body = Record<string, unknown> | undefined;
 
@@ -9,7 +10,7 @@ export const invokeEdge = async (data: { name: string; body?: Body }) => {
   try {
     const res = await fetch(absoluteUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
       body: JSON.stringify(data),
     });
     if (!res.ok) {

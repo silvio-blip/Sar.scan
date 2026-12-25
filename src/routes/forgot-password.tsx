@@ -36,23 +36,9 @@ function ForgotPage() {
       // Save email locally to auto-fill the confirm page
       sessionStorage.setItem("reset_email", email.trim());
 
-      if (data && (data.warning === "smtp_missing" || data.warning === "smtp_failed")) {
-        if (data.code) {
-          sessionStorage.setItem("reset_code", data.code);
-          try {
-            await navigator.clipboard.writeText(data.code);
-            toast.success(t("common.copied"));
-          } catch (clipErr) {
-            console.warn("Auto-copy blocked: ", clipErr);
-          }
-        }
-        toast.info(`Código gerado: ${data.code || ""}`, {
-          duration: 10000,
-        });
-      } else {
-        sessionStorage.removeItem("reset_code");
-        toast.success(t("auth.sendResetEmail"));
-      }
+      // O código só chega por e-mail; nunca é devolvido na resposta.
+      sessionStorage.removeItem("reset_code");
+      toast.success(t("auth.sendResetEmail"));
 
       // Delay navigation slightly for a polished feel
       setTimeout(() => {

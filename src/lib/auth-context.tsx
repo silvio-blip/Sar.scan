@@ -16,6 +16,10 @@ import {
   syncSubscriptionStatusOnBackend,
 } from "./google-play.functions";
 import { getApiUrl } from "./utils";
+import { Capacitor } from "@capacitor/core";
+import { App as CapacitorApp } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
+import { OAUTH_DEEP_LINK } from "./oauth";
 
 type Profile = {
   id: string;
@@ -209,22 +213,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           scans_credits: 3,
         };
 
-        try {
-          const { data: created, error: createErr } = await supabase
-            .from("subscriptions")
-            .upsert(initialFreeSub)
-            .select("status, trial_end, current_period_end, plan, scans_credits, ai_agent_enabled")
-            .single();
-
-          if (!createErr && created) {
-            typedSub = created as Subscription;
-          } else {
-            typedSub = initialFreeSub as Subscription;
-          }
-        } catch (initErr) {
-          console.error("[Auth] Erro ao criar registro inicial:", initErr);
-          typedSub = initialFreeSub as Subscription;
-        }
+        // Sem escrita do cliente em subscriptions (RLS fecha; o trigger de
+        // signup e o servidor criam/gerem a subscrição). Estado local apenas.
+        typedSub = initialFreeSub as Subscription;
       }
 
       // 1.5. Se o registro gratuito já existe (criado pelo trigger do DB), mas o utilizador é novo e tem 0 créditos, inicializar com 3
@@ -244,10 +235,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             console.log(
               "[Auth] Novo utilizador com 0 scans detetado. Inicializando com 3 scans de boas-vindas...",
             );
-            await supabase
-              .from("subscriptions")
-              .update({ scans_credits: 3, updated_at: new Date().toISOString() })
-              .eq("user_id", uid);
             typedSub.scans_credits = 3;
           }
         } catch (initErr) {
@@ -287,10 +274,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (trialExpired) {
           console.log("[Auth] Teste grátis de 7 dias expirou. Migrando para status free...");
           try {
-            await supabase
-              .from("subscriptions")
-              .update({ status: "free", plan: null, ai_agent_enabled: false })
-              .eq("user_id", uid);
             typedSub = {
               ...typedSub,
               status: "free",
@@ -311,12 +294,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             expiredUpdatesInProgress.add(uid);
             console.log("[Auth] Subscription has expired dynamically. Updating database state...");
             try {
-              await supabase
-                .from("subscriptions")
-                .update({ status: "free", plan: null, ai_agent_enabled: false })
-                .eq("user_id", uid);
-            } catch (err) {
-              console.error("[Auth] Fail to update expired subscription in database:", err);
+              // Estado local apenas; o servidor revoga ao verificar elegibilidade.
             } finally {
               expiredUpdatesInProgress.delete(uid);
             }
@@ -343,10 +321,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (lastDbDate !== today && typedSub.scans_credits < 3) {
           console.log("[Auth] Daily credit reset triggered from DB state for user:", uid);
           try {
-            await supabase
-              .from("subscriptions")
-              .update({ scans_credits: 3, updated_at: new Date().toISOString() })
-              .eq("user_id", uid);
             typedSub.scans_credits = 3;
           } catch (err) {
             console.error("[Auth] Daily reset update error:", err);
@@ -398,6 +372,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
     return () => sub.unsubscribe();
+  }, []);
+
+
+  // Retorno do login social no app instalado (deep link OAuth).
+  // Web não precisa disto: o Supabase deteta a sessão no URL.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    const handleUrl = async (url: string) => {
+      if (!url.startsWith(OAUTH_DEEP_LINK)) return;
+      try {
+        await Browser.close().catch(() => {});
+        const parsed = new URL(url);
+        const code = parsed.searchParams.get("code");
+        if (code) {
+          // Fluxo PKCE (flowType: "pkce" no cliente Supabase).
+          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          if (error) console.error("[Auth] OAuth code exchange error:", error);
+          return;
+        }
+        // Fallback implícito: tokens no fragmento do URL.
+        const hash = new URLSearchParams(parsed.hash.replace(/^#/, ""));
+        const accessToken = hash.get("access_token");
+        const refreshToken = hash.get("refresh_token");
+        if (accessToken && refreshToken) {
+          const { error } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (error) console.error("[Auth] OAuth setSession error:", error);
+        }
+      } catch (err) {
+        console.error("[Auth] OAuth deep link error:", err);
+      }
+    };
+
+    const listener = CapacitorApp.addListener("appUrlOpen", ({ url }) => {
+      void handleUrl(url);
+    });
+    CapacitorApp.getLaunchUrl()
+      .then((launch) => {
+        if (launch?.url) void handleUrl(launch.url);
+      })
+      .catch(() => {});
+
+    return () => {
+      void listener.then((l) => l.remove());
+    };
   }, []);
 
   // Automatic background price re-scanning (Google Play) & subscription status verification

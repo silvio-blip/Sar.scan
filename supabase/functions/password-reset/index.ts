@@ -7,6 +7,34 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// Reset de password seguro:
+// - código gerado com crypto, guardado só como hash SHA-256
+// - expiração de 1h verificada, máximo 5 tentativas, apagado após uso
+// - o código NUNCA é devolvido na resposta nem escrito em logs
+// - pedido para e-mail sem conta responde igual (anti-enumeração)
+const CODE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
+const MAX_ATTEMPTS = 5;
+
+function generateCode(): string {
+  const bytes = new Uint8Array(15);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => CODE_CHARS.charAt(b % CODE_CHARS.length)).join("");
+}
+
+async function hashCode(code: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code.trim()));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function isExpired(record: any): boolean {
+  const expiresAt = record?.expires_at
+    ? new Date(record.expires_at).getTime()
+    : record?.created_at
+      ? new Date(record.created_at).getTime() + 60 * 60 * 1000
+      : 0;
+  return !expiresAt || Date.now() > expiresAt;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -16,6 +44,11 @@ serve(async (req) => {
     Deno.env.get("SUPABASE_URL") ?? "",
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
   );
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      status: 200,
+    });
 
   try {
     const { action, email, code, password } = await req.json();
@@ -24,219 +57,130 @@ serve(async (req) => {
     if (action === "request") {
       if (!cleanEmail) throw new Error("Email é obrigatório");
 
-      // Verify user existence
       const {
         data: { users },
         error: listError,
       } = await supabaseClient.auth.admin.listUsers();
-      if (listError) throw new Error(`Erro ao listar usuários: ${listError.message}`);
-
+      if (listError) throw new Error("Não foi possível processar o pedido. Tente novamente.");
       const targetUser = users.find((u: any) => u.email?.toLowerCase().trim() === cleanEmail);
 
-      if (!targetUser) throw new Error("O e-mail inserido não corresponde a uma conta ativa");
+      // Sem conta: mesma resposta de sucesso, sem criar código.
+      if (!targetUser) return json({ success: true });
 
-      const newCode = Array.from(Array(15), () =>
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*".charAt(
-          Math.floor(Math.random() * 70),
-        ),
-      ).join("");
+      const newCode = generateCode();
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
-      // Delete existing codes first to avoid constraint and duplicate issues
-      try {
-        const { error: deleteError } = await supabaseClient
-          .from("password_reset_codes")
-          .delete()
-          .eq("email", cleanEmail);
-        if (deleteError) {
-          console.warn("[Password Reset] Explicit delete returned error:", deleteError.message);
-        } else {
-          console.log(
-            `[Password Reset] Successfully deleted any existing recovery codes for: ${cleanEmail}`,
-          );
-        }
-      } catch (delErr: any) {
-        console.warn("[Password Reset] Delete before insert threw exception:", delErr.message);
-      }
-
-      const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString(); // 1 hora de expiração
-
-      // Use upsert to safely replace or insert the code for the primary key (email)
-      let insertResult = await supabaseClient.from("password_reset_codes").upsert({
+      await supabaseClient.from("password_reset_codes").delete().eq("email", cleanEmail);
+      const baseRow = {
         email: cleanEmail,
-        code: newCode,
+        code: await hashCode(newCode),
         created_at: new Date().toISOString(),
         expires_at: expiresAt,
         user_id: targetUser.id,
-      });
-
-      if (
-        insertResult.error &&
-        (insertResult.error.message.includes("user_id") ||
-          insertResult.error.message.includes("column") ||
-          insertResult.error.message.includes("schema cache"))
-      ) {
-        console.warn("[Password Reset] Retrying upsert without user_id...");
-        insertResult = await supabaseClient.from("password_reset_codes").upsert({
-          email: cleanEmail,
-          code: newCode,
-          created_at: new Date().toISOString(),
-          expires_at: expiresAt,
-        });
-      }
-
-      if (
-        insertResult.error &&
-        (insertResult.error.message.includes("expires_at") ||
-          insertResult.error.message.includes("column") ||
-          insertResult.error.message.includes("schema cache"))
-      ) {
-        console.warn("[Password Reset] Retrying upsert without expires_at...");
-        insertResult = await supabaseClient.from("password_reset_codes").upsert({
-          email: cleanEmail,
-          code: newCode,
-          created_at: new Date().toISOString(),
-          user_id: targetUser.id,
-        });
-      }
-
+        attempts: 0,
+      };
+      let insertResult = await supabaseClient.from("password_reset_codes").upsert(baseRow);
       if (insertResult.error) {
-        console.warn("[Password Reset] Retrying upsert with minimal fields...");
-        insertResult = await supabaseClient.from("password_reset_codes").upsert({
-          email: cleanEmail,
-          code: newCode,
-        });
+        const { attempts: _a, expires_at: _e, ...minimal } = baseRow;
+        insertResult = await supabaseClient.from("password_reset_codes").upsert(minimal);
       }
-
       if (insertResult.error) {
-        throw new Error(`Erro ao guardar código de segurança: ${insertResult.error.message}`);
+        throw new Error("Não foi possível gerar o código de segurança. Tente novamente.");
       }
 
-      // Email sending via SMTP
       const smtpHost = Deno.env.get("SMTP_HOST");
       const smtpUser = Deno.env.get("SMTP_USER");
+      if (!smtpHost || !smtpUser) {
+        console.warn("[Password Reset] SMTP não configurado; código não enviado.");
+        await supabaseClient.from("password_reset_codes").delete().eq("email", cleanEmail);
+        return json({ success: true, warning: "smtp_missing" });
+      }
 
-      console.log(`[SMTP] Tentando enviar e-mail para ${cleanEmail} via ${smtpHost}`);
-
-      if (smtpHost && smtpUser) {
-        try {
-          const transporter = nodemailer.createTransport({
-            host: smtpHost,
-            port: parseInt(Deno.env.get("SMTP_PORT") || "587"),
-            secure: Deno.env.get("SMTP_SECURE") === "true",
-            auth: {
-              user: smtpUser,
-              pass: Deno.env.get("SMTP_PASS"),
-            },
-          });
-
-          await transporter.sendMail({
-            from: Deno.env.get("SMTP_SENDER"),
-            to: cleanEmail,
-            subject: "Redefinição de Senha",
-            html: `
-              <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #333;">
-                <h2 style="color: #007bff;">Redefinição de Senha</h2>
-                <p>Olá,</p>
-                <p>Recebemos uma solicitação para redefinir a sua senha. Utilize o código de segurança abaixo para prosseguir:</p>
-                <div style="padding: 20px; background-color: #f8f9fa; border: 1px solid #dee2e6; border-radius: 5px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 2px;">
-                  ${newCode}
-                </div>
-                <p>Se você não solicitou esta redefinição, por favor, ignore este e-mail.</p>
-                <p>Atenciosamente,<br>Equipe Sar.Scan</p>
+      try {
+        const transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: parseInt(Deno.env.get("SMTP_PORT") || "587"),
+          secure: Deno.env.get("SMTP_SECURE") === "true",
+          auth: { user: smtpUser, pass: Deno.env.get("SMTP_PASS") },
+        });
+        await transporter.sendMail({
+          from: Deno.env.get("SMTP_SENDER"),
+          to: cleanEmail,
+          subject: "Redefinição de Senha",
+          html: `
+            <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #333;">
+              <h2 style="color: #007bff;">Redefinição de Senha</h2>
+              <p>Olá,</p>
+              <p>Recebemos uma solicitação para redefinir a sua senha. Utilize o código de segurança abaixo para prosseguir (válido por 1 hora):</p>
+              <div style="padding: 20px; background-color: #f8f9fa; border: 1px solid #dee2e6; border-radius: 5px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 2px;">
+                ${newCode}
               </div>
-            `,
-          });
-          console.log(`[SMTP] E-mail enviado com sucesso para ${cleanEmail}`);
-          return new Response(JSON.stringify({ success: true }), {
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-            status: 200,
-          });
-        } catch (err: any) {
-          console.error(`[SMTP] Erro ao enviar e-mail para ${cleanEmail}:`, err);
-          return new Response(
-            JSON.stringify({
-              success: true,
-              warning: "smtp_failed",
-              code: newCode,
-              errorDetails: err.message,
-            }),
-            {
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-              status: 200,
-            },
-          );
-        }
-      } else {
-        console.warn(
-          "[SMTP] Configuração de SMTP incompleta. Retornando código em formato JSON para desenvolvimento.",
-        );
-        return new Response(
-          JSON.stringify({ success: true, warning: "smtp_missing", code: newCode }),
-          {
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-            status: 200,
-          },
-        );
+              <p>Se você não solicitou esta redefinição, por favor, ignore este e-mail.</p>
+              <p>Atenciosamente,<br>Equipe Sar.Scan</p>
+            </div>
+          `,
+        });
+        return json({ success: true });
+      } catch (err: any) {
+        console.error("[Password Reset] Erro ao enviar e-mail de recuperação:", err?.message);
+        await supabaseClient.from("password_reset_codes").delete().eq("email", cleanEmail);
+        return json({ success: true, warning: "smtp_failed" });
       }
-    } else if (action === "verify") {
+    }
+
+    if (action === "verify" || action === "confirm") {
       if (!cleanEmail || !code) throw new Error("Dados incompletos");
+      if (action === "confirm" && !password) throw new Error("Dados incompletos");
 
-      const { data: record, error: recordError } = await supabaseClient
+      const { data: record } = await supabaseClient
         .from("password_reset_codes")
         .select("*")
         .eq("email", cleanEmail)
-        .eq("code", code.trim())
         .maybeSingle();
 
-      if (recordError || !record) {
-        throw new Error("Código de segurança inválido ou expirado");
+      const invalid = () => new Error("Código de segurança inválido ou expirado");
+      if (!record || isExpired(record)) {
+        if (record) {
+          await supabaseClient.from("password_reset_codes").delete().eq("email", cleanEmail);
+        }
+        throw invalid();
+      }
+      if (record.code !== (await hashCode(String(code)))) {
+        const attempts = (record.attempts ?? 0) + 1;
+        if (attempts >= MAX_ATTEMPTS) {
+          await supabaseClient.from("password_reset_codes").delete().eq("email", cleanEmail);
+        } else {
+          await supabaseClient
+            .from("password_reset_codes")
+            .update({ attempts })
+            .eq("email", cleanEmail);
+        }
+        throw invalid();
       }
 
-      return new Response(JSON.stringify({ success: true }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-        status: 200,
-      });
-    } else if (action === "confirm") {
-      if (!cleanEmail || !code || !password) throw new Error("Dados incompletos");
+      if (action === "verify") return json({ success: true });
 
-      const { data: record, error: recordError } = await supabaseClient
-        .from("password_reset_codes")
-        .select("*")
-        .eq("email", cleanEmail)
-        .eq("code", code)
-        .maybeSingle();
-
-      if (recordError || !record) {
-        throw new Error("Código de segurança inválido ou expirado");
+      let targetUserId = record.user_id;
+      if (!targetUserId) {
+        const {
+          data: { users },
+        } = await supabaseClient.auth.admin.listUsers();
+        targetUserId = users.find((u: any) => u.email?.toLowerCase().trim() === cleanEmail)?.id;
       }
+      if (!targetUserId) throw new Error("Usuário não associado ao código de redefinição");
 
-      const {
-        data: { users },
-        error: listError,
-      } = await supabaseClient.auth.admin.listUsers();
-      if (listError) throw new Error(`Erro ao verificar usuário: ${listError.message}`);
-
-      const targetUser = users.find((u: any) => u.email?.toLowerCase().trim() === cleanEmail);
-
-      if (!targetUser) throw new Error("Usuário não encontrado");
-
-      await supabaseClient.auth.admin.updateUserById(targetUser.id, {
-        password: password,
-      });
+      const { error: updateError } = await supabaseClient.auth.admin.updateUserById(
+        targetUserId,
+        { password },
+      );
+      if (updateError) throw new Error("Não foi possível atualizar a senha. Tente novamente.");
 
       await supabaseClient.from("password_reset_codes").delete().eq("email", cleanEmail);
-
-      return new Response(JSON.stringify({ success: true }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-        status: 200,
-      });
+      return json({ success: true });
     }
 
     throw new Error("Ação inválida");
   } catch (error: any) {
-    return new Response(JSON.stringify({ success: false, error: error.message }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-      status: 200,
-    });
+    return json({ success: false, error: error.message });
   }
 });

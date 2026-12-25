@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { getApiUrl } from "@/lib/utils";
+import { apiAuthHeaders } from "@/lib/api-auth";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { useTranslation } from "@/lib/strings";
@@ -212,7 +213,7 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
         const url = getApiUrl("/api/notifications/send");
         const response = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
           body: JSON.stringify({
             targetUserId: userId,
             title: "Lembrete de Hidratação 💧",

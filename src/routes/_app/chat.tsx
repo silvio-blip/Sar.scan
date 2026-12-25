@@ -2,6 +2,7 @@ import { createFileRoute, Link, useRouter, useNavigate } from "@tanstack/react-r
 import { useState, useEffect, useRef, useCallback, memo, useMemo } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { getApiUrl } from "@/lib/utils";
+import { apiAuthHeaders } from "@/lib/api-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
@@ -303,7 +304,7 @@ export function ChatPage() {
 
         const res = await fetch(getApiUrl("/api/edge"), {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
           body: JSON.stringify({
             name: "update-plan-status",
             body: { msg_id: msgId, status: "accepted", user_id: user.id },
@@ -330,7 +331,7 @@ export function ChatPage() {
 
         const res = await fetch(getApiUrl("/api/edge"), {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
           body: JSON.stringify({
             name: "update-plan-status",
             body: { msg_id: msgId, status: "rejected", user_id: user.id },
@@ -484,7 +485,7 @@ export function ChatPage() {
 
       const response = await fetch(getApiUrl("/api/edge"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
         body: JSON.stringify({
           name: "nutrition-chat",
           body: bodyPayload,
@@ -496,31 +497,7 @@ export function ChatPage() {
         throw new Error(data.error ?? "Erro ao processar resposta da IA.");
       }
 
-      if (!isAdmin) {
-        const { data: usageData } = await supabase
-          .from("chat_usage")
-          .select("usage_count, last_message_at")
-          .eq("user_id", user.id)
-          .maybeSingle();
-
-        let currentCount = usageData?.usage_count ?? 0;
-        if (usageData?.last_message_at) {
-          const lastDate = new Date(usageData.last_message_at).toDateString();
-          if (lastDate !== new Date().toDateString()) {
-            currentCount = 0;
-          }
-        }
-
-        await supabase.from("chat_usage").upsert(
-          {
-            user_id: user.id,
-            usage_count: currentCount + 1,
-            last_message_at: new Date().toISOString(),
-          },
-          { onConflict: "user_id" },
-        );
-        refetchUsage();
-      }
+      if (!isAdmin) refetchUsage();
 
       await qc.invalidateQueries({ queryKey: ["ai_chat", user.id] });
     } catch (e: unknown) {

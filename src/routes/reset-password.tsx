@@ -26,11 +26,6 @@ function ResetPage() {
       setEmail(savedEmail);
       setIsEmailLocked(true);
     }
-    const savedCode = sessionStorage.getItem("reset_code");
-    if (savedCode) {
-      setCode(savedCode);
-      toast.info("O código gerado no ambiente de testes foi preenchido automaticamente.");
-    }
   }, []);
 
   const onVerifyCode = async (e: FormEvent) => {

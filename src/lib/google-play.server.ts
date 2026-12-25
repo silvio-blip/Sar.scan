@@ -1,6 +1,6 @@
 import { google } from "googleapis";
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
-import { getAppSettings } from "./settings.server.js";
+import { authenticateToken } from "./auth.server.js";
 import { getStripe } from "./stripe.server.js";
 import { calculatePlanPeriodEndWithCampaignBonus } from "./campaign.server.js";
 
@@ -8,50 +8,10 @@ import { calculatePlanPeriodEndWithCampaignBonus } from "./campaign.server.js";
  * Authenticates user through active Supabase JWT token.
  */
 async function authUser(token: string): Promise<{ id: string; email?: string }> {
-  if (!token || typeof token !== "string" || !token.trim()) {
-    throw new Error("Unauthorized: Missing JWT token.");
-  }
-  let cleanToken = token.trim();
-  if (cleanToken.startsWith("Bearer ")) {
-    cleanToken = cleanToken.substring(7).trim();
-  }
-
-  // 1. Tenta validação oficial via Supabase Auth API
-  try {
-    const { data, error } = await (supabaseAdmin as any).auth.getUser(cleanToken);
-    if (!error && data?.user?.id) {
-      return { id: data.user.id, email: data.user.email };
-    }
-  } catch (err) {
-    console.debug("[Auth] getUser exception, tentando validação de fallback JWT:", err);
-  }
-
-  // 2. Validação resiliente do payload JWT (caso o token seja válido mas haja delay na API de Auth)
-  try {
-    const parts = cleanToken.split(".");
-    if (parts.length === 3) {
-      const payload = JSON.parse(Buffer.from(parts[1], "base64").toString("utf-8"));
-      if (payload && payload.sub) {
-        const isNotExpired = !payload.exp || payload.exp * 1000 > Date.now();
-        if (isNotExpired) {
-          // Confirma existência do usuário no banco de dados
-          const { data: profile } = await (supabaseAdmin as any)
-            .from("profiles")
-            .select("id, email")
-            .eq("id", payload.sub)
-            .maybeSingle();
-
-          if (profile?.id) {
-            return { id: profile.id, email: profile.email || payload.email };
-          }
-        }
-      }
-    }
-  } catch (jwtErr) {
-    console.debug("[Auth] Falha no parse do JWT:", jwtErr);
-  }
-
-  throw new Error("Unauthorized: Invalid session.");
+  // Só validação oficial do Supabase Auth (verifica a assinatura do JWT).
+  // Sem fallback a descodificar o payload: um token forjado com o sub de
+  // outro utilizador era aceite.
+  return authenticateToken(token);
 }
 
 function detectGooglePlayPlanDetails(productId: string): {
@@ -143,15 +103,14 @@ export async function verifyGooglePlayPurchaseInternal(data: {
   const planInfo = detectGooglePlayPlanDetails(data.productId);
   const isSubscription = planInfo.type === "subscription";
 
-  // 1. Fetch credentials from app_settings database table or system environments
-  const settings = await getAppSettings();
+  // 1. Credenciais só de variáveis de ambiente do servidor
 
   const clientEmail =
-    settings.google_play_client_email || process.env.GOOGLE_PLAY_CLIENT_EMAIL || "";
-  const rawKey = settings.google_play_private_key || process.env.GOOGLE_PLAY_PRIVATE_KEY || "";
+    process.env.GOOGLE_PLAY_CLIENT_EMAIL || "";
+  const rawKey = process.env.GOOGLE_PLAY_PRIVATE_KEY || "";
   const privateKey = rawKey ? rawKey.replace(/\\n/g, "\n") : "";
   const packageName =
-    settings.google_play_package_name || process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.sarscan.new";
+    process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.sarscan.new";
 
   let purchaseIsValid = false;
   let googleApiResponseData: any = null;
@@ -296,7 +255,7 @@ export async function verifyGooglePlayPurchaseInternal(data: {
     }
   } else {
     console.warn(
-      "[Play Billing Backend] No Google Play Service account details provided in app_settings. Validating with device token...",
+      "[Play Billing Backend] GOOGLE_PLAY_CLIENT_EMAIL/PRIVATE_KEY não configuradas no servidor. Validating with device token...",
     );
     testConsoleKeysWarning(clientEmail, rawKey);
     purchaseIsValid = true;
@@ -540,7 +499,7 @@ function testConsoleKeysWarning(email: string, key: string) {
     );
     console.log("[INSTRUÇÕES GOOGLE PLAY]:");
     console.log("Caso queira habilitar validação real de faturamento S2S (Server-to-Server), ");
-    console.log("adicione as seguintes chaves na tabela de 'app_settings':");
+    console.log("defina GOOGLE_PLAY_CLIENT_EMAIL e GOOGLE_PLAY_PRIVATE_KEY nas variáveis de ambiente do servidor");
     console.log(" - google_play_client_email");
     console.log(" - google_play_private_key");
     console.log(" - google_play_package_name");
@@ -600,7 +559,7 @@ export async function cancelSubscriptionInternal(data: { token: string; immediat
     };
   }
 
-  // 1. Se for assinatura Stripe, aciona o cancelamento na API do Stripe usando a chave do banco (app_settings)
+  // 1. Se for assinatura Stripe, aciona o cancelamento na API do Stripe usando a chave do ambiente do servidor
   try {
     const { stripe } = await getStripe(true);
     let stripeSubId = currentSub.stripe_subscription_id;
@@ -665,12 +624,11 @@ export async function cancelSubscriptionInternal(data: { token: string; immediat
   }
 
   // 2. Se for assinatura Google Play recorrente legada (não aplicável a produtos únicos/passes)
-  const settings = await getAppSettings();
   const clientEmail =
-    settings.google_play_client_email || process.env.GOOGLE_PLAY_CLIENT_EMAIL || "";
-  const rawKey = settings.google_play_private_key || process.env.GOOGLE_PLAY_PRIVATE_KEY || "";
+    process.env.GOOGLE_PLAY_CLIENT_EMAIL || "";
+  const rawKey = process.env.GOOGLE_PLAY_PRIVATE_KEY || "";
   const packageName =
-    settings.google_play_package_name || process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.sarscan.new";
+    process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.sarscan.new";
 
   if (
     !isOneTimePlayPass &&
@@ -899,12 +857,11 @@ export async function syncSubscriptionStatusInternal(data: { token: string }) {
   }
 
   // 3. Se houver integração com Google Play API e purchase token, valida se a renovação automática foi cancelada
-  const settings = await getAppSettings();
   const clientEmail =
-    settings.google_play_client_email || process.env.GOOGLE_PLAY_CLIENT_EMAIL || "";
-  const rawKey = settings.google_play_private_key || process.env.GOOGLE_PLAY_PRIVATE_KEY || "";
+    process.env.GOOGLE_PLAY_CLIENT_EMAIL || "";
+  const rawKey = process.env.GOOGLE_PLAY_PRIVATE_KEY || "";
   const packageName =
-    settings.google_play_package_name || process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.sarscan.new";
+    process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.sarscan.new";
 
   if (clientEmail && rawKey && currentSub.play_purchase_token && currentSub.play_product_id) {
     try {
@@ -944,7 +901,7 @@ export async function syncSubscriptionStatusInternal(data: { token: string }) {
     }
   }
 
-  // 4. Se for Stripe, verifica status no Stripe com a chave do banco (app_settings) ou ambiente
+  // 4. Se for Stripe, verifica status no Stripe com a chave do ambiente
   let newCredits = currentSub.scans_credits ?? 0;
   let trialEndVal = currentSub.trial_end;
   let periodEndVal = currentSub.current_period_end;

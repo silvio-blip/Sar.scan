@@ -2,6 +2,7 @@ import { getApiUrl } from "./utils";
 import type { QueueState } from "@/components/queue-status-card";
 import { sendNativePushNotification } from "./notifications";
 import { safeFetchJson } from "./safe-fetch";
+import { apiAuthHeaders } from "./api-auth";
 
 export interface EnqueueOptions {
   type: "food_scan" | "calibrate_hand";
@@ -25,8 +26,8 @@ export async function submitToScanQueue<T = any>(options: EnqueueOptions): Promi
     totalInQueue: number;
   }>(getApiUrl("/api/queue/enqueue"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ type, payload, user_id: userId }),
+    headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
+    body: JSON.stringify({ type, payload }),
   });
 
   if (!enqueueResult.ok || !enqueueResult.data?.jobId) {
@@ -59,7 +60,9 @@ export async function submitToScanQueue<T = any>(options: EnqueueOptions): Promi
       }
 
       try {
-        const statusResult = await safeFetchJson<any>(getApiUrl(`/api/queue/status/${jobId}`));
+        const statusResult = await safeFetchJson<any>(getApiUrl(`/api/queue/status/${jobId}`), {
+          headers: { ...(await apiAuthHeaders()) },
+        });
 
         if (!statusResult.ok) {
           if (statusResult.status === 404) {

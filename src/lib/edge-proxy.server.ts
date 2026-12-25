@@ -1,8 +1,8 @@
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
 import nodemailer from "nodemailer";
+import { randomInt, createHash, timingSafeEqual } from "crypto";
 import { GoogleGenAI } from "@google/genai";
 
-import { getAppSettings } from "./settings.server.js";
 import { loadEnv } from "./env-loader.server.js";
 import { generateContentWithOptimalModel } from "./gemini-client.server.js";
 
@@ -46,47 +46,21 @@ let _cachedKey: string | null = null;
 async function getGeminiKey() {
   if (_cachedKey) return _cachedKey;
 
-  const settings = await getAppSettings();
-  console.log("[Edge] Settings object keys:", Object.keys(settings));
-
-  const candidateKeys = [
-    settings.gemini_api_key,
-    settings.GEMINI_API_KEY,
-    settings.gemini_key,
-    settings.GEMINI_KEY,
-    settings.GoogleGeminiApiKey,
-    process.env.GEMINI_API_KEY,
-    process.env.VITE_GEMINI_API_KEY,
-  ];
-
-  const rawKey = candidateKeys.find((k) => k && k !== "undefined" && k !== "null");
-  const key = cleanApiKey(rawKey);
-
+  // Segredo só de variável de ambiente do servidor (nunca app_settings/VITE_*).
+  const key = cleanApiKey(process.env.GEMINI_API_KEY);
   if (key) {
     _cachedKey = key;
-    console.log(
-      "[Edge] Gemini key successfully retrieved (first 5 chars):",
-      key.substring(0, 5) + "***",
-    );
     return key;
   }
 
-  console.error(
-    "[Edge] Gemini key NOT found! Settings found:",
-    Object.keys(settings),
-    "Env has GEMINI_API_KEY:",
-    !!process.env.GEMINI_API_KEY,
-    "Env has VITE_GEMINI_API_KEY:",
-    !!process.env.VITE_GEMINI_API_KEY,
-  );
+  console.error("[Edge] GEMINI_API_KEY não configurada no servidor.");
   throw new Error(
-    "Chave Gemini não configurada. Defina GEMINI_API_KEY ou VITE_GEMINI_API_KEY no arquivo .env ou nas configurações do ambiente.",
+    "Chave Gemini não configurada. Defina GEMINI_API_KEY nas variáveis de ambiente do servidor.",
   );
 }
 
 async function getGroqKey() {
-  const settings = await getAppSettings();
-  const rawKey = settings.GROQ_API_KEY || settings.groq_api_key || process.env.GROQ_API_KEY;
+  const rawKey = process.env.GROQ_API_KEY;
   return cleanApiKey(rawKey);
 }
 
@@ -516,6 +490,32 @@ DIRETRIZES DE ESCOPO ABSOLUTAS (OBRIGATÓRIO):
     } catch (e) {
       console.error("chat persist failed", e);
     }
+    // Contagem diária de chat feita no servidor (cliente já não escreve
+    // em chat_usage; RLS fecha essa escrita para não resetarem o limite).
+    try {
+      const { data: usageData } = await (admin as any)
+        .from("chat_usage")
+        .select("usage_count, last_message_at")
+        .eq("user_id", userId)
+        .maybeSingle();
+      let currentCount = usageData?.usage_count ?? 0;
+      if (
+        usageData?.last_message_at &&
+        new Date(usageData.last_message_at).toDateString() !== new Date().toDateString()
+      ) {
+        currentCount = 0;
+      }
+      await (admin as any).from("chat_usage").upsert(
+        {
+          user_id: userId,
+          usage_count: currentCount + 1,
+          last_message_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" },
+      );
+    } catch (e) {
+      console.warn("chat usage increment failed", e);
+    }
   }
   return { reply };
 }
@@ -818,6 +818,8 @@ export async function invokeEdgeInternal(data: { name: string; body?: Body }) {
           .maybeSingle();
 
         if (!msg) throw new Error("Mensagem não encontrada");
+        // Só o dono da mensagem pode alterar o estado do plano.
+        if (msg.user_id !== userId) throw new Error("Não autorizado");
 
         const currentContent = msg.content || "";
         const updatedContent = currentContent.includes("[PLAN_STATUS:")
@@ -859,6 +861,41 @@ export async function invokeEdgeInternal(data: { name: string; body?: Body }) {
   }
 }
 
+// Reset de password seguro:
+// - código gerado com crypto (nunca Math.random), guardado só como hash SHA-256
+// - expiração de 1h verificada, máximo 5 tentativas, código apagado após uso
+// - o código NUNCA é devolvido na resposta nem escrito em logs
+// - pedido para e-mail sem conta responde igual (não revela se a conta existe)
+const RESET_CODE_CHARS =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
+const RESET_MAX_ATTEMPTS = 5;
+
+function generateResetCode(): string {
+  let code = "";
+  for (let i = 0; i < 15; i++) code += RESET_CODE_CHARS.charAt(randomInt(RESET_CODE_CHARS.length));
+  return code;
+}
+
+function hashResetCode(code: string): string {
+  return createHash("sha256").update(code.trim()).digest("hex");
+}
+
+function resetCodeMatches(record: any, code: string): boolean {
+  if (!record?.code) return false;
+  const expected = Buffer.from(String(record.code));
+  const actual = Buffer.from(hashResetCode(code));
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+function resetCodeExpired(record: any): boolean {
+  const expiresAt = record?.expires_at
+    ? new Date(record.expires_at).getTime()
+    : record?.created_at
+      ? new Date(record.created_at).getTime() + 60 * 60 * 1000
+      : 0;
+  return !expiresAt || Date.now() > expiresAt;
+}
+
 async function handlePasswordReset(body: Body) {
   const action = body?.action as string;
   const email = (body?.email as string)?.toLowerCase().trim();
@@ -868,249 +905,153 @@ async function handlePasswordReset(body: Body) {
   if (action === "request") {
     if (!email) throw new Error("Email é obrigatório");
 
-    // 1. Try to find the user in profiles table first (this is fast, and works with public fallback keys)
     let targetUserId: string | null = null;
     try {
-      const { data: profileRecord, error: profileError } = await (admin as any)
+      const { data: profileRecord } = await (admin as any)
         .from("profiles")
         .select("id")
         .eq("email", email)
         .maybeSingle();
-
-      if (!profileError && profileRecord) {
-        targetUserId = profileRecord.id;
-        console.log(`[Password Reset] User found in profiles table: ${targetUserId}`);
-      }
-    } catch (profileErr) {
-      console.warn("[Password Reset] Querying profiles table failed:", profileErr);
+      if (profileRecord) targetUserId = profileRecord.id;
+    } catch {
+      // segue para listUsers
     }
-
-    // 2. Fall back to listing auth users only if the profiles table didn't yield a result
     if (!targetUserId) {
       try {
-        const { data: userData, error: listError } = await (admin as any).auth.admin.listUsers();
-        if (listError) {
-          console.warn("[Password Reset] listUsers returned error:", listError.message);
-        } else if (userData?.users) {
-          const targetUser = userData.users.find(
-            (u: any) => u.email?.toLowerCase().trim() === email,
-          );
-          if (targetUser) {
-            targetUserId = targetUser.id;
-            console.log(`[Password Reset] User found via listUsers: ${targetUserId}`);
-          }
-        }
-      } catch (authErr) {
-        console.warn("[Password Reset] Calling listUsers threw an error:", authErr);
-      }
-    }
-
-    if (!targetUserId) {
-      throw new Error("O e-mail inserido não corresponde a uma conta cadastrada no sistema");
-    }
-
-    // Generate 15 digit/char code
-    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
-    let code = "";
-    for (let i = 0; i < 15; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
-
-    // Delete existing codes first to avoid constraint and duplicate issues
-    try {
-      const { error: deleteError } = await (admin as any)
-        .from("password_reset_codes")
-        .delete()
-        .eq("email", email);
-      if (deleteError) {
-        console.warn("[Password Reset] Explicit delete returned error:", deleteError.message);
-      } else {
-        console.log(
-          `[Password Reset] Successfully deleted any existing recovery codes for: ${email}`,
+        const { data: userData } = await (admin as any).auth.admin.listUsers();
+        const targetUser = userData?.users?.find(
+          (u: any) => u.email?.toLowerCase().trim() === email,
         );
+        if (targetUser) targetUserId = targetUser.id;
+      } catch {
+        // resposta genérica abaixo
       }
-    } catch (delErr: any) {
-      console.warn("[Password Reset] Delete before insert threw exception:", delErr.message);
     }
 
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString(); // 1 hora de expiração
+    // Sem conta: mesma resposta de sucesso, sem criar código (anti-enumeração).
+    if (!targetUserId) return { success: true };
 
-    // Use upsert to safely replace or insert the code for the primary key (email)
-    let insertResult = await (admin as any).from("password_reset_codes").upsert({
+    const code = generateResetCode();
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+    await (admin as any).from("password_reset_codes").delete().eq("email", email);
+    const baseRow = {
       email,
-      code,
+      code: hashResetCode(code),
       created_at: new Date().toISOString(),
       expires_at: expiresAt,
       user_id: targetUserId,
-    });
-
-    if (
-      insertResult.error &&
-      (insertResult.error.message.includes("user_id") ||
-        insertResult.error.message.includes("column") ||
-        insertResult.error.message.includes("schema cache"))
-    ) {
-      console.warn("[Password Reset] Retrying upsert without user_id...");
-      insertResult = await (admin as any).from("password_reset_codes").upsert({
-        email,
-        code,
-        created_at: new Date().toISOString(),
-        expires_at: expiresAt,
-      });
-    }
-
-    if (
-      insertResult.error &&
-      (insertResult.error.message.includes("expires_at") ||
-        insertResult.error.message.includes("column") ||
-        insertResult.error.message.includes("schema cache"))
-    ) {
-      console.warn("[Password Reset] Retrying upsert without expires_at...");
-      insertResult = await (admin as any).from("password_reset_codes").upsert({
-        email,
-        code,
-        created_at: new Date().toISOString(),
-        user_id: targetUserId,
-      });
-    }
-
+      attempts: 0,
+    };
+    let insertResult = await (admin as any).from("password_reset_codes").upsert(baseRow);
     if (insertResult.error) {
-      console.warn("[Password Reset] Retrying upsert with minimal fields...");
-      insertResult = await (admin as any).from("password_reset_codes").upsert({
-        email,
-        code,
-      });
+      // BD antiga sem colunas novas (attempts/expires_at): grava o essencial.
+      const { attempts: _a, expires_at: _e, ...minimal } = baseRow;
+      insertResult = await (admin as any).from("password_reset_codes").upsert(minimal);
     }
-
     if (insertResult.error) {
-      throw new Error(`Erro ao guardar código de segurança: ${insertResult.error.message}`);
+      throw new Error("Não foi possível gerar o código de segurança. Tente novamente.");
     }
 
-    // SMTP Send
-    console.log(`[SMTP] Enviando código para ${email}: ${code}`);
-    const settings = await getAppSettings();
-    const smtpHost = settings.SMTP_HOST || process.env.SMTP_HOST;
-    const smtpUser = settings.SMTP_USER || process.env.SMTP_USER;
-    const smtpPass = settings.SMTP_PASS || process.env.SMTP_PASS;
-    const smtpPort = settings.SMTP_PORT || process.env.SMTP_PORT || "587";
-    const smtpSecure = (settings.SMTP_SECURE || process.env.SMTP_SECURE || "") === "true";
-    const smtpSender = settings.SMTP_SENDER || process.env.SMTP_SENDER || smtpUser;
+    const smtpHost = process.env.SMTP_HOST;
+    const smtpUser = process.env.SMTP_USER;
+    const smtpPass = process.env.SMTP_PASS;
+    const smtpPort = process.env.SMTP_PORT || "587";
+    const smtpSecure = (process.env.SMTP_SECURE || "") === "true";
+    const smtpSender = process.env.SMTP_SENDER || smtpUser;
 
-    if (smtpHost && smtpUser) {
-      try {
-        const transporter = nodemailer.createTransport({
-          host: smtpHost,
-          port: parseInt(smtpPort),
-          secure: smtpSecure,
-          auth: {
-            user: smtpUser,
-            pass: smtpPass,
-          },
-        });
+    if (!smtpHost || !smtpUser) {
+      console.warn("[Password Reset] SMTP não configurado; código não enviado.");
+      await (admin as any).from("password_reset_codes").delete().eq("email", email);
+      return { success: true, warning: "smtp_missing" };
+    }
 
-        await transporter.sendMail({
-          from: smtpSender,
-          to: email,
-          subject: "Redefinição de Senha",
-          html: `
-            <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #333;">
-              <h2 style="color: #007bff;">Redefinição de Senha</h2>
-              <p>Olá,</p>
-              <p>Recebemos uma solicitação para redefinir a sua senha. Utilize o código de segurança abaixo para prosseguir:</p>
-              <div style="padding: 20px; background-color: #f8f9fa; border: 1px solid #dee2e6; border-radius: 5px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 2px;">
-                ${code}
-              </div>
-              <p>Se você não solicitou esta redefinição, por favor, ignore este e-mail.</p>
-              <p>Atenciosamente,<br>Equipe Sar.Scan</p>
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: parseInt(smtpPort),
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({
+        from: smtpSender,
+        to: email,
+        subject: "Redefinição de Senha",
+        html: `
+          <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #333;">
+            <h2 style="color: #007bff;">Redefinição de Senha</h2>
+            <p>Olá,</p>
+            <p>Recebemos uma solicitação para redefinir a sua senha. Utilize o código de segurança abaixo para prosseguir (válido por 1 hora):</p>
+            <div style="padding: 20px; background-color: #f8f9fa; border: 1px solid #dee2e6; border-radius: 5px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 2px;">
+              ${code}
             </div>
-          `,
-        });
-        console.log(`[SMTP] E-mail enviado com sucesso para ${email}`);
-        return { success: true };
-      } catch (err: any) {
-        console.error(`[SMTP] Erro ao enviar e-mail para ${email}:`, err);
-        return { success: true, warning: "smtp_failed", code, errorDetails: err.message };
-      }
-    } else {
-      console.warn(
-        "[SMTP] Configuração de SMTP incompleta. Retornando código de segurança para uso ou simulação local.",
-      );
-      return { success: true, warning: "smtp_missing", code };
+            <p>Se você não solicitou esta redefinição, por favor, ignore este e-mail.</p>
+            <p>Atenciosamente,<br>Equipe Sar.Scan</p>
+          </div>
+        `,
+      });
+      return { success: true };
+    } catch (err: any) {
+      console.error("[Password Reset] Erro ao enviar e-mail de recuperação:", err?.message);
+      await (admin as any).from("password_reset_codes").delete().eq("email", email);
+      return { success: true, warning: "smtp_failed" };
     }
-  } else if (action === "verify") {
-    const code = body?.code as string;
-    if (!email || !code) throw new Error("Dados incompletos");
+  }
 
-    const { data: record } = await (admin as any)
-      .from("password_reset_codes")
-      .select("*")
-      .eq("email", email)
-      .eq("code", code.trim())
-      .maybeSingle();
-
-    if (!record) {
-      throw new Error("Código de segurança inválido ou expirado");
-    }
-
-    return { success: true };
-  } else if (action === "confirm") {
+  if (action === "verify" || action === "confirm") {
     const code = body?.code as string;
     const password = body?.password as string;
-
-    if (!email || !code || !password) throw new Error("Dados incompletos");
+    if (!email || !code) throw new Error("Dados incompletos");
+    if (action === "confirm" && !password) throw new Error("Dados incompletos");
 
     const { data: record } = await (admin as any)
       .from("password_reset_codes")
       .select("*")
       .eq("email", email)
-      .eq("code", code)
       .maybeSingle();
 
-    if (!record) {
-      throw new Error("Código de segurança inválido ou expirado");
+    const invalid = () => new Error("Código de segurança inválido ou expirado");
+    if (!record || resetCodeExpired(record)) {
+      if (record) await (admin as any).from("password_reset_codes").delete().eq("email", email);
+      throw invalid();
     }
+    if (!resetCodeMatches(record, code)) {
+      const attempts = (record.attempts ?? 0) + 1;
+      if (attempts >= RESET_MAX_ATTEMPTS) {
+        await (admin as any).from("password_reset_codes").delete().eq("email", email);
+      } else {
+        // best effort: coluna attempts pode ainda não existir na BD live
+        await (admin as any)
+          .from("password_reset_codes")
+          .update({ attempts })
+          .eq("email", email)
+          .then(() => {}, () => {});
+      }
+      throw invalid();
+    }
+
+    if (action === "verify") return { success: true };
 
     let targetUserId = record.user_id;
     if (!targetUserId) {
-      console.log("[Password Reset] user_id not stored in record, finding via listUsers...");
-      try {
-        const { data: userData } = await (admin as any).auth.admin.listUsers();
-        if (userData?.users) {
-          const targetUser = userData.users.find(
-            (u: any) => u.email?.toLowerCase().trim() === email.toLowerCase().trim(),
-          );
-          if (targetUser) {
-            targetUserId = targetUser.id;
-          }
-        }
-      } catch (authErr) {
-        console.warn("[Password Reset] Failed to retrieve targetUserId from email:", authErr);
-      }
-    }
-
-    if (!targetUserId) {
-      throw new Error("Usuário não associado ao código de redefinição");
-    }
-
-    // Update password using admin auth
-    try {
-      const { error: updateError } = await (admin as any).auth.admin.updateUserById(targetUserId, {
-        password: password,
-      });
-
-      if (updateError) {
-        throw new Error(`Erro na atualização de senha no Supabase: ${updateError.message}`);
-      }
-    } catch (authErr: any) {
-      console.error("[Password Reset] Error modifying user password:", authErr);
-      throw new Error(
-        authErr?.message ||
-          "Não foi possível atualizar a senha. Verifique se o backend possui a chave SUPABASE_SERVICE_ROLE_KEY configurada.",
+      const { data: userData } = await (admin as any).auth.admin.listUsers();
+      const targetUser = userData?.users?.find(
+        (u: any) => u.email?.toLowerCase().trim() === email,
       );
+      targetUserId = targetUser?.id;
     }
+    if (!targetUserId) throw new Error("Usuário não associado ao código de redefinição");
 
-    // Delete code
+    const { error: updateError } = await (admin as any).auth.admin.updateUserById(
+      targetUserId,
+      { password },
+    );
+    if (updateError) {
+      throw new Error("Não foi possível atualizar a senha. Tente novamente.");
+    }
     await (admin as any).from("password_reset_codes").delete().eq("email", email);
-
     return { success: true };
   }
+
   throw new Error("Ação inválida");
 }

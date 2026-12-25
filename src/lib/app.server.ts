@@ -16,9 +16,9 @@ import {
 } from "./google-play.server.js";
 import { applyCampaignBonusInternal } from "./campaign.server.js";
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
-import { getAppSettings } from "./settings.server.js";
 import { generateContentWithOptimalModel } from "./gemini-client.server.js";
 import { scanQueue } from "./scan-queue.server.js";
+import { requireUser, isAdminUser } from "./auth.server.js";
 
 loadEnv();
 
@@ -84,23 +84,34 @@ function formatAiError(err: any): string {
 export function createApiApp() {
   const app = express();
 
-  // Enable CORS middleware for all development, staging and production origins
+  // CORS restrito a origens conhecidas (web, prévia configurada e Capacitor).
+  // Antes refletia qualquer origem com credentials.
+  const allowedOrigins = new Set(
+    [
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "https://localhost",
+      "capacitor://localhost",
+      process.env.PUBLIC_APP_URL,
+      ...(process.env.CORS_ALLOWED_ORIGINS || "").split(","),
+    ]
+      .map((o) => (o || "").trim().replace(/\/$/, ""))
+      .filter(Boolean),
+  );
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (origin) {
+    if (origin && allowedOrigins.has(origin.replace(/\/$/, ""))) {
       res.setHeader("Access-Control-Allow-Origin", origin);
-    } else {
-      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Credentials", "true");
     }
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
       "Content-Type, Authorization, X-Requested-With, stripe-signature",
     );
-    res.setHeader("Access-Control-Allow-Credentials", "true");
-
     if (req.method === "OPTIONS") {
-      res.sendStatus(200);
+      res.sendStatus(204);
       return;
     }
     next();
@@ -108,12 +119,24 @@ export function createApiApp() {
 
   app.use(
     express.json({
-      limit: "50mb",
+      // Imagens em base64 precisam de margem, mas 50mb era abuso fácil.
+      limit: "20mb",
       verify: (req: any, _res, buf) => {
         req.rawBody = buf;
       },
     }),
   );
+
+  // Todos os endpoints sensíveis exigem sessão Supabase válida; o
+  // utilizador vem do token, nunca de user_id no body.
+  const authOr401 = async (req: any, res: any) => {
+    try {
+      return await requireUser(req);
+    } catch {
+      res.status(401).json({ error: "Unauthorized: Invalid session." });
+      return null;
+    }
+  };
 
   // Health check
   app.get("/api/health", (_req, res) => {
@@ -121,9 +144,12 @@ export function createApiApp() {
   });
 
   // Endpoints da Fila Inteligente de Processamento (Queue)
-  app.post("/api/queue/enqueue", (req, res) => {
+  app.post("/api/queue/enqueue", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
     try {
-      const { type = "food_scan", payload, user_id: userId } = req.body || {};
+      const { type = "food_scan", payload } = req.body || {};
+      const userId = user.id;
       if (!payload) {
         return res.status(400).json({ error: "Payload da requisição não fornecido." });
       }
@@ -139,9 +165,15 @@ export function createApiApp() {
     }
   });
 
-  app.get("/api/queue/status/:jobId", (req, res) => {
+  app.get("/api/queue/status/:jobId", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
     try {
       const { jobId } = req.params;
+      // Só o dono do job pode ver o resultado.
+      if (scanQueue.getJobOwner(jobId) !== user.id) {
+        return res.status(404).json({ error: "Job não encontrado ou expirado." });
+      }
       const statusInfo = scanQueue.getJobStatus(jobId);
       if (!statusInfo) {
         return res.status(404).json({ error: "Job não encontrado ou expirado." });
@@ -153,45 +185,37 @@ export function createApiApp() {
     }
   });
 
-  app.get("/api/queue/overview", (_req, res) => {
+  app.get("/api/queue/overview", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
+    if (!(await isAdminUser(user.id))) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
     res.json(scanQueue.getOverview());
   });
 
   // Proxy for invokeEdge / gemini-scan
   app.post("/api/gemini-scan", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
     try {
       const {
         base64Data: rawBase64Data,
-        user_id: userId,
         deduct_on_fail: deductOnFail,
         hand_calibration: handCalibration,
       } = req.body || {};
+      const userId = user.id;
 
       let eligibility: any = null;
       if (userId) {
         eligibility = await checkEligibility(userId);
       }
 
-      const settings = await getAppSettings().catch((err) => {
-        console.warn("[Server] Falha ao buscar app_settings:", err);
-        return {} as any;
-      });
-
-      const candidateKeys = [
-        settings?.gemini_api_key,
-        settings?.GEMINI_API_KEY,
-        settings?.gemini_key,
-        settings?.GEMINI_KEY,
-        settings?.GoogleGeminiApiKey,
-        process.env.GEMINI_API_KEY,
-        process.env.VITE_GEMINI_API_KEY,
-      ];
-      const rawApiKey = candidateKeys.find((k) => k && k !== "undefined" && k !== "null");
-      const apiKey = cleanApiKey(rawApiKey);
+      const apiKey = cleanApiKey(process.env.GEMINI_API_KEY);
 
       if (!apiKey) {
         throw new Error(
-          "GEMINI_API_KEY não configurada. Configure em 'Settings > Secrets' ou nas variáveis de ambiente.",
+          "GEMINI_API_KEY não configurada. Defina-a nas variáveis de ambiente do servidor.",
         );
       }
 
@@ -341,29 +365,17 @@ O formato deve ser exatamente:
 
   // Endpoint de Calibração Biométrica da Mão
   app.post("/api/calibrate-hand", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
     try {
-      const {
-        base64Data: rawBase64Data,
-        reference_type: referenceType = "card",
-        user_id: userId,
-      } = req.body || {};
+      const { base64Data: rawBase64Data, reference_type: referenceType = "card" } =
+        req.body || {};
 
       if (!rawBase64Data) {
         return res.status(400).json({ sucesso: false, erro: "Imagem não fornecida." });
       }
 
-      const settings = await getAppSettings().catch(() => ({}) as any);
-      const candidateKeys = [
-        settings?.gemini_api_key,
-        settings?.GEMINI_API_KEY,
-        settings?.gemini_key,
-        settings?.GEMINI_KEY,
-        settings?.GoogleGeminiApiKey,
-        process.env.GEMINI_API_KEY,
-        process.env.VITE_GEMINI_API_KEY,
-      ];
-      const rawApiKey = candidateKeys.find((k) => k && k !== "undefined" && k !== "null");
-      const apiKey = cleanApiKey(rawApiKey);
+      const apiKey = cleanApiKey(process.env.GEMINI_API_KEY);
 
       if (!apiKey) {
         throw new Error("Chave GEMINI_API_KEY não configurada.");
@@ -457,6 +469,16 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
   app.post("/api/edge", async (req, res) => {
     try {
       console.log("[Server] /api/edge received request:", req.body?.name);
+      // password-reset é público por desenho (código enviado por e-mail);
+      // todas as outras funções exigem sessão e o user_id é o do token.
+      if (req.body?.name !== "password-reset") {
+        const user = await authOr401(req, res);
+        if (!user) return;
+        req.body = {
+          ...req.body,
+          body: { ...(req.body?.body || {}), user_id: user.id },
+        };
+      }
       const result = await invokeEdgeInternal(req.body);
       res.json(result);
     } catch (error: unknown) {
@@ -468,8 +490,15 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
 
   // Notifications
   app.post("/api/notifications/send", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
     try {
       const { targetUserId, title, body, data, customData } = req.body || {};
+      if (targetUserId !== user.id && !(await isAdminUser(user.id))) {
+        return res
+          .status(403)
+          .json({ error: "Só pode enviar notificações para si próprio." });
+      }
       const fcmPayloadData = data || customData || {};
       if (!targetUserId) {
         return res.status(400).json({ error: "O campo targetUserId é obrigatório." });
@@ -504,9 +533,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         });
       }
 
-      const settings = await getAppSettings();
-      const serverKey =
-        settings.fcm_server_key || process.env.FCM_SERVER_KEY || process.env.VITE_FCM_SERVER_KEY;
+      const serverKey = process.env.FCM_SERVER_KEY;
       let fcmResultLog = null;
 
       if (!serverKey) {

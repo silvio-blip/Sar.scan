@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
-import { getAppSettings } from "./settings.server.js";
+import { authenticateToken } from "./auth.server.js";
 import { calculatePlanPeriodEndWithCampaignBonus } from "./campaign.server.js";
 
 let _cached: { stripe: Stripe; secret: string; webhookSecret: string } | null = null;
@@ -15,14 +15,13 @@ function cleanKey(val: string | undefined | null): string {
 }
 
 async function loadKeys() {
-  const settings = await getAppSettings();
-  const secret = cleanKey(settings.stripe_secret_key) || cleanKey(process.env.STRIPE_SECRET_KEY);
-  const webhookSecret =
-    cleanKey(settings.stripe_webhook_secret) || cleanKey(process.env.STRIPE_WEBHOOK_SECRET);
+  // Segredos só de variáveis de ambiente do servidor (nunca app_settings).
+  const secret = cleanKey(process.env.STRIPE_SECRET_KEY);
+  const webhookSecret = cleanKey(process.env.STRIPE_WEBHOOK_SECRET);
 
   if (!secret) {
     throw new Error(
-      "Chave secreta da Stripe (stripe_secret_key) não encontrada na tabela app_settings ou variáveis de ambiente. Configure a chave para realizar pagamentos.",
+      "Chave secreta da Stripe não configurada. Defina STRIPE_SECRET_KEY nas variáveis de ambiente do servidor.",
     );
   }
   return { secret, webhookSecret };
@@ -40,9 +39,7 @@ export async function getStripe(forceRefresh = false) {
     return _cached;
   }
 
-  console.log(
-    `[Stripe Server] Inicializando cliente Stripe com a chave de app_settings (${secret.slice(0, 8)}...${secret.slice(-4)})`,
-  );
+  // Nunca logar partes de segredos.
   const stripe = new Stripe(secret, { apiVersion: "2024-12-18.acacia" as any });
   _cached = { stripe, secret, webhookSecret };
   return _cached;
@@ -406,9 +403,7 @@ export async function createStripeCheckoutInternal(data: {
   const user = await authUser(data.token);
   const { stripe, secret } = await getStripe(true);
 
-  console.log(
-    `[Stripe Checkout] Inicializando checkout com credencial Stripe: ${secret.slice(0, 10)}...${secret.slice(-4)}`,
-  );
+  // Nunca logar partes de segredos.
 
   const baseUrl = data.origin || process.env.PUBLIC_APP_URL || "";
   const customerId = await ensureValidCustomer(stripe, user);
@@ -517,49 +512,10 @@ export async function createStripeCheckoutInternal(data: {
 }
 
 async function authUser(token: string): Promise<{ id: string; email?: string }> {
-  if (!token || typeof token !== "string" || !token.trim()) {
-    throw new Error("Unauthorized: Missing JWT token.");
-  }
-  let cleanToken = token.trim();
-  if (cleanToken.startsWith("Bearer ")) {
-    cleanToken = cleanToken.substring(7).trim();
-  }
-
-  // 1. Tenta validação oficial via Supabase Auth API
-  try {
-    const { data, error } = await (supabaseAdmin as any).auth.getUser(cleanToken);
-    if (!error && data?.user?.id) {
-      return { id: data.user.id, email: data.user.email };
-    }
-  } catch (err) {
-    console.debug("[Stripe Auth] getUser exception, tentando fallback JWT:", err);
-  }
-
-  // 2. Validação resiliente do payload JWT
-  try {
-    const parts = cleanToken.split(".");
-    if (parts.length === 3) {
-      const payload = JSON.parse(Buffer.from(parts[1], "base64").toString("utf-8"));
-      if (payload && payload.sub) {
-        const isNotExpired = !payload.exp || payload.exp * 1000 > Date.now();
-        if (isNotExpired) {
-          const { data: profile } = await (supabaseAdmin as any)
-            .from("profiles")
-            .select("id, email")
-            .eq("id", payload.sub)
-            .maybeSingle();
-
-          if (profile?.id) {
-            return { id: profile.id, email: profile.email || payload.email };
-          }
-        }
-      }
-    }
-  } catch (jwtErr) {
-    console.debug("[Stripe Auth] Falha no parse do JWT:", jwtErr);
-  }
-
-  throw new Error("Unauthorized: Invalid session.");
+  // Só validação oficial do Supabase Auth (verifica a assinatura do JWT).
+  // Sem fallback a descodificar o payload: um token forjado com o sub de
+  // outro utilizador era aceite.
+  return authenticateToken(token);
 }
 
 export const getPlanScans = (planId: string): number => {
@@ -588,50 +544,14 @@ export async function verifyStripeSessionInternal(token: string | undefined, ses
     throw new Error("Sessão Stripe não encontrada no Stripe");
   }
 
-  // Tenta autenticar via JWT se fornecido, ou usa o user_id registrado na sessão do Stripe
-  let targetUserId: string | null = null;
-  if (token) {
-    try {
-      const user = await authUser(token);
-      targetUserId = user.id;
-    } catch (authErr) {
-      console.warn("[Stripe Verify] Falha ao autenticar token JWT, usando metadata:", authErr);
-    }
+  // Exige utilizador autenticado e a sessão Stripe tem de ser dele.
+  // Sem isto, quem soubesse um session_id podia ativar premium noutra conta.
+  const auth = await authUser(token ?? "");
+  const sessionUserId = session.metadata?.user_id || session.client_reference_id;
+  if (sessionUserId && sessionUserId !== auth.id) {
+    throw new Error("Unauthorized: Stripe session does not belong to this user.");
   }
-
-  if (!targetUserId && session.metadata?.user_id) {
-    targetUserId = session.metadata.user_id;
-  }
-  if (!targetUserId && session.client_reference_id) {
-    targetUserId = session.client_reference_id;
-  }
-  if (!targetUserId) {
-    const customerEmail = session.customer_details?.email || session.customer_email;
-    if (customerEmail) {
-      const cleanEmail = customerEmail.trim().toLowerCase();
-      const { data: prof } = await (supabaseAdmin as any)
-        .from("profiles")
-        .select("id")
-        .eq("email", cleanEmail)
-        .maybeSingle();
-      if (prof?.id) targetUserId = prof.id;
-      if (!targetUserId) {
-        try {
-          const { data: usersData } = await (supabaseAdmin as any).auth.admin.listUsers();
-          const found = usersData?.users?.find(
-            (u: any) => u.email?.toLowerCase().trim() === cleanEmail,
-          );
-          if (found?.id) targetUserId = found.id;
-        } catch (err) {
-          console.debug("[Stripe Verify] Fallback listUsers lookup failed:", err);
-        }
-      }
-    }
-  }
-
-  if (!targetUserId) {
-    throw new Error("Não foi possível identificar o usuário da sessão Stripe");
-  }
+  const targetUserId = auth.id;
 
   const subObj = session.subscription as any;
   let planId = session.metadata?.plan as PlanId;

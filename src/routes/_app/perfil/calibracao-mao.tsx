@@ -40,6 +40,7 @@ import { submitToScanQueue } from "@/lib/scan-queue-client";
 import { getApiUrl } from "@/lib/utils";
 import { optimizeImageForUpload } from "@/lib/image-optimizer";
 import { safeFetchJson } from "@/lib/safe-fetch";
+import { apiAuthHeaders } from "@/lib/api-auth";
 import { useTranslation } from "@/lib/strings";
 
 export interface CalibrationErrorInfo {
@@ -199,7 +200,7 @@ export function CalibracaoMaoPage() {
         console.warn("[Calibracao] Erro na fila, tentando requisição direta segura:", queueErr);
         const fallbackRes = await safeFetchJson<any>(getApiUrl("/api/calibrate-hand"), {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
           body: JSON.stringify({
             base64Data: optimizedImage,
             reference_type: selectedReference,

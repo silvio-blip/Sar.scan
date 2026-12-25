@@ -1,5 +1,4 @@
 import { GoogleGenAI, type GenerateContentParameters } from "@google/genai";
-import { getAppSettings } from "./settings.server.js";
 import { loadEnv } from "./env-loader.server.js";
 
 loadEnv();
@@ -41,23 +40,12 @@ function cleanApiKey(val: string | undefined | null): string | null {
 }
 
 export async function getCleanGeminiApiKey(): Promise<string> {
-  const settings = await getAppSettings().catch(() => ({}) as any);
-  const candidateKeys = [
-    settings?.gemini_api_key,
-    settings?.GEMINI_API_KEY,
-    settings?.gemini_key,
-    settings?.GEMINI_KEY,
-    settings?.GoogleGeminiApiKey,
-    process.env.GEMINI_API_KEY,
-    process.env.VITE_GEMINI_API_KEY,
-  ];
-
-  const rawKey = candidateKeys.find((k) => k && k !== "undefined" && k !== "null");
-  const apiKey = cleanApiKey(rawKey);
+  // Segredo só de variável de ambiente do servidor (nunca app_settings/VITE_*).
+  const apiKey = cleanApiKey(process.env.GEMINI_API_KEY);
 
   if (!apiKey) {
     throw new Error(
-      "Chave GEMINI_API_KEY não configurada. Configure no painel Settings > Secrets ou no arquivo de variáveis de ambiente.",
+      "Chave GEMINI_API_KEY não configurada. Defina-a nas variáveis de ambiente do servidor.",
     );
   }
   return apiKey;

@@ -6,23 +6,20 @@ console.log("[Webhook] Module Loading...");
 export async function handleStripeWebhook(payload: string | Buffer, signature: string | null) {
   const { stripe, webhookSecret } = await getStripe();
 
+  // Sem segredo ou sem assinatura válida, o evento é rejeitado.
+  // Nunca fazer JSON.parse do payload como fallback: qualquer pessoa
+  // podia forjar um checkout.session.completed e ganhar premium.
+  if (!webhookSecret) {
+    throw new Error("Webhook rejeitado: STRIPE_WEBHOOK_SECRET não configurado no servidor.");
+  }
+  if (!signature) {
+    throw new Error("Webhook rejeitado: assinatura Stripe em falta.");
+  }
   let event: any;
   try {
-    if (webhookSecret && signature) {
-      event = await stripe.webhooks.constructEventAsync(payload, signature, webhookSecret);
-    } else {
-      const rawStr = typeof payload === "string" ? payload : payload.toString("utf8");
-      event = JSON.parse(rawStr);
-    }
+    event = await stripe.webhooks.constructEventAsync(payload, signature, webhookSecret);
   } catch (e: any) {
-    console.error(`[Webhook] Signature verification warning: ${e.message}`);
-    // If webhook secret isn't configured or matches loosely, parse event payload
-    try {
-      const rawStr = typeof payload === "string" ? payload : payload.toString("utf8");
-      event = JSON.parse(rawStr);
-    } catch {
-      throw new Error(`Webhook payload parsing error: ${e.message}`);
-    }
+    throw new Error(`Webhook rejeitado: assinatura inválida (${e.message})`);
   }
 
   const planScans = (planId: string) => {

@@ -1,64 +1,64 @@
-# Sar.scan - Nutrição Inteligente com IA
+# Sar scan — Nutrição Inteligente com IA
 
-**Sar.scan** é um aplicativo Android nativo desenvolvido em **Kotlin** e **Jetpack Compose (Material 3)** para escaneamento inteligente de refeições com inteligência artificial, contagem automática de calorias e controle completo de diário calórico e hidratação.
+Um só aplicativo, em duas formas de uso:
 
----
+- **Web** — o site onde se veem as prévias das alterações em tempo real, o mais rápido possível.
+- **Telemóvel (Capacitor)** — o mesmo código web instalado como app no dispositivo do utilizador.
 
-## 📱 Recursos Principais
+Não há um segundo app nativo neste repositório. O antigo app Android em Kotlin foi removido na vaga de edições de 2026-12-25 para manter uma única base de código (`src/`).
 
-1. **Scanner de Alimentos com IA (Gemini 2.5 Flash)**
-   - Enquadre qualquer prato ou envie fotos da sua galeria.
-   - A IA identifica múltiplos itens no mesmo prato (ex: Arroz, Feijão, Frango Grelhado, Salada), estimando calorias individuais, carboidratos, proteínas e gorduras com base em porções reais.
-   - Modal interativo (`MultiFoodModal`) permitindo selecionar quais itens registrar, ajustar a refeição (Café, Almoço, Jantar, Lanche) e salvar com um clique.
+## Identidade e versão (não mudar sem decisão do Zerox)
 
-2. **Diário Calórico & Gauge de Metas**
-   - Gráfico de anel dinâmico indicando calorias consumidas, meta diária e restante.
-   - Barras de progresso visual para macronutrientes: Carboidratos, Proteínas e Gorduras.
-   - Listagem em tempo real de todas as refeições do dia com histórico, tipo de refeição, macros e opção de exclusão.
-   - Adição manual rápida de alimentos com cálculo de nutrientes.
+- `applicationId`: `com.sarscan.new`
+- `versionCode`: **4**
+- `versionName`: **1.0.3**
+- `targetSdk`: **35**
 
-3. **Rastreador de Hidratação**
-   - Registro instantâneo de água com botões rápidos (+150 ml, +250 ml, +500 ml).
-   - Barra de progresso interativa comparando o consumo diário com a meta de hidratação.
+Recompilações de teste mantêm sempre a mesma versão. A versão só sobe **1** acima da atual quando for para enviar para a Play Store, assinado com a keystore validada do Zerox (uma keystore diferente obrigaria a criar um novo aplicativo na Play Store).
 
-4. **Catálogo Nutricional & Busca de Alimentos**
-   - Banco de dados local baseado na Tabela TACO brasileira de composição de alimentos.
-   - Filtros por categorias: _Proteínas_, _Carboidratos_, _Frutas_, _Laticínios_, _Gorduras Saudáveis_.
-   - Seletor de porção em gramas com recálculo instantâneo de macros e calorias antes de registrar no diário.
+## Stack
 
-5. **Nutri IA (Assistente Conversacional)**
-   - Chatbot especializado em nutrição, com sugestões rápidas de prompts para orientações de pré/pós-treino, déficit calórico e escolhas saudáveis.
-   - Histórico de mensagens persistido localmente via Room.
+- React 19 + Vite + TanStack Router/Query + Tailwind (`src/`)
+- Capacitor 8 para o app instalado no telemóvel (`capacitor.config.json`, `webDir: dist`)
+- Backend web Express (`src/lib/app.server.ts`, exposto por `server.ts` e por `api/index.ts` na Vercel)
+- Supabase: base de dados, auth (e-mail/password e OAuth Google/Microsoft), storage e Edge Functions (`supabase/`)
+- IA: Gemini (principal) com fallback Groq, sempre no servidor
+- Pagamentos: Stripe na web, Google Play Billing no app instalado
 
-6. **Perfil & Metas Personalizadas**
-   - Configuração de metas com base no objetivo (_Perder peso_, _Manter peso_, _Ganhar massa_).
-   - Cálculo e sugestão automática de ingestão de calorias e divisão de macronutrientes.
-   - Contador de ofensiva (_streaks_) e estatísticas de escaneamentos realizados.
+## Prévia web (fluxo de trabalho)
 
----
+As alterações veem-se primeiro na web. Só depois de aprovadas é que se compila para o telemóvel.
 
-## 🛠️ Arquitetura & Tecnologias
+```bash
+npm install
+npm run dev
+```
 
-- **Linguagem**: Kotlin 2.0+
-- **Interface**: Jetpack Compose com Material Design 3 (M3) e suporte completo a Edge-to-Edge
-- **Banco de Dados Local**: Room Database (`food_entries`, `water_entries`, `chat_messages`)
-- **Assincronia & Reatividade**: Kotlin Coroutines & `StateFlow`
-- **IA Generativa**: Google Gemini API via OkHttp / Kotlinx Serialization
-- **Ícone Adaptativo**: Vetores personalizados com suporte a adaptive launcher icons (`res/mipmap-anydpi-v26/`)
-- **Arquitetura**: MVVM (Model-View-ViewModel) com padrão Repository
+A prévia fica em `http://localhost:3000`.
 
----
+Variáveis de ambiente: copiar `.env.example` para `.env` e preencher. Regras de segurança:
 
-## 🚀 Como Compilar e Executar
+- No cliente/browser só entram variáveis `VITE_*` públicas (URL do Supabase e chave publishable/anon).
+- **Nunca** colocar `SUPABASE_SERVICE_ROLE_KEY` nem qualquer segredo (Stripe, Gemini, Groq, SMTP, FCM, Google Play) em variável `VITE_*`, no código do cliente ou na tabela `app_settings`. Segredos vivem apenas em variáveis de ambiente do servidor.
+- A tabela `app_settings` guarda apenas configurações não secretas da campanha (`campaign_*`).
 
-1. Abra o projeto no **Android Studio Hedgehog ou superior**.
-2. Configure a JDK 21 em `Settings > Build, Execution, Deployment > Build Tools > Gradle`.
-3. Adicione sua chave da API Gemini no painel de Secrets ou no arquivo `.env`:
-   ```bash
-   GEMINI_API_KEY=sua_chave_aqui
-   ```
-4. Execute no emulador ou dispositivo físico:
-   ```bash
-   ./gradlew assembleDebug
-   ```
-   O APK gerado estará em `app/build/outputs/apk/debug/app-debug.apk`.
+## Login social (OAuth)
+
+Botões Google e Microsoft (`azure`) via Supabase Auth, na web e no app Capacitor:
+
+- Web: redirect para a origem do site (`/`).
+- App instalado: browser do sistema + retorno por deep link `com.sarscan.new://auth-callback`.
+
+Para funcionar live é preciso configurar cada provedor no painel Supabase (Authentication → Providers) com as credenciais OAuth de cada serviço e adicionar os redirect URLs (origem web + deep link) em Authentication → URL Configuration. Só estes dois provedores sociais nesta fase (decisão do Zerox).
+
+## Base de dados
+
+As migrações estão em `supabase/migrations/`. Alterações novas entram como ficheiros novos de migração (nunca editar migrações antigas já aplicadas) e só são aplicadas à base de dados real depois de aprovação.
+
+## Compilação e assinatura (fase posterior)
+
+Nesta fase **não se compila** nada para Android. Quando chegar essa fase:
+
+1. Gerar o projeto Android do Capacitor a partir deste código (preservando `android/app/google-services.json` e `android/app/src/main/res/values/strings.xml`, que já estão no repo) e registar o intent filter do deep link `com.sarscan.new://auth-callback`.
+2. Compilar mantendo `versionCode 4` / `versionName 1.0.3` para testes.
+3. Para a Play Store: subir a versão só 1 acima da atual e assinar com a keystore validada do Zerox. A keystore e as suas passwords nunca são enviadas nem guardadas em chat, código ou repositório.

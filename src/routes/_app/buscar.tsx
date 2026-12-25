@@ -8,6 +8,7 @@ import { Search, Sparkles, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { NutritionModal, type NutritionFood } from "@/components/nutrition-modal";
 import { getApiUrl } from "@/lib/utils";
+import { apiAuthHeaders } from "@/lib/api-auth";
 import { FoodIcon } from "@/components/food-icon";
 import { WORLD_FOOD_DATABASE } from "@/data/foodDatabase";
 import { FOOD_CATEGORIES, matchesCategory, type FoodCategory } from "@/lib/food-categories";
@@ -218,7 +219,7 @@ export function BuscarPage() {
     try {
       const response = await fetch(getApiUrl("/api/edge"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
         body: JSON.stringify({
           name: "search-food-ai",
           body: { query: queryTrim, mode: "variants", user_id: user?.id },

@@ -288,8 +288,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const fetchOtherUserProfile = useCallback(async (id: string | undefined) => {
     const { data } = await supabase
-      .from("profiles")
-      .select("id, nome, avatar_url, email")
+      .from("public_profiles" as any)
+      .select("id, nome, avatar_url")
       .eq("id", id)
       .single();
     if (data) {
@@ -385,7 +385,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     try {
       const { data: profile } = await supabase
-        .from("profiles")
+        .from("public_profiles" as any)
         .select("nome, avatar_url")
         .eq("id", callerId)
         .maybeSingle();
