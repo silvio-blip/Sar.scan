@@ -47,10 +47,8 @@ function ForgotPage() {
       sessionStorage.removeItem("reset_code");
       toast.success(t("auth.sendResetEmail"));
 
-      // Delay navigation slightly for a polished feel
-      setTimeout(() => {
-        nav({ to: "/reset-password" });
-      }, 1500);
+      // Código disparado: vai já para a página de inserir o código.
+      nav({ to: "/reset-password" });
     } catch (err: any) {
       toast.error(err.message || t("common.error"));
     } finally {

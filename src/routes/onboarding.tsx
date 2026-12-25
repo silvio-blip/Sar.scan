@@ -31,6 +31,7 @@ function OnboardingPage() {
   const [altura, setAltura] = useState("");
   const [objetivo, setObjetivo] = useState<"perder" | "manter" | "ganhar">("manter");
   const [loading, setLoading] = useState(false);
+  const [step, setStep] = useState<1 | 2 | 3>(1); // mini quiz: objetivo -> medidas -> metas
 
   const objetivos = [
     {
@@ -78,7 +79,7 @@ function OnboardingPage() {
   const [isCampaignActive, setIsCampaignActive] = useState(initialSettings.active);
   const [bonusScansCount, setBonusScansCount] = useState(initialSettings.bonus);
   const [freeAiDaysCount, setFreeAiDaysCount] = useState(initialSettings.aiDays);
-  const [showCelebration, setShowCelebration] = useState(initialSettings.active);
+  const [showCelebration, setShowCelebration] = useState(false);
 
   // Sincroniza e reage instantaneamente ao campaignSettings do AuthContext
   useEffect(() => {
@@ -86,7 +87,6 @@ function OnboardingPage() {
       setIsCampaignActive(true);
       setBonusScansCount(campaignSettings.bonusScans);
       setFreeAiDaysCount(campaignSettings.freeAiDays || 7);
-      setShowCelebration(true);
     }
   }, [campaignSettings?.enabled, campaignSettings?.bonusScans, campaignSettings?.freeAiDays]);
 
@@ -114,9 +114,7 @@ function OnboardingPage() {
           setBonusScansCount(bonus);
           setFreeAiDaysCount(aiDays);
 
-          if (enabled && bonus > 0) {
-            setShowCelebration(true);
-          }
+          // Celebração só depois do quiz concluído, nunca a bloquear o início.
         }
       } catch (e) {
         console.warn("Failed to fetch campaign settings directly in onboarding:", e);
@@ -128,6 +126,14 @@ function OnboardingPage() {
     };
   }, [campaignSettings?.enabled]);
 
+  useEffect(() => {
+    if (!profile) return;
+    if (profile.idade) setIdade((v) => v || String(profile.idade));
+    if (profile.peso) setPeso((v) => v || String(profile.peso));
+    if (profile.altura) setAltura((v) => v || String(profile.altura));
+    if (profile.objetivo) setObjetivo(profile.objetivo);
+  }, [profile]);
+
   if (authLoading)
     return (
       <div className="min-h-screen bg-background grid place-items-center">
@@ -137,37 +143,45 @@ function OnboardingPage() {
   if (!user) return <Navigate to="/login" />;
   if (profile?.onboarding_done) return <Navigate to="/scanner" />;
 
+  const validMeasures = () => {
+    const i = parseInt(idade), p = parseFloat(peso), a = parseFloat(altura);
+    if (!i || !p || !a) { toast.error(t("onboarding.fillAllFields")); return null; }
+    if (i < 10 || i > 120) { toast.error(t("onboarding.validAge")); return null; }
+    if (p < 20 || p > 350) { toast.error(t("onboarding.validWeight")); return null; }
+    if (a < 50 || a > 250) { toast.error(t("onboarding.validHeight")); return null; }
+    return { i, p, a };
+  };
+  const previewCal = (() => {
+    const i = parseInt(idade), p = parseFloat(peso), a = parseFloat(altura);
+    if (!i || !p || !a) return null;
+    const base = Math.round((10 * p + 6.25 * a - 5 * i) * 1.4);
+    return objetivo === "perder" ? base - 500 : objetivo === "ganhar" ? base + 300 : base;
+  })();
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const i = parseInt(idade),
-      p = parseFloat(peso),
-      a = parseFloat(altura);
-    if (!i || !p || !a) {
-      toast.error(t("onboarding.fillAllFields"));
+    if (step < 3) {
+      if (step === 2 && !validMeasures()) return;
+      setStep((step + 1) as 2 | 3);
       return;
     }
-    if (i < 10 || i > 120) {
-      toast.error(t("onboarding.validAge"));
-      return;
-    }
-    if (p < 20 || p > 350) {
-      toast.error(t("onboarding.validWeight"));
-      return;
-    }
-    if (a < 50 || a > 250) {
-      toast.error(t("onboarding.validHeight"));
-      return;
-    }
-
+    const m = validMeasures();
+    if (!m) { setStep(2); return; }
+    const { i, p, a } = m;
     setLoading(true);
     const tmb = 10 * p + 6.25 * a - 5 * i;
     const base = Math.round(tmb * 1.4);
     const cal = objetivo === "perder" ? base - 500 : objetivo === "ganhar" ? base + 300 : base;
     const [{ error: e1 }, { error: e2 }] = await Promise.all([
-      supabase
-        .from("profiles")
-        .update({ idade: i, peso: p, altura: a, objetivo, onboarding_done: true })
-        .eq("id", user.id),
+      // Upsert: utilizador novo (Google/Microsoft/email) pode ainda não
+      // ter linha em profiles; update sozinho deixava-o preso no quiz.
+      supabase.from("profiles").upsert({
+        id: user.id,
+        email: user.email ?? profile?.email ?? null,
+        nome: profile?.nome ?? (user.user_metadata?.nome as string | undefined) ?? null,
+        idade: i, peso: p, altura: a, objetivo, onboarding_done: true,
+        updated_at: new Date().toISOString(),
+      }),
       supabase.from("daily_goals").upsert({
         user_id: user.id,
         calorias: cal,
@@ -183,7 +197,8 @@ function OnboardingPage() {
     }
     await refresh();
     toast.success(t("onboarding.goalsCalculated"));
-    nav({ to: "/scanner" });
+    if (isCampaignActive && bonusScansCount > 0) setShowCelebration(true);
+    else nav({ to: "/scanner" });
   };
 
   return (
@@ -226,7 +241,14 @@ function OnboardingPage() {
         {/* Form Container */}
         <div className="bg-card border border-border/40 rounded-[32px] p-6 sm:p-7 shadow-xl glow-soft">
           <form onSubmit={onSubmit} className="space-y-5">
-            {/* 3 Metric Inputs: Idade, Peso, Altura */}
+            {/* Progresso do mini quiz */}
+            <div className="flex items-center gap-2" aria-label={`Passo ${step} de 3`}>
+              {[1, 2, 3].map((n) => (
+                <span key={n} className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${n <= step ? "bg-primary" : "bg-black/10"}`} />
+              ))}
+              <span className="text-[11px] font-bold text-muted-foreground">{step}/3</span>
+            </div>
+            {step === 2 && (
             <div className="space-y-2">
               <label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-1 block">
                 {t("onboarding.measuresTitle")}
@@ -284,7 +306,8 @@ function OnboardingPage() {
               </div>
             </div>
 
-            {/* Objective Selection */}
+            )}
+            {step === 1 && (
             <div className="space-y-2 pt-1">
               <label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-1 block">
                 {t("onboarding.objectiveTitle")}
@@ -356,18 +379,32 @@ function OnboardingPage() {
               </div>
             </div>
 
-            {/* Submit Button */}
-            <div className="pt-2">
+            )}
+            {step === 3 && (
+              <div className="rounded-[22px] bg-secondary/40 p-5 text-center">
+                <p className="text-[10px] font-black uppercase tracking-widest text-primary/70">{t("onboarding.objectiveTitle")}</p>
+                <p className="mt-1 font-display text-lg font-black">{objetivos.find((o) => o.id === objetivo)?.label}</p>
+                <p className="mt-3 font-display text-4xl font-black text-primary">{previewCal ?? "—"} <span className="text-sm">kcal</span></p>
+                <p className="mt-1 text-[11px] font-medium text-muted-foreground">{idade} {t("onboarding.ageUnit")} · {peso} kg · {altura} cm</p>
+              </div>
+            )}
+            {/* Navegação do quiz */}
+            <div className="flex gap-2.5 pt-2">
+              {step > 1 && (
+                <Button type="button" variant="outline" onClick={() => setStep((step - 1) as 1 | 2)} className="h-14 rounded-full px-6 font-black">
+                  {t("common.back")}
+                </Button>
+              )}
               <Button
                 type="submit"
                 disabled={loading}
-                className="w-full h-14 rounded-full bg-primary text-primary-foreground hover:bg-primary/95 font-black tracking-[0.15em] text-xs uppercase shadow-lg shadow-primary/10 transition-all active:scale-[0.98] group flex items-center justify-center gap-2"
+                className="h-14 flex-1 rounded-full bg-primary text-primary-foreground hover:bg-primary/95 font-black tracking-[0.15em] text-xs uppercase shadow-lg shadow-primary/10 transition-all active:scale-[0.98] group flex items-center justify-center gap-2"
               >
                 {loading ? (
                   <Loader2 className="size-5 animate-spin" />
                 ) : (
                   <>
-                    <span>{t("onboarding.submitButton")}</span>
+                    <span>{step < 3 ? t("common.continue") : t("onboarding.submitButton")}</span>
                     <ArrowRight className="size-4 group-hover:translate-x-1 transition-transform" />
                   </>
                 )}
@@ -449,7 +486,7 @@ function OnboardingPage() {
               </div>
 
               <Button
-                onClick={() => setShowCelebration(false)}
+                onClick={() => { setShowCelebration(false); nav({ to: "/scanner" }); }}
                 className="w-full h-14 rounded-full bg-primary text-primary-foreground hover:bg-primary/95 font-black uppercase tracking-[0.15em] text-xs shadow-lg shadow-primary/10 transition-all active:scale-[0.98]"
               >
                 {t("onboarding.claimCelebration")}

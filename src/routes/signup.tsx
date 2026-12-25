@@ -3,13 +3,14 @@ import React, { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { signInWithProvider, type SocialProvider } from "@/lib/oauth";
-import { Loader2, Mail, Lock, UserPlus, User, Eye, EyeOff } from "lucide-react";
+import { Loader2, Mail, Lock, User, Eye, EyeOff } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { motion } from "motion/react";
 import { useTranslation } from "@/lib/strings";
 import { AuthElastic } from "@/components/auth-elastic";
 import { PlanetBackground } from "@/components/planet-background";
 import { SarLogoMark } from "@/components/sar-logo";
+import { GlassSlideToConfirm } from "@/components/liquid-glass/glass-slide-to-confirm";
 
 export const Route = createFileRoute("/signup")({ component: SignupPage });
 
@@ -77,48 +78,56 @@ function SignupPage() {
     }
   };
 
-  const onSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const createAccount = async () => {
+    if (!nome.trim() || !email.trim()) {
+      toast.error(t("common.error"));
+      throw new Error("missing-fields");
+    }
     if (!acceptedTerms) {
       toast.error(t("auth.acceptTermsRequired"));
-      return;
+      throw new Error("terms");
     }
     if (password.length < 6) {
       toast.error(t("auth.passwordTooShort"));
-      return;
+      throw new Error("password");
     }
-
     setLoading(true);
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { nome },
-      },
-    });
-
-    if (error) {
-      setLoading(false);
-      toast.error(error.message);
-      return;
-    }
-
-    if (data?.user) {
-      try {
-        await supabase.from("profiles").upsert({
-          id: data.user.id,
-          nome,
-          email,
-          updated_at: new Date().toISOString(),
-        });
-      } catch (err) {
-        console.error("Erro ao sincronizar nome do perfil:", err);
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: { data: { nome: nome.trim() } },
+      });
+      if (error) {
+        toast.error(error.message);
+        throw error;
       }
+      if (data?.user) {
+        try {
+          await supabase.from("profiles").upsert({
+            id: data.user.id,
+            nome: nome.trim(),
+            email: email.trim(),
+            onboarding_done: false,
+            updated_at: new Date().toISOString(),
+          });
+        } catch (err) {
+          console.error("Erro ao sincronizar nome do perfil:", err);
+        }
+      }
+      toast.success(t("auth.accountCreated"));
+      // Sem sessão = confirmação por e-mail pendente: não manda para o
+      // quiz, que devolveria ao login. Com sessão, quiz -> inicial.
+      if (data?.session) nav({ to: "/onboarding" });
+      else nav({ to: "/login" });
+    } finally {
+      setLoading(false);
     }
+  };
 
-    setLoading(false);
-    toast.success(t("auth.accountCreated"));
-    nav({ to: "/onboarding" });
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await createAccount().catch(() => {});
   };
 
   useEffect(() => {
@@ -275,23 +284,23 @@ function SignupPage() {
               </label>
             </motion.div>
 
-            <motion.button
-              type="submit"
-              disabled={loading}
+            <motion.div
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.55, delay: 1.1, ease: EASE }}
-              className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
             >
-              {loading ? (
-                <Loader2 className="size-5 animate-spin" />
-              ) : (
-                <>
-                  <UserPlus className="size-4.5" />
-                  {t("auth.signupButton")}
-                </>
-              )}
-            </motion.button>
+              <GlassSlideToConfirm
+                size="lg"
+                disabled={loading || socialLoading !== null}
+                onConfirm={createAccount}
+                pendingLabel={t("common.loading")}
+                successLabel={t("auth.accountCreated")}
+                fillClassName="bg-emerald-500 text-white"
+                className="w-full"
+              >
+                {t("auth.slideSignup")}
+              </GlassSlideToConfirm>
+            </motion.div>
           </form>
 
           {/* Provedores por baixo de tudo, iguais aos da login */}

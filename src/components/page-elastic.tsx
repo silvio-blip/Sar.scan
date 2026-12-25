@@ -204,6 +204,10 @@ type GravEl = {
   origTransform: string;
   origWillChange: string;
   weight: number;
+  top: number; // geometria original (sem transform de gravidade)
+  height: number;
+  left: number;
+  width: number;
 };
 
 function collectGravityElements(wrap: HTMLElement): GravEl[] {
@@ -222,7 +226,7 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
     return pos !== "fixed" && pos !== "absolute" && pos !== "sticky";
   }).slice(0, 24);
   const vh = window.innerHeight || 800;
-  return els.map((el) => {
+  const collected = els.map((el) => {
     const r = el.getBoundingClientRect();
     // Profundidade pela posição real: topo/frente f=1, fundo/atrás f→0,74.
     const depth = Math.min(Math.max((r.top + r.height / 2) / vh, 0), 1.15) / 1.15;
@@ -241,8 +245,53 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
       origTransform: el.style.transform,
       origWillChange: el.style.willChange,
       weight,
+      top: r.top + window.scrollY,
+      height: r.height,
+      left: r.left,
+      width: r.width,
     };
   });
+  // Ordem visual estável para a cadeia de colisões.
+  return collected.sort((a, b) => a.top - b.top || a.left - b.left);
+}
+
+// Colisões entre elementos da gravidade: nunca se sobrepõem nem se
+// atravessam. Quando um toca no seguinte (mesma coluna, ordem vertical),
+// empurram-se devagar: correção de posição em passagens
+// alternadas e velocidades acopladas com perda (choque macio,
+// sem ressaltos agressivos). O gap original é o mínimo quando já é
+// pequeno; gaps grandes podem fechar só até 8px.
+function resolveCollisions(els: GravEl[]) {
+  for (let iter = 0; iter < 6; iter++) {
+    // Passagens alternadas (cima->baixo / baixo->cima) convergem a cadeia
+    // inteira sem reabrir o gap anterior.
+    const order = iter % 2 === 0
+      ? els.map((_, i) => i).slice(0, -1)
+      : els.map((_, i) => i).slice(0, -1).reverse();
+    for (const i of order) {
+      const a = els[i];
+      const b = els[i + 1];
+      // Só colidem se partilham coluna (sobreposição horizontal real).
+      const overlapX = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
+      if (overlapX < Math.min(a.width, b.width) * 0.25) continue;
+      const gap = b.top - (a.top + a.height);
+      if (gap < -Math.min(a.height, b.height) * 0.5) continue; // já sobrepostos no layout
+      const minGap = Math.min(gap, 8);
+      const gapNow = gap + (b.pos - a.pos);
+      const violation = minGap - gapNow;
+      if (violation <= 0) continue;
+      // Correção inteira no sentido da passagem: para a frente empurra
+      // o seguinte, para trás recua o anterior — a cadeia converge sem
+      // reabrir gaps nem atravessar.
+      if (iter % 2 === 0) b.pos += violation;
+      else a.pos -= violation;
+      // Empurrão lento/natural: velocidades encontram-se (média pesada
+      // com perda), quem vinha rápido abranda e arrasta o outro.
+      const common = ((a.vel * a.weight + b.vel * b.weight) / (a.weight + b.weight)) * 0.92;
+      a.vel += (common - a.vel) * 0.55;
+      b.vel += (common - b.vel) * 0.55;
+    }
+  }
 }
 
 // Só estes bloqueiam o início do gesto: sliders/rodas com arrasto
@@ -381,14 +430,18 @@ export function PageElastic({
           if (g.pos > hi) { g.pos = hi; g.vel = Math.min(g.vel, 0); }
           else if (g.pos < lo) { g.pos = lo; g.vel = Math.max(g.vel, 0); }
         }
+        if (Math.abs(gTarget - g.pos) > 0.05 || Math.abs(g.vel) > 0.5)
+          moving = true;
+      }
+      // Colisões antes de desenhar: ordem/gaps sempre mantidos.
+      resolveCollisions(gravRef.current);
+      for (const g of gravRef.current) {
         g.el.style.willChange = "transform";
-        const offset = g.pos - targetD * (topDir ? 0.86 : 0.58);
+        const offset = g.pos - targetD * (targetD >= 0 ? 0.86 : 0.58);
         // Compõe com transform original (motion/secções) em vez de apagar.
         g.el.style.transform = g.origTransform
           ? `${g.origTransform} translateY(${offset.toFixed(2)}px)`
           : `translateY(${offset.toFixed(2)}px)`;
-        if (Math.abs(gTarget - g.pos) > 0.05 || Math.abs(g.vel) > 0.5)
-          moving = true;
       }
       if (moving || refreshingRef.current || gestureActiveRef.current) {
         requestAnimationFrame(step);

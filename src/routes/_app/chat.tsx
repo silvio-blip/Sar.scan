@@ -31,6 +31,7 @@ import {
 import { SarAiAvatar } from "@/components/sar-ai-avatar";
 import { motion } from "motion/react";
 import { toast } from "@/lib/toast";
+import { dissolveElement } from "@/lib/dissolve-particles";
 import {
   Dialog,
   DialogContent,
@@ -97,6 +98,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
 
   return (
     <div
+      data-chat-bubble="1"
       className={`content-auto-msg flex items-end gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-300 ${
         isUser ? "justify-end" : "justify-start"
       }`}
@@ -649,10 +651,13 @@ export function ChatPage() {
   const handleClearHistory = async () => {
     if (!user) return;
     try {
+      setShowClearConfirm(false);
+      await new Promise((r) => setTimeout(r, 280));
+      const bubbles = Array.from(document.querySelectorAll<HTMLElement>("[data-chat-bubble]")).slice(-14);
+      await Promise.all(bubbles.map((b, i) => new Promise<void>((res) => setTimeout(() => void dissolveElement(b, 560).then(res), i * 35))));
       const { error } = await supabase.from("chat_messages").delete().eq("user_id", user.id);
       if (error) throw error;
       toast.success(t("chat.historyClearedSuccess"));
-      setShowClearConfirm(false);
       await qc.invalidateQueries({ queryKey: ["ai_chat", user.id] });
     } catch {
       toast.error("Erro ao limpar histórico.");

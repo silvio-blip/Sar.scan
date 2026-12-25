@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import React, { useState, useEffect, type FormEvent } from "react";
+import React, { useState, useEffect, useRef, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Loader2, Mail, Lock, ShieldAlert, KeyRound, Eye, EyeOff, CheckCircle } from "lucide-react";
+import { Loader2, Mail, Lock, KeyRound, Eye, EyeOff, CheckCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { motion, AnimatePresence } from "motion/react";
 import { AuthElastic } from "@/components/auth-elastic";
@@ -27,6 +27,8 @@ function ResetPage() {
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<1 | 2>(1);
+  const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const autoTried = useRef("");
 
   useEffect(() => {
     const savedEmail = sessionStorage.getItem("reset_email");
@@ -36,9 +38,9 @@ function ResetPage() {
     }
   }, []);
 
-  const onVerifyCode = async (e: FormEvent) => {
-    e.preventDefault();
-    if (code.trim().length !== 15) {
+  const onVerifyCode = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (code.replace(/\s/g, "").length !== 15) {
       toast.error("O código de segurança precisa ter exatamente 15 caracteres.");
       return;
     }
@@ -49,7 +51,7 @@ function ResetPage() {
         body: {
           action: "verify",
           email: email.trim(),
-          code: code.trim(),
+          code: code.replace(/\s/g, ""),
         },
       });
 
@@ -68,6 +70,15 @@ function ResetPage() {
     }
   };
 
+  // Código completo (digitado ou colado): valida sozinho, uma vez por código.
+  useEffect(() => {
+    if (step === 1 && code.replace(/\s/g, "").length === 15 && email && !loading && autoTried.current !== code) {
+      autoTried.current = code;
+      void onVerifyCode();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, email, step]);
+
   const onResetPassword = async (e: FormEvent) => {
     e.preventDefault();
     if (password !== confirm) {
@@ -85,7 +96,7 @@ function ResetPage() {
         body: {
           action: "confirm",
           email: email.trim(),
-          code: code.trim(),
+          code: code.replace(/\s/g, ""),
           password: password,
         },
       });
@@ -157,7 +168,7 @@ function ResetPage() {
             </h2>
             <p className="mt-1 text-sm font-medium text-white/55">
               {step === 1
-                ? "Digite o código de 15 dígitos enviado ao seu e-mail."
+                ? "Digite o código de recuperação enviado ao seu e-mail."
                 : "Selecione uma senha segura de acesso."}
             </p>
             <p className="mt-3 text-[10px] font-bold uppercase tracking-[0.2em] text-white/35">
@@ -201,20 +212,57 @@ function ResetPage() {
                   />
                 </label>
 
-                <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40">
-                  <ShieldAlert className="size-4.5 shrink-0 text-white/50" />
-                  <input
-                    type="text"
-                    required
-                    maxLength={15}
-                    autoComplete="one-time-code"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    placeholder="Insira o código de 15 dígitos"
-                    aria-label="Código de Segurança"
-                    className="w-full min-w-0 bg-transparent text-center font-mono text-sm font-bold uppercase tracking-widest text-white outline-none placeholder:font-sans placeholder:font-medium placeholder:normal-case placeholder:tracking-normal placeholder:text-white/40"
-                  />
-                </label>
+                {/* Código de recuperação em bloquinhos: 3 grupos de 5,
+                    avança sozinho, backspace volta, colar distribui. */}
+                <div className="space-y-2" role="group" aria-label="Código de recuperação">
+                  {[0, 1, 2].map((group) => (
+                    <div key={group} className="flex justify-center gap-2">
+                      {[0, 1, 2, 3, 4].map((j) => {
+                        const i = group * 5 + j;
+                        return (
+                          <input
+                            key={i}
+                            ref={(el) => { codeRefs.current[i] = el; }}
+                            type="text"
+                            inputMode="text"
+                            autoCapitalize="characters"
+                            autoComplete={i === 0 ? "one-time-code" : "off"}
+                            maxLength={1}
+                            value={code[i] ?? ""}
+                            aria-label={`Código de recuperação, posição ${i + 1} de 15`}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onChange={(e) => {
+                              const v = e.target.value.replace(/\s/g, "").slice(-1);
+                              const chars = code.padEnd(15, " ").split("");
+                              chars[i] = v || " ";
+                              setCode(chars.join("").replace(/\s+$/, ""));
+                              if (v && i < 14) codeRefs.current[i + 1]?.focus();
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Backspace" && !code[i] && i > 0) {
+                                e.preventDefault();
+                                const chars = code.padEnd(15, " ").split("");
+                                chars[i - 1] = " ";
+                                setCode(chars.join("").replace(/\s+$/, ""));
+                                codeRefs.current[i - 1]?.focus();
+                              }
+                              if (e.key === "ArrowLeft" && i > 0) codeRefs.current[i - 1]?.focus();
+                              if (e.key === "ArrowRight" && i < 14) codeRefs.current[i + 1]?.focus();
+                            }}
+                            onPaste={(e) => {
+                              e.preventDefault();
+                              const pasted = e.clipboardData.getData("text").replace(/\s/g, "").slice(0, 15);
+                              if (!pasted) return;
+                              setCode(pasted);
+                              codeRefs.current[Math.min(pasted.length, 14)]?.focus();
+                            }}
+                            className={`h-12 w-full max-w-12 rounded-xl border text-center font-mono text-base font-bold uppercase text-white outline-none backdrop-blur-md transition focus:border-white/60 ${code[i] ? "border-white/35 bg-white/15" : "border-white/15 bg-white/10"}`}
+                          />
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
 
                 <button
                   type="submit"

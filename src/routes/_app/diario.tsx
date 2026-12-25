@@ -30,6 +30,7 @@ import { toast } from "@/lib/toast";
 import { isInstalledApp, dataURLtoFile } from "@/lib/utils";
 import { useTranslation } from "@/lib/strings";
 import { translateFoodName } from "@/lib/food-translator";
+import { dissolveElement } from "@/lib/dissolve-particles";
 
 export const Route = createFileRoute("/_app/diario")({ component: DiarioPage });
 
@@ -66,6 +67,7 @@ const DiarioEntryCard = React.memo(function DiarioEntryCard({
 
   return (
     <button
+      data-entry-id={entry.id}
       onClick={handleClick}
       className="content-auto-card pressable group w-full text-left flex items-center gap-4 px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors"
     >
@@ -322,10 +324,15 @@ export function DiarioPage() {
   const remover = async (id: string) => {
     stopSpeech();
     setIsPlayingAudio(false);
-    await supabase.from("food_entries").delete().eq("id", id);
-    qc.invalidateQueries();
+    setConfirmDelete(false);
     setOpen(null);
-    toast.success(t("common.success"));
+    // Fecha o modal e dissolve o card em partículas antes de remover.
+    await new Promise((r) => setTimeout(r, 320));
+    await dissolveElement(document.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"]`));
+    const { error } = await supabase.from("food_entries").delete().eq("id", id);
+    await qc.invalidateQueries();
+    if (error) toast.error(t("common.error"));
+    else toast.success(t("common.success"));
   };
 
   // Sessão ainda a carregar: a página inteira em skeleton (mesma estrutura),
@@ -577,7 +584,7 @@ export function DiarioPage() {
         <h2 className="ios-title text-black">{t("diario.deleteConfirm")}</h2>
         <p className="mt-2 text-sm text-black/60">{t("diario.deletePrompt")}</p>
         <div className="mt-5 flex flex-col gap-2.5">
-          <GlassButton material="tinted" size="lg" className="w-full bg-destructive text-white" icon={<Trash2 className="size-4" />} iconPosition="start" onClick={() => { setConfirmDelete(false); if (open) remover(open.id); }}>{t("common.delete")}</GlassButton>
+          <GlassButton material="tinted" size="lg" className="w-full bg-destructive text-white" icon={<Trash2 className="size-4" />} iconPosition="start" onClick={() => { if (open) void remover(open.id); }}>{t("common.delete")}</GlassButton>
           <GlassButton size="lg" className="w-full" onClick={() => setConfirmDelete(false)}>{t("common.cancel")}</GlassButton>
         </div>
       </GlassGrowModal>
