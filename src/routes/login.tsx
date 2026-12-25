@@ -50,7 +50,7 @@ function MicrosoftIcon() {
 // grande + subtítulo pequeno centrados no terço inferior; botões pill
 // de largura total empilhados (branco e-mail, escuros Google/Microsoft);
 // termos/privacidade em texto minúsculo no fundo. Página bem limpa.
-const PLANET_IMAGE = "/assets/planet-login.webp"; // 1440x2560, em public/assets/
+const PLANET_IMAGE = "/assets/planet-login.svg"; // 1440x2560, em public/assets/
 const PLANET_POSITION = "center top"; // object-position da imagem de fundo
 const ACTIONS_BOTTOM = "pb-[max(1.25rem,env(safe-area-inset-bottom))]";
 function LoginPage() {
