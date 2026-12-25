@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useMotionValue, useTransform, animate } from "motion/react";
 import { RefreshCw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ELASTIC_RELOAD_THRESHOLD, rubberBand } from "./page-elastic";
+import { CLOTH_SPRING, ELASTIC_RELOAD_THRESHOLD, rubberBand, useClothTransform } from "./page-elastic";
 
 // Efeito elástico sem scroll nas páginas de autenticação (Zerox, 2026-12-25):
 // a página tem altura fixa (h-dvh) e nunca faz scroll; ao puxar para baixo
@@ -11,8 +11,9 @@ import { ELASTIC_RELOAD_THRESHOLD, rubberBand } from "./page-elastic";
 // (sessão/perfil + queries ativas), sem refresh do navegador. Se o conteúdo
 // não couber (ex.: formulário de email aberto em ecrã pequeno), só a área
 // interna faz scroll — nunca a página. O gesto não bloqueia cliques nem
-// escrita: começa apenas fora de inputs/botões/links e com movimento
-// vertical claro.
+// escrita: só não começa em inputs/sliders/[data-no-elastic] — por cima
+// de botões/links também estica (clique após arrastar é suprimido), com
+// movimento vertical claro.
 // Limiar e rubber-band partilhados com o PageElastic (páginas internas).
 const RELOAD_THRESHOLD = ELASTIC_RELOAD_THRESHOLD;
 
@@ -23,6 +24,7 @@ export function AuthElastic({ children }: { children: ReactNode }) {
   const [refreshing, setRefreshing] = useState(false);
   const refreshingRef = useRef(false);
   const queryClient = useQueryClient();
+  const cloth = useClothTransform(y);
   const indicatorOpacity = useTransform(y, [10, RELOAD_THRESHOLD], [0, 1]);
   const indicatorRotate = useTransform(y, [0, RELOAD_THRESHOLD], [0, 180]);
 
@@ -39,7 +41,16 @@ export function AuthElastic({ children }: { children: ReactNode }) {
 
     const isInteractive = (target: EventTarget | null) =>
       target instanceof HTMLElement &&
-      !!target.closest("input, textarea, select, button, a, [data-no-elastic]");
+      !!target.closest(
+        "input, textarea, select, [role='slider'], [contenteditable='true'], [data-no-elastic]",
+      );
+    let suppressClickUntil = 0;
+    const onClickCapture = (e: MouseEvent) => {
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
 
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1 || refreshingRef.current || isInteractive(e.target)) {
@@ -73,12 +84,14 @@ export function AuthElastic({ children }: { children: ReactNode }) {
       const g = gesture.current;
       gesture.current = null;
       if (!g?.pulling) return;
+      if (Math.abs(y.get()) > 8) suppressClickUntil = Date.now() + 350;
       if (y.get() >= RELOAD_THRESHOLD) {
         // Sem reload: puxa sessão/perfil e queries ativas do servidor,
         // indicador a pulsar um instante e a página volta com spring.
         refreshingRef.current = true;
         setRefreshing(true);
-        animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
+        // Auth/inicial: elástico simples, SEM mão (só páginas internas).
+        animate(y, 0, CLOTH_SPRING);
         window.dispatchEvent(new Event("auth:refresh"));
         const started = Date.now();
         Promise.race([
@@ -95,14 +108,16 @@ export function AuthElastic({ children }: { children: ReactNode }) {
           });
         return;
       }
-      animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
+      animate(y, 0, CLOTH_SPRING);
     };
 
+    el.addEventListener("click", onClickCapture, true);
     el.addEventListener("touchstart", onTouchStart, { passive: true });
     el.addEventListener("touchmove", onTouchMove, { passive: false });
     el.addEventListener("touchend", endGesture, { passive: true });
     el.addEventListener("touchcancel", endGesture, { passive: true });
     return () => {
+      el.removeEventListener("click", onClickCapture, true);
       el.removeEventListener("touchstart", onTouchStart);
       el.removeEventListener("touchmove", onTouchMove);
       el.removeEventListener("touchend", endGesture);
@@ -124,7 +139,7 @@ export function AuthElastic({ children }: { children: ReactNode }) {
       </motion.div>
       <motion.div
         ref={scrollRef}
-        style={{ y }}
+        style={cloth}
         className="relative h-full w-full overflow-x-hidden overflow-y-auto overscroll-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {children}

@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
-import { motion, useMotionValue, useTransform, animate } from "motion/react";
-import { RefreshCw } from "lucide-react";
+import { motion, useMotionValue, useTransform, useVelocity, animate, type MotionValue } from "motion/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { RoutePageSkeleton } from "./page-skeleton";
 
@@ -11,25 +10,30 @@ import { RoutePageSkeleton } from "./page-skeleton";
 //   (invalidate/refetch das queries ativas + perfil), sem refresh do
 //   navegador: a barra de navegação e o shell nunca recarregam.
 // - Puxar para cima já no fundo: estica e volta com spring, sem atualizar.
-//   Só em página realmente scrollável: em página curta (topo e fundo ao
-//   mesmo tempo) puxar para cima NÃO engata nem faz preventDefault —
-//   senão qualquer arrasto vertical ficava preso no elástico e bloqueava
-//   o scroll/taps normais; aí só o puxar-para-baixo (refresh) engata.
+//   Também em página curta (topo e fundo ao mesmo tempo) e no chat
+//   (scroll interno): a direção fica bloqueada ao engatar e empurrar de
+//   volta para lá da origem cancela o gesto, por isso nunca fica preso
+//   a reengatar na outra extremidade nem bloqueia taps/scroll normais.
 // - No meio da página o scroll é o normal da janela: o elástico só entra
 //   nas extremidades, incluindo quando se chega à extremidade a meio do
 //   mesmo gesto (acumula só o excesso, sem salto).
-// - Nunca começa em inputs/botões/links/sliders/canvas/vídeo, em diálogos
-//   abertos, nem dentro de listas/áreas com scroll próprio (vertical ou
-//   horizontal) — essas mantêm o scroll interno intacto. Gestos mais
-//   horizontais que verticais são ignorados (swipe entre tabs do shell).
+// - Acontece em TODAS as páginas (inicial/scanner e chat incluídos),
+//   puxando por cima de cards/botões/links/vídeo ou fora deles: só
+//   engata com arrasto vertical claro já na extremidade sem scroll, por
+//   isso taps continuam a funcionar e o clique após arrastar é suprimido.
+//   Só não começa em inputs/sliders/contenteditable, em diálogos abertos
+//   ou [data-no-elastic]. Áreas com scroll vertical próprio (lista do
+//   chat) mantêm o scroll interno: o elástico só entra quando essa área
+//   também está na extremidade na direção puxada, incluindo o excesso ao
+//   chegar lá a meio do gesto. Scroll horizontal não bloqueia o vertical.
+//   Gestos mais horizontais que verticais são ignorados (swipe de tabs).
 // - Sem overflow escondido a cortar: é só translateY do conteúdo, que
 //   regressa sempre a 0 (spring); nunca fica preso.
-// - Ao atualizar (regra skeleton vs spin): a estrutura da página já se
-//   conhece, por isso mostra-se um skeleton com essa forma por cima do
-//   conteúdo (que fica montado por baixo) em vez de só spin; o indicador
-//   fica discreto e sem rodar, até os dados novos chegarem.
-// Quem usa decide onde desligar (prop `disabled`): no shell fica desligado
-// no scanner (home/câmara intocada) e no chat (scroll e composer próprios).
+// - Ao atualizar (regra skeleton vs spin): skeleton com a forma da página
+//   enquanto os dados não chegam (depois da mão largar, para não tapar a
+//   gravidade dos elementos), barra intacta, sem spin nem reload.
+// Quem usa pode desligar com a prop `disabled`; no shell está ativo em
+// todas as rotas, scanner e chat incluídos.
 export const ELASTIC_RELOAD_THRESHOLD = 90; // px de esticão (já com damping) para atualizar dados
 const MAX_STRETCH = 150;
 const DAMPING = 0.45;
@@ -41,8 +45,174 @@ export function rubberBand(delta: number) {
   return sign * (abs > MAX_STRETCH ? MAX_STRETCH + (abs - MAX_STRETCH) * 0.15 : abs);
 }
 
-const INTERACTIVE_SELECTOR =
-  "input, textarea, select, button, a, [role='button'], [role='slider'], [role='dialog'], [role='alertdialog'], [contenteditable='true'], canvas, video, [data-no-elastic]";
+// Deformação de tecido (referência em vídeo do Zerox, 2026-12-25): puxar
+// não desloca só a página — o topo estica como pano/elástico, enruga e
+// volta com mola. Só transform (GPU, sem layout/paint): a partir do mesmo
+// `y` do gesto deriva-se translate reduzido + scaleY ancorado na borda
+// puxada (topo ao puxar para baixo, fundo ao puxar para cima) + scaleX a
+// estreitar como tecido esticado + rotateX leve em perspetiva (a borda
+// "descola") + skewX pela velocidade do gesto/mola (a ruga). O limiar de
+// refresh continua a ler o `y` cru; scroll e gesto não mudam.
+export function useClothTransform(y: MotionValue<number>) {
+  const velocity = useVelocity(y);
+  const reduced =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const stretch = (v: number) => Math.min(Math.abs(v), MAX_STRETCH);
+  const translateY = useTransform(y, (v) => (reduced ? v : v * 0.72));
+  const scaleY = useTransform(y, (v) => (reduced ? 1 : 1 + stretch(v) * 0.00045));
+  const scaleX = useTransform(y, (v) => (reduced ? 1 : 1 - stretch(v) * 0.00018));
+  const rotateX = useTransform(y, (v) =>
+    reduced ? 0 : Math.max(-3, Math.min(3, -v * 0.02)),
+  );
+  const skewX = useTransform(velocity, (v) =>
+    reduced ? 0 : Math.max(-2.5, Math.min(2.5, v * -0.0015)),
+  );
+  const transformOrigin = useTransform(y, (v) => (v >= 0 ? "50% 0%" : "50% 100%"));
+  return {
+    y: translateY,
+    scaleX,
+    scaleY,
+    rotateX,
+    skewX,
+    transformOrigin,
+    transformPerspective: 900,
+  };
+}
+
+// Mola do tecido: subamortecida de propósito — ao largar, o pano volta,
+// passa ligeiramente do sítio e assenta com uma ondulação curta.
+export const CLOTH_SPRING = { type: "spring", stiffness: 260, damping: 19, mass: 0.9 } as const;
+
+// Mãozinha da criatura — animação APROVADA na prévia (Zerox, 2026-12-25,
+// workspace/sar-scan/preview-hand/index.html), aplicada tal e qual só nas
+// páginas internas do site. NÃO acontece na página inicial (scanner) nem
+// nas páginas de autenticação (AuthElastic fica elástico simples, sem mão).
+// Calibração frame a frame do vídeo (96 frames, 24fps, 4,000s):
+//   0,125s mão entra pelo topo · 0,833s apalpa · 1,042s pinch começa ·
+//   1,250s agarre fechado · 1,583s PRIMEIRO movimento para cima (puxão) ·
+//   3,250s mão larga/sai pelo topo, tecido assenta.
+// A página ESPERA onde foi solta até 1,583s; só sobe a partir daí, pegada
+// 1:1 ao deslocamento medido da mão (mesma velocidade, nunca ultrapassa),
+// subtil. Ao largar (3,250s) assenta calmo (950ms, sem tremida) e no fim
+// dispara a confirmação Liquid Glass da biblioteca (sweepSuccess).
+// Vídeo: WebM VP9 com alfa real (RGB/iluminação originais da mão, sem
+// multiply/levels), MP4 de fundo branco como fallback Safari, máscara
+// feather em todas as bordas — funde-se com o branco, quase impercetível
+// que há um vídeo no fundo. Assets em base64 em módulos de texto
+// (conector Git só envia texto), importados dinamicamente só ao puxar.
+export const HAND_T_PULL = 1.583;
+export const HAND_T_RELEASE = 3.25;
+export const HAND_RATE = 1.25;
+const HAND_Y: ReadonlyArray<readonly [number, number]> = [
+  [1.583, 133], [1.667, 132], [1.75, 130], [1.833, 126], [1.917, 122],
+  [2.0, 116], [2.167, 104], [2.333, 91], [2.5, 76], [2.667, 62],
+  [2.833, 48], [3.0, 33], [3.083, 24], [3.167, 13], [3.25, 0],
+];
+export function handYAt(t: number) {
+  if (t <= HAND_Y[0][0]) return HAND_Y[0][1];
+  for (let i = 1; i < HAND_Y.length; i++) {
+    if (t <= HAND_Y[i][0]) {
+      const [a, ya] = HAND_Y[i - 1];
+      const [b, yb] = HAND_Y[i];
+      return ya + ((yb - ya) * (t - a)) / (b - a);
+    }
+  }
+  return 0;
+}
+
+let handVideoPromise: Promise<string> | null = null;
+/** Pré-carrega (chunk separado) o vídeo certo para este browser. */
+export function preloadPullHandVideo(): Promise<string> {
+  if (!handVideoPromise) {
+    const canWebm =
+      typeof document !== "undefined" &&
+      !!document.createElement("video").canPlayType('video/webm; codecs="vp9"');
+    handVideoPromise = (
+      canWebm ? import("../lib/pull-hand-webm") : import("../lib/pull-hand-mp4")
+    )
+      .then((m) => m.default)
+      .catch(() => "");
+  }
+  return handVideoPromise;
+}
+
+const HAND_MASK =
+  "linear-gradient(to right, transparent, #000 18%, #000 82%, transparent), " +
+  "linear-gradient(to bottom, transparent, #000 10%, #000 78%, transparent)";
+
+export function PullHandVideo({
+  videoRef,
+  visible,
+}: {
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  visible: boolean;
+}) {
+  return (
+    <video
+      ref={videoRef}
+      aria-hidden="true"
+      muted
+      playsInline
+      preload="auto"
+      disablePictureInPicture
+      className="pointer-events-none fixed left-1/2 top-0 z-30 aspect-[9/16] w-[min(56vw,280px)] -translate-x-1/2 select-none object-cover transition-opacity duration-[180ms]"
+      style={{
+        opacity: visible ? 1 : 0,
+        filter: "none",
+        WebkitMaskImage: HAND_MASK,
+        WebkitMaskComposite: "source-in",
+        maskImage: HAND_MASK,
+        maskComposite: "intersect",
+      } as React.CSSProperties}
+    />
+  );
+}
+
+// Gravidade/profundidade dos elementos (prévia aprovada): cada elemento
+// tem a sua mola — frente/topo (f=1) move mais rápido e para primeiro,
+// baixo/atrás (f→0,78) move mais lento, atrasa e assenta depois com
+// ligeiro bounce como se batesse no de cima. Posição limitada ao
+// deslocamento da mão: nenhum elemento ultrapassa a mão/tecido.
+type GravEl = {
+  el: HTMLElement;
+  f: number;
+  pos: number;
+  vel: number;
+  origTransform: string;
+  origWillChange: string;
+};
+
+function collectGravityElements(wrap: HTMLElement): GravEl[] {
+  // Desce por contentores de filho único até aos blocos da página.
+  let level: Element[] = Array.from(wrap.children).filter(
+    (c) => !(c as HTMLElement).dataset?.elasticSkeleton,
+  );
+  while (level.length === 1 && level[0].children.length > 1) {
+    level = Array.from(level[0].children);
+  }
+  const els = level.filter((c): c is HTMLElement => {
+    if (!(c instanceof HTMLElement)) return false;
+    const r = c.getBoundingClientRect();
+    if (r.height < 8 || r.width < 8) return false;
+    const pos = window.getComputedStyle(c).position;
+    return pos !== "fixed" && pos !== "absolute" && pos !== "sticky";
+  }).slice(0, 24);
+  const n = els.length;
+  return els.map((el, i) => ({
+    el,
+    f: n <= 1 ? 1 : 1 - 0.22 * (i / (n - 1)),
+    pos: 0,
+    vel: 0,
+    origTransform: el.style.transform,
+    origWillChange: el.style.willChange,
+  }));
+}
+
+// Só estes bloqueiam o início do gesto. Cards/botões/links/vídeo NÃO:
+// puxar por cima deles na extremidade tem de esticar igual (Zerox).
+const HARD_BLOCK_SELECTOR =
+  "input, textarea, select, [role='slider'], [role='dialog'], [role='alertdialog'], [contenteditable='true'], [data-no-elastic]";
 
 type Gesture = {
   startX: number;
@@ -52,6 +222,7 @@ type Gesture = {
   dir: 1 | -1; // 1 = puxar para baixo no topo, -1 = puxar para cima no fundo
   engaged: boolean;
   cancelled: boolean;
+  scrollers: HTMLElement[]; // ancestrais com scroll vertical próprio
 };
 
 export function PageElastic({
@@ -77,10 +248,72 @@ export function PageElastic({
   // curso para ele nunca esconder o skeleton de outra página.
   const refreshGen = useRef(0);
 
-  const indicatorOpacity = useTransform(y, [10, ELASTIC_RELOAD_THRESHOLD], [0, 1]);
-  const indicatorRotate = useTransform(y, [0, ELASTIC_RELOAD_THRESHOLD], [0, 180]);
-  const indicatorScale = useTransform(y, [0, ELASTIC_RELOAD_THRESHOLD], [0.7, 1]);
-  const indicatorY = useTransform(y, (v) => Math.max(0, v) * 0.45);
+  // Página inicial (scanner): sem mão — elástico simples + refresh de
+  // dados. A mão só nas páginas internas do site.
+  const isInitialPage = !!resetKey && /^\/(scanner|scan)(\/|$)/.test(resetKey);
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const handEnabled = !isInitialPage && !reducedMotion;
+  const [handVisible, setHandVisible] = useState(false);
+  const [skeletonVisible, setSkeletonVisible] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const gravRef = useRef<GravEl[]>([]);
+  const physRef = useRef<{ on: boolean; last: number }>({ on: false, last: 0 });
+  const gestureActiveRef = useRef(false);
+
+  // Transform da página como na prévia: translateY(D*0,86) + scale de
+  // tecido subtil, origem no topo ao puxar para baixo (fundo ao contrário).
+  const pageY = useTransform(y, (v) => v * 0.86);
+  const pageScaleY = useTransform(y, (v) => 1 + Math.min(Math.abs(v) / 900, 0.05));
+  const pageScaleX = useTransform(y, (v) => 1 - Math.min(Math.abs(v) / 900, 0.05) * 0.4);
+  const pageOrigin = useTransform(y, (v) => (v >= 0 ? "50% 0%" : "50% 100%"));
+
+  // Física de gravidade: corre enquanto há gesto/refresh ou elementos a
+  // assentar; no fim repõe os transforms originais e para.
+  const kickPhysics = () => {
+    if (physRef.current.on || reducedMotion) return;
+    physRef.current.on = true;
+    physRef.current.last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min((now - physRef.current.last) / 1000 || 0.016, 0.033);
+      physRef.current.last = now;
+      const targetD = y.get();
+      let moving = false;
+      for (const g of gravRef.current) {
+        const k = 40 + 220 * g.f;
+        const c = 2 * Math.sqrt(k) * (0.5 + 0.3 * g.f);
+        const acc = k * (g.f * targetD - g.pos) - c * g.vel;
+        g.vel += acc * dt;
+        g.pos += g.vel * dt;
+        if (targetD < 0) g.pos = Math.max(g.pos, targetD);
+        if (targetD > 0) g.pos = Math.min(g.pos, targetD);
+        if (targetD > 0) g.pos = Math.min(g.pos, targetD);
+        g.el.style.willChange = "transform";
+        g.el.style.transform = `translateY(${g.pos - targetD * 0.86}px)`;
+        if (Math.abs(g.f * targetD - g.pos) > 0.05 || Math.abs(g.vel) > 0.5)
+          moving = true;
+      }
+      if (moving || refreshingRef.current || gestureActiveRef.current) {
+        requestAnimationFrame(step);
+      } else {
+        physRef.current.on = false;
+        for (const g of gravRef.current) {
+          g.el.style.transform = g.origTransform;
+          g.el.style.willChange = g.origWillChange;
+          g.pos = 0;
+          g.vel = 0;
+        }
+        gravRef.current = [];
+      }
+    };
+    requestAnimationFrame(step);
+  };
+  const ensureGravity = () => {
+    if (reducedMotion || gravRef.current.length || !wrapRef.current) return;
+    gravRef.current = collectGravityElements(wrapRef.current);
+    kickPhysics();
+  };
 
   // Nova rota: nunca herdar esticão/gesto da página anterior.
   useEffect(() => {
@@ -90,6 +323,9 @@ export function PageElastic({
     y.set(0);
     refreshingRef.current = false;
     setRefreshing(false);
+    setHandVisible(false);
+    setSkeletonVisible(false);
+    gestureActiveRef.current = false;
   }, [resetKey, y]);
 
   useEffect(
@@ -112,53 +348,56 @@ export function PageElastic({
     html.style.overscrollBehaviorY = "none";
     body.style.overscrollBehaviorY = "none";
 
-    const startsBlocked = (target: EventTarget | null) => {
+    // null = gesto proibido (diálogo aberto/input/slider/data-no-elastic).
+    // Caso contrário devolve os ancestrais com scroll vertical próprio:
+    // eles não bloqueiam, só adiam o engate até estarem na extremidade.
+    const collectGesture = (target: EventTarget | null): HTMLElement[] | null => {
       if (document.querySelector("[role='dialog'][data-state='open'], [role='alertdialog'][data-state='open']"))
-        return true;
+        return null;
       const start = target instanceof Element ? target : null;
-      if (!start) return false;
-      // Interativo dentro do wrapper: um único closest() nativo em vez de
-      // matches() em cada ancestral (o contains() exclui ancestrais acima
-      // do wrapper, como antes o ciclo parava em `el`).
-      const interactive = start.closest(INTERACTIVE_SELECTOR);
-      if (interactive && el.contains(interactive)) return true;
+      if (!start) return [];
+      const hard = start.closest(HARD_BLOCK_SELECTOR);
+      if (hard && el.contains(hard)) return null;
+      const scrollers: HTMLElement[] = [];
       let node: Element | null = start;
       while (node && node !== el) {
-        // Área com scroll próprio (lista, chat, carrossel): não interferir.
-        // Dimensões primeiro: só quem realmente transborda paga o
-        // getComputedStyle (caro, força cálculo de estilo) — a maioria
-        // dos ancestrais de um toque não transborda e salta essa chamada.
-        if (node instanceof HTMLElement) {
-          const overflowsY = node.scrollHeight > node.clientHeight + 4;
-          const overflowsX = node.scrollWidth > node.clientWidth + 4;
-          if (overflowsY || overflowsX) {
-            const style = window.getComputedStyle(node);
-            const scrollsY =
-              overflowsY && (style.overflowY === "auto" || style.overflowY === "scroll");
-            const scrollsX =
-              overflowsX && (style.overflowX === "auto" || style.overflowX === "scroll");
-            if (scrollsY || scrollsX) return true;
-          }
+        if (node instanceof HTMLElement && node.scrollHeight > node.clientHeight + 4) {
+          const style = window.getComputedStyle(node);
+          if (style.overflowY === "auto" || style.overflowY === "scroll")
+            scrollers.push(node);
         }
         node = node.parentElement;
       }
-      return false;
+      return scrollers;
     };
 
     const atTop = () => window.scrollY <= 0;
     const atBottom = () =>
       window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
-    // Página realmente scrollável (mais alta que o ecrã além da tolerância
-    // do atBottom). Em página curta atTop() e atBottom() são ambos true.
-    const pageScrollable = () =>
-      document.documentElement.scrollHeight > window.innerHeight + 2;
+    const scrollersAtTop = (g: Gesture) => g.scrollers.every((n) => n.scrollTop <= 0);
+    const scrollersAtBottom = (g: Gesture) =>
+      g.scrollers.every((n) => n.scrollTop + n.clientHeight >= n.scrollHeight - 2);
+    // Clique fantasma depois de arrastar por cima de card/botão: suprimir
+    // só o clique imediatamente a seguir a um esticão real.
+    let suppressClickUntil = 0;
+    const onClickCapture = (e: MouseEvent) => {
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
 
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || refreshingRef.current || startsBlocked(e.target)) {
+      const scrollers =
+        e.touches.length === 1 && !refreshingRef.current
+          ? collectGesture(e.target)
+          : null;
+      if (!scrollers) {
         gesture.current = null;
         return;
       }
       controls.current?.stop();
+      gestureActiveRef.current = true;
       gesture.current = {
         startX: e.touches[0].clientX,
         startY: e.touches[0].clientY,
@@ -167,6 +406,7 @@ export function PageElastic({
         dir: 1,
         engaged: false,
         cancelled: false,
+        scrollers,
       };
     };
 
@@ -185,85 +425,187 @@ export function PageElastic({
           g.cancelled = true; // gesto horizontal: é do swipe entre tabs
           return;
         }
-        // Só entra na extremidade e na direção para fora dela; no meio,
-        // continua a acompanhar para poder entrar ao chegar ao topo/fundo.
-        // Puxar para cima só engata se a página for realmente scrollável:
-        // em página curta (atTop e atBottom ao mesmo tempo) esse gesto é
-        // scroll/tap normal e nunca pode levar preventDefault — só o
-        // puxar-para-baixo no topo (refresh) engata aí.
+        // Só entra na extremidade e na direção para fora dela — página E
+        // qualquer scroll interno sob o dedo (chat). No meio, continua a
+        // acompanhar para entrar com o excesso ao chegar ao topo/fundo.
+        // Página curta/chat: atTop e atBottom são ambos true, por isso
+        // puxar para baixo (refresh) e para cima (esticão) engatam os
+        // dois; a direção bloqueia ao engatar (ver cancelamento abaixo).
         if (
           !(
-            (increment > 0 && atTop()) ||
-            (increment < 0 && atBottom() && pageScrollable())
+            (increment > 0 && atTop() && scrollersAtTop(g)) ||
+            (increment < 0 && atBottom() && scrollersAtBottom(g))
           )
         )
           return;
         g.engaged = true;
+        if (increment > 0 && handEnabled) void preloadPullHandVideo();
+        ensureGravity();
         g.dir = increment > 0 ? 1 : -1;
         g.overscroll = increment;
       } else {
         g.overscroll += increment;
         if (g.overscroll * g.dir <= 0) {
-          // Empurrou de volta para lá da origem: devolve o scroll à página
-          // (só reentra na outra extremidade se ela engatar pelas regras
-          // acima — em página curta, puxar para cima nunca reentra).
+          // Empurrou de volta para lá da origem: cancela o resto do gesto
+          // (nunca reengata na outra extremidade — era isso que prendia
+          // páginas curtas) e devolve o scroll/taps normais ao levantar.
           g.engaged = false;
+          g.cancelled = true;
           g.overscroll = 0;
-          g.startX = touch.clientX;
-          g.startY = touch.clientY;
           y.set(0);
           return;
         }
       }
 
       e.preventDefault(); // sem scroll/pull-refresh nativo enquanto estica
+      ensureGravity();
       y.set(rubberBand(g.overscroll));
+      kickPhysics();
     };
 
     const endGesture = (allowRefresh: boolean) => {
       const g = gesture.current;
       gesture.current = null;
+      gestureActiveRef.current = false;
       if (!g?.engaged) return;
+      if (Math.abs(g.overscroll) > 12) suppressClickUntil = Date.now() + 350;
       if (allowRefresh && y.get() >= ELASTIC_RELOAD_THRESHOLD) {
         refreshingRef.current = true;
         setRefreshing(true);
         const gen = ++refreshGen.current;
-        // O skeleton é o feedback: o conteúdo assenta de volta a 0 para o
-        // skeleton alinhar com o topo da página, em vez de ficar pendurado
-        // a mostrar um spinner. A barra de navegação fica intacta: nada
-        // recarrega, só os dados vêm do servidor.
-        controls.current = animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
-        const started = Date.now();
-        // Perfil/assinatura (auth-context) + todas as queries ativas da
-        // página atual. Teto de espera: rede lenta/offline nunca deixa a
-        // página presa no skeleton.
+        const releasedY = y.get();
+        ensureGravity();
+        // Dados já: perfil/assinatura + queries ativas, sem reload do
+        // navegador; barra intacta. Teto de 8s: rede lenta nunca prende.
         window.dispatchEvent(new Event("auth:refresh"));
-        Promise.race([
+        const dataDone = Promise.race([
           queryClient.invalidateQueries({ refetchType: "active" }),
           new Promise((resolve) => window.setTimeout(resolve, 8000)),
-        ])
-          .catch(() => {})
-          .finally(() => {
-            // Skeleton visível um instante mínimo para não piscar.
-            const wait = Math.max(0, 450 - (Date.now() - started));
-            window.setTimeout(() => {
-              if (refreshGen.current !== gen) return;
-              refreshingRef.current = false;
-              setRefreshing(false);
-            }, wait);
+        ]).catch(() => {});
+
+        let dataReady = false;
+        void dataDone.then(() => { dataReady = true; });
+        const finishRefresh = () => {
+          if (refreshGen.current !== gen) return;
+          // Dados chegaram: skeleton sai e confirma em Liquid Glass
+          // real da biblioteca (sweepSuccess), sem flash de skeleton
+          // se os dados já tinham chegado durante a mão.
+          setSkeletonVisible(false);
+          refreshingRef.current = false;
+          setRefreshing(false);
+          if (handEnabled)
+            import("../lib/sweep-success").then((m) => m.sweepSuccess()).catch(() => {});
+          kickPhysics();
+        };
+        const waitDataThenFinish = () => {
+          if (dataReady) { finishRefresh(); return; }
+          setSkeletonVisible(true); // skeleton atrás da barra intacta
+          void dataDone.then(() => {
+            window.setTimeout(finishRefresh, 200);
           });
+        };
+
+        if (!handEnabled) {
+          // Inicial/reduced-motion: elástico simples, skeleton atrás.
+          setSkeletonVisible(true);
+          controls.current = animate(y, 0, CLOTH_SPRING);
+          void dataDone.then(() => window.setTimeout(finishRefresh, 200));
+          return;
+        }
+
+        // Sequência da prévia: espera onde soltou até a mão agarrar
+        // (1,583s), sobe pegada 1:1 à mão, larga aos 3,250s e assenta
+        // calmo. Timeline por rAF+relógio com currentTime como correção
+        // (nunca só requestVideoFrameCallback, que pode não disparar).
+        const video = videoRef.current;
+        let startedAt: number | null = null;
+        let done = false;
+        const safety = window.setTimeout(
+          () => { if (!done) { done = true; settle(); } },
+          (HAND_T_RELEASE / HAND_RATE + 1.2) * 1000,
+        );
+        const settle = () => {
+          window.clearTimeout(safety);
+          setHandVisible(false);
+          video?.pause();
+          if (video) { try { video.currentTime = 0; } catch { /* noop */ } }
+          // Assentamento calmo: 950ms ease-out cúbico, sem tremida;
+          // gravidade faz a frente parar primeiro e trás assentar depois.
+          const from = y.get();
+          const t0 = performance.now();
+          const stepSettle = (now: number) => {
+            if (refreshGen.current !== gen) return;
+            const u = Math.min((now - t0) / 950, 1);
+            const e = 1 - Math.pow(1 - u, 3);
+            y.set(from * (1 - e));
+            kickPhysics();
+            if (u < 1) requestAnimationFrame(stepSettle);
+            else { y.set(0); waitDataThenFinish(); }
+          };
+          requestAnimationFrame(stepSettle);
+        };
+        const loop = (now: number) => {
+          if (done || refreshGen.current !== gen) return;
+          if (startedAt === null) startedAt = now;
+          const tClock = ((now - startedAt) / 1000) * HAND_RATE;
+          const tVideo = video?.currentTime || 0;
+          const t = tVideo > 0 && tClock - tVideo < 0.4 ? tVideo : tClock;
+          if (t < HAND_T_PULL) {
+            y.set(releasedY); // espera: bicho a chegar/apalpar/agarrar
+          } else if (t < HAND_T_RELEASE) {
+            // 1:1 com a mão: deslocamento medido escalado ao vídeo
+            // exibido (HAND_Y em frames de 320px => x4 em 1280).
+            const handDeltaPx =
+              (133 - handYAt(t)) * 4 * ((video?.clientHeight || 388) / 1280);
+            y.set(releasedY - handDeltaPx);
+          } else {
+            done = true;
+            settle();
+            return;
+          }
+          kickPhysics();
+          requestAnimationFrame(loop);
+        };
+        const begin = () => {
+          setHandVisible(true);
+          requestAnimationFrame(loop);
+        };
+        void preloadPullHandVideo().then(async (src) => {
+          if (refreshGen.current !== gen) return;
+          if (!video || !src) { begin(); return; }
+          if (video.dataset.handSrc !== src.slice(0, 64)) { video.src = src; video.dataset.handSrc = src.slice(0, 64); }
+          video.playbackRate = HAND_RATE;
+          try {
+            video.pause();
+            if (video.readyState >= 1) video.currentTime = 0;
+            await Promise.race([
+              new Promise<void>((r) => {
+                if (video.readyState >= 1 && Math.abs(video.currentTime) < 0.01) r();
+                else {
+                  video.addEventListener("seeked", () => r(), { once: true });
+                  window.setTimeout(r, 180);
+                }
+              }),
+            ]);
+            await video.play();
+          } catch { /* relógio conduz a sequência */ }
+          begin();
+        });
         return;
       }
-      controls.current = animate(y, 0, { type: "spring", stiffness: 260, damping: 24, mass: 0.9 });
+      controls.current = animate(y, 0, CLOTH_SPRING);
+      kickPhysics();
     };
     const onTouchEnd = () => endGesture(true);
     const onTouchCancel = () => endGesture(false);
 
+    el.addEventListener("click", onClickCapture, true);
     el.addEventListener("touchstart", onTouchStart, { passive: true });
     el.addEventListener("touchmove", onTouchMove, { passive: false });
     el.addEventListener("touchend", onTouchEnd, { passive: true });
     el.addEventListener("touchcancel", onTouchCancel, { passive: true });
     return () => {
+      el.removeEventListener("click", onClickCapture, true);
       el.removeEventListener("touchstart", onTouchStart);
       el.removeEventListener("touchmove", onTouchMove);
       el.removeEventListener("touchend", onTouchEnd);
@@ -271,42 +613,24 @@ export function PageElastic({
       html.style.overscrollBehaviorY = prevHtml;
       body.style.overscrollBehaviorY = prevBody;
     };
-  }, [disabled, y, queryClient]);
+  }, [disabled, y, queryClient, handEnabled]);
 
-  // Desligado (scanner/chat): conteúdo exatamente como estava, sem wrapper.
+  // Desligado explicitamente: conteúdo exatamente como estava, sem wrapper.
   if (disabled) return <>{children}</>;
 
   return (
     <>
-      {/* Indicador do gesto: aparece ao puxar para baixo, roda e cresce até
-          ao limiar. Ao atualizar não roda (sem spin): quem mostra o
-          carregamento é o skeleton, o indicador fica só discreto a pulsar. */}
-      <motion.div
-        aria-hidden="true"
-        style={{ opacity: refreshing ? 1 : indicatorOpacity, x: "-50%", y: indicatorY }}
-        className="pointer-events-none fixed left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-30"
-      >
-        <motion.span
-          style={{ rotate: refreshing ? 0 : indicatorRotate, scale: indicatorScale }}
-          className="grid size-10 place-items-center rounded-full bg-white text-primary shadow-[0_8px_20px_rgba(0,0,0,0.14)]"
-        >
-          <RefreshCw
-            className={`size-5 ${refreshing ? "animate-pulse motion-reduce:animate-none" : ""}`}
-            strokeWidth={2.4}
-          />
-        </motion.span>
-      </motion.div>
-      {/* relative z-0: o conteúdo esticado (translateY) fica sempre abaixo
-          da barra de navegação inferior (fixed z-40 no shell) e nunca a
-          cobre nem lhe rouba toques, mesmo puxado para baixo. */}
-      <motion.div ref={wrapRef} style={{ y }} className={`relative z-0 ${className}`}>
+      {/* Mão só nas páginas internas, invisível enquanto puxa/segura;
+          aparece ao soltar além do limiar, fundida com o branco. */}
+      {handEnabled && <PullHandVideo videoRef={videoRef} visible={handVisible} />}
+      <motion.div ref={wrapRef} style={{ y: pageY, scaleY: pageScaleY, scaleX: pageScaleX, transformOrigin: pageOrigin }} className={`relative z-0 ${className}`}>
         {children}
         {/* Skeleton da atualização: por cima do conteúdo (que continua
             montado e com o estado intacto por baixo), só até à altura do
             ecrã, sem bloquear toques/scroll nem criar overflow — a página
             nunca fica presa nem salta de layout. */}
-        {refreshing && (
-          <motion.div
+        {skeletonVisible && (
+          <motion.div data-elastic-skeleton="1"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.18, ease: "easeOut" }}
