@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { Camera, Search, User, Sparkles, ShoppingBag } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { PageElastic } from "@/components/page-elastic";
+import { GlassCard } from "@/components/liquid-glass";
 import { App } from "@capacitor/app";
 import { useTranslation } from "@/lib/strings";
 
@@ -422,12 +423,14 @@ function AppLayout() {
         </div>
       </main>
 
-      {/* Barra de navegação inferior: sólida branca, sem vidro.
+      {/* Barra de navegação inferior em Liquid Glass real (biblioteca
+          liquid-glass): UMA só superfície GlassCard para a barra inteira
+          (nada de uma instância por aba, para não travar), live desligado.
           Proporção 70% branco / 20% preto / 10% verde existente (#2E4A3B):
-          fundo branco, ícones+labels pretos, verde só no oval do ativo e
-          no scanner central (botão normal dentro da barra, destacado pelo
-          círculo verde cheio). Ancorada em baixo, alinhada com a
-          coluna de 500px, safe-area no respiro inferior.
+          vidro branco translúcido, ícones+labels pretos, verde só no oval
+          do ativo e no scanner central (botão normal dentro da barra,
+          destacado pelo círculo verde cheio). Ancorada em baixo, alinhada
+          com a coluna de 500px, safe-area no respiro inferior.
           Clicável sempre: fixed z-40 (acima do conteúdo elástico, que
           fica em z-0, e do indicador de refresh z-30 pointer-events-none;
           só diálogos z-50 a cobrem, de propósito) e pointer-events-auto
@@ -449,14 +452,17 @@ function AppLayout() {
         }}
         className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[500px] touch-manipulation transform-gpu"
       >
-        <div
+        <GlassCard
+          surface="liquid"
+          tint={0.72}
+          blur={6}
           style={{
             paddingBottom:
               "calc(var(--android-nav-bottom, 12px) + env(safe-area-inset-bottom, 0px))",
           }}
-          className="w-full rounded-t-[24px] border-t border-black/[0.08] bg-white text-black shadow-[0_-10px_28px_rgba(0,0,0,0.08)]"
+          className="w-full max-w-full overflow-hidden rounded-t-[24px] rounded-b-none border-t border-black/[0.08] text-black shadow-[0_-10px_28px_rgba(0,0,0,0.08)]"
         >
-          <div className="grid w-full grid-cols-5 items-start px-2 pt-2">
+          <div className="relative z-10 grid w-full grid-cols-5 items-start px-2 pt-2">
             {tabs.map(({ to, Icon, label }, idx) => {
               const active =
                 loc.pathname.startsWith(to) ||
@@ -464,7 +470,8 @@ function AppLayout() {
               const isScanner = to === "/scanner";
               // Crista da onda: ativa sobe e enche, vizinhas sobem um
               // bocadinho, resto fica. Só transform/opacity, com overshoot
-              // suave (cubic-bezier elástico) — sem vidro/WebGL na barra.
+              // suave (cubic-bezier elástico) — só transform/opacity nas
+              // abas; o vidro é a única superfície GlassCard da barra.
               const distance =
                 currentTabIdx === -1 ? 99 : Math.abs(idx - currentTabIdx);
               const lift =
@@ -572,7 +579,7 @@ function AppLayout() {
               );
             })}
           </div>
-        </div>
+        </GlassCard>
       </motion.nav>
     </div>
   );

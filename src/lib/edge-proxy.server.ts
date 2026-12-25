@@ -5,6 +5,7 @@ import { GoogleGenAI } from "@google/genai";
 
 import { loadEnv } from "./env-loader.server.js";
 import { generateContentWithOptimalModel } from "./gemini-client.server.js";
+import { visionJsonCall } from "./ai-rotation.server.js";
 
 // Garantir que as variáveis do .env estão carregadas
 loadEnv();
@@ -472,11 +473,16 @@ DIRETRIZES DE ESCOPO ABSOLUTAS (OBRIGATÓRIO):
       text = geminiRes.text;
     }
   } else {
-    console.log(
-      "[Nutrition Chat] Imagem detetada, encaminhando diretamente para agente Gemini Vision...",
-    );
-    const geminiRes = await geminiCall({ systemInstruction, contents });
-    text = geminiRes.text;
+    console.log("[Nutrition Chat] Imagem detetada, rotação de visão gratuita...");
+    const imgPart: any = userParts.find((part: any) => part.inlineData);
+    const visionRes = await visionJsonCall({
+      prompt: message || "Analise esta imagem nutricional.",
+      systemInstruction,
+      mimeType: imgPart.inlineData.mimeType,
+      data: imgPart.inlineData.data,
+      maxTokens: 1024,
+    });
+    text = visionRes.text;
   }
 
   const reply = text || "Não consegui responder agora.";
@@ -530,22 +536,14 @@ async function handleScanFood(body: Body) {
   const mimeType = m[1];
   const data = m[2];
 
-  const { text } = await geminiCall({
+  const { text } = await visionJsonCall({
     systemInstruction:
-      "Você é um especialista em nutrição e visão computacional em saúde. Identifique todos os alimentos/bebidas visíveis na imagem e estime detalhadamente a quantidade e os macronutrientes de cada um. Responda APENAS com JSON em português, seguindo estritamente a estrutura e tipos do responseSchema.",
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            text: "Identifique detalhadamente e liste cada alimento separadamente nesta imagem (ex.: arroz integral, feijão carioca, peito de frango grelhado, salada de tomate e alface). Para cada item detectado informe: nome, quantidade estimada (ex: '150g', '1 unidade', '1 concha'), calorias, e macronutrientes correspondentes àquela quantidade (carb, prot e gord em gramas).\n\nInstrução Importante: Se a imagem contiver qualquer tipo de prato de refeição, lanche, mantimento ou alimento que seja difícil de identificar exatamente devido a iluminação ou enquadramento, não desista ou retorne uma lista vazia. Pelo contrário, realize uma estimativa razoável (por exemplo, chame de 'Refeição Analisada' ou 'Alimento Estimado', com calorias coerentes de 350-500 kcal e macros balanceados), garantindo que o usuário possa de forma flexível arrumar e refinar as quantidades e nomes depois no diário.",
-          },
-          { inlineData: { mimeType, data } },
-        ],
-      },
-    ],
-    responseSchema: SCAN_SCHEMA,
-    maxTokens: 2048,
+      "Você é um especialista em nutrição e visão computacional em saúde. Identifique todos os alimentos/bebidas visíveis na imagem e estime detalhadamente a quantidade e os macronutrientes de cada um. Responda APENAS com JSON em português, no formato {\"itens\":[{\"nome\":string,\"quantidade\":string,\"cal\":number,\"carb\":number,\"prot\":number,\"gord\":number}]}.",
+    prompt:
+      "Identifique detalhadamente e liste cada alimento separadamente nesta imagem (ex.: arroz integral, feijão carioca, peito de frango grelhado, salada de tomate e alface). Para cada item detectado informe: nome, quantidade estimada (ex: '150g', '1 unidade', '1 concha'), calorias, e macronutrientes correspondentes àquela quantidade (carb, prot e gord em gramas). Se for difícil identificar exatamente, faça uma estimativa razoável em vez de lista vazia.",
+    mimeType,
+    data,
+    maxTokens: 1024,
   });
 
   const parsed = safeJson<{ itens?: Array<Record<string, unknown>> }>(text);

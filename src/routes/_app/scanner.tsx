@@ -344,7 +344,7 @@ export function ScannerPage() {
     qc.invalidateQueries({ queryKey: ["water"] });
   };
 
-  const resizeAndCompressImage = (url: string, maxDim = 800, quality = 0.6): Promise<string> => {
+  const resizeAndCompressImage = (url: string, maxDim = 1024, quality = 0.75): Promise<string> => {
     return new Promise((resolve) => {
       const img = new Image();
       img.src = url;
@@ -394,9 +394,9 @@ export function ScannerPage() {
     setScanning(true);
     try {
       const dataUrl = await optimizeImageForUpload(rawUrl, {
-        maxWidth: 1280,
-        maxHeight: 1280,
-        quality: 0.82,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        quality: 0.75,
       });
       setScanPhoto(dataUrl);
 

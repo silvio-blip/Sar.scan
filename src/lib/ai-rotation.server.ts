@@ -1,0 +1,226 @@
+import { createHash } from "crypto";
+import { loadEnv } from "./env-loader.server.js";
+import { generateContentWithOptimalModel } from "./gemini-client.server.js";
+
+loadEnv();
+
+/**
+ * Rotação de IA gratuita para scan de imagem (só servidor).
+ * Ordem: Mistral → Cloudflare Workers AI → OpenRouter :free → Gemini.
+ * Chave em falta = salta para o próximo sem partir. Gemini só entra se
+ * GEMINI_API_KEY estiver configurada (plano pago em produção; o free
+ * não pode servir utilizadores EEA pelos termos da Google).
+ * Chatbot de texto continua no Groq (edge-proxy.server.ts).
+ */
+
+function cleanKey(val: string | undefined | null): string | null {
+  if (!val) return null;
+  let v = val.trim();
+  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+    v = v.slice(1, -1).trim();
+  }
+  return v && v !== "undefined" && v !== "null" ? v : null;
+}
+
+const cooldownUntil = new Map<string, number>();
+
+// Cache em memória de pratos repetidos (mesma imagem+prompt): poupa cota.
+// Em serverless é por instância; foods_basic já guarda alimentos da busca.
+const cache = new Map<string, { text: string; provider: string; model: string; at: number }>();
+const CACHE_MAX = 200;
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface VisionCallParams {
+  prompt: string;
+  systemInstruction?: string;
+  mimeType: string;
+  /** base64 sem prefixo data: */
+  data: string;
+  maxTokens?: number;
+}
+
+export interface VisionCallResult {
+  text: string;
+  provider: string;
+  model: string;
+  cached: boolean;
+}
+
+async function openAiCompatibleVision(opts: {
+  url: string;
+  apiKey: string;
+  model: string;
+  params: VisionCallParams;
+  extraHeaders?: Record<string, string>;
+}): Promise<string> {
+  const { params } = opts;
+  const messages: unknown[] = [];
+  if (params.systemInstruction) {
+    messages.push({ role: "system", content: params.systemInstruction });
+  }
+  messages.push({
+    role: "user",
+    content: [
+      { type: "text", text: params.prompt },
+      {
+        type: "image_url",
+        image_url: { url: `data:${params.mimeType};base64,${params.data}` },
+      },
+    ],
+  });
+
+  const res = await fetch(opts.url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${opts.apiKey}`,
+      ...opts.extraHeaders,
+    },
+    body: JSON.stringify({
+      model: opts.model,
+      messages,
+      temperature: 0.2,
+      max_tokens: params.maxTokens ?? 1024,
+      response_format: { type: "json_object" },
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status}: ${errText.slice(0, 300)}`);
+  }
+  const json = (await res.json()) as any;
+  const text = json.choices?.[0]?.message?.content ?? "";
+  if (!text) throw new Error("Resposta vazia do fornecedor.");
+  return typeof text === "string" ? text : JSON.stringify(text);
+}
+
+interface Provider {
+  name: string;
+  model: () => string;
+  configured: () => boolean;
+  call: (params: VisionCallParams) => Promise<string>;
+}
+
+const providers: Provider[] = [
+  {
+    name: "mistral",
+    model: () => cleanKey(process.env.MISTRAL_VISION_MODEL) || "mistral-small-latest",
+    configured: () => !!cleanKey(process.env.MISTRAL_API_KEY),
+    call: (params) =>
+      openAiCompatibleVision({
+        url: "https://api.mistral.ai/v1/chat/completions",
+        apiKey: cleanKey(process.env.MISTRAL_API_KEY)!,
+        model: cleanKey(process.env.MISTRAL_VISION_MODEL) || "mistral-small-latest",
+        params,
+      }),
+  },
+  {
+    name: "cloudflare",
+    model: () =>
+      cleanKey(process.env.CLOUDFLARE_VISION_MODEL) ||
+      "@cf/meta/llama-3.2-11b-vision-instruct",
+    configured: () =>
+      !!cleanKey(process.env.CLOUDFLARE_API_TOKEN) &&
+      !!cleanKey(process.env.CLOUDFLARE_ACCOUNT_ID),
+    call: (params) =>
+      openAiCompatibleVision({
+        url: `https://api.cloudflare.com/client/v4/accounts/${cleanKey(
+          process.env.CLOUDFLARE_ACCOUNT_ID,
+        )}/ai/v1/chat/completions`,
+        apiKey: cleanKey(process.env.CLOUDFLARE_API_TOKEN)!,
+        model:
+          cleanKey(process.env.CLOUDFLARE_VISION_MODEL) ||
+          "@cf/meta/llama-3.2-11b-vision-instruct",
+        params,
+      }),
+  },
+  {
+    name: "openrouter",
+    model: () =>
+      cleanKey(process.env.OPENROUTER_VISION_MODEL) || "google/gemma-3-27b-it:free",
+    configured: () => !!cleanKey(process.env.OPENROUTER_API_KEY),
+    call: (params) =>
+      openAiCompatibleVision({
+        url: "https://openrouter.ai/api/v1/chat/completions",
+        apiKey: cleanKey(process.env.OPENROUTER_API_KEY)!,
+        model:
+          cleanKey(process.env.OPENROUTER_VISION_MODEL) || "google/gemma-3-27b-it:free",
+        params,
+        extraHeaders: { "X-Title": "Sar Scan" },
+      }),
+  },
+  {
+    name: "gemini",
+    model: () => "gemini (rotação interna)",
+    configured: () => !!cleanKey(process.env.GEMINI_API_KEY),
+    call: async (params) => {
+      const { response } = await generateContentWithOptimalModel({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: params.prompt },
+              { inlineData: { mimeType: params.mimeType, data: params.data } },
+            ],
+          },
+        ],
+        systemInstruction: params.systemInstruction,
+        responseMimeType: "application/json",
+        maxOutputTokens: params.maxTokens ?? 1024,
+      });
+      const text = response.text ?? "";
+      if (!text) throw new Error("Resposta vazia do Gemini.");
+      return text;
+    },
+  },
+];
+
+export async function visionJsonCall(params: VisionCallParams): Promise<VisionCallResult> {
+  const cacheKey = createHash("sha256")
+    .update(params.data)
+    .update(params.prompt)
+    .update(params.systemInstruction ?? "")
+    .digest("hex");
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+    return { text: hit.text, provider: hit.provider, model: hit.model, cached: true };
+  }
+
+  const errors: string[] = [];
+  for (const provider of providers) {
+    if (!provider.configured()) continue;
+    const until = cooldownUntil.get(provider.name) ?? 0;
+    if (Date.now() < until) {
+      errors.push(`${provider.name}: em cooldown`);
+      continue;
+    }
+    try {
+      const text = await provider.call(params);
+      console.log(`[AI Rotation] Scan via ${provider.name} (${provider.model()})`);
+      if (cache.size >= CACHE_MAX) {
+        const oldest = cache.keys().next().value;
+        if (oldest) cache.delete(oldest);
+      }
+      cache.set(cacheKey, {
+        text,
+        provider: provider.name,
+        model: provider.model(),
+        at: Date.now(),
+      });
+      return { text, provider: provider.name, model: provider.model(), cached: false };
+    } catch (err: any) {
+      const msg = String(err?.message || err);
+      errors.push(`${provider.name}: ${msg.slice(0, 160)}`);
+      if (msg.includes("429") || msg.toLowerCase().includes("rate limit")) {
+        cooldownUntil.set(provider.name, Date.now() + 60 * 1000);
+      }
+      console.warn(`[AI Rotation] ${provider.name} falhou, próximo fornecedor:`, msg);
+    }
+  }
+
+  throw new Error(
+    errors.length
+      ? `Todos os fornecedores de IA falharam (${errors.join(" | ")}). Tente novamente em alguns instantes.`
+      : "Nenhum fornecedor de IA configurado. Defina MISTRAL_API_KEY, CLOUDFLARE_API_TOKEN+CLOUDFLARE_ACCOUNT_ID, OPENROUTER_API_KEY ou GEMINI_API_KEY nas variáveis de ambiente do servidor.",
+  );
+}

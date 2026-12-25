@@ -15,7 +15,7 @@ export async function optimizeImageForUpload(
   dataUrlOrFile: string | File | Blob,
   options: OptimizeImageOptions = {},
 ): Promise<string> {
-  const { maxWidth = 1280, maxHeight = 1280, quality = 0.82, mimeType = "image/jpeg" } = options;
+  const { maxWidth = 1024, maxHeight = 1024, quality = 0.75, mimeType = "image/jpeg" } = options;
 
   return new Promise((resolve, reject) => {
     const img = new Image();

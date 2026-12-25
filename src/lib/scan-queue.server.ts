@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { generateContentWithOptimalModel } from "./gemini-client.server.js";
+import { visionJsonCall } from "./ai-rotation.server.js";
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
 import { checkEligibility, deductScan } from "./edge-proxy.server.js";
 
@@ -233,26 +233,10 @@ O formato deve ser exatamente:
   "feedback_meta": "string breve, direta e encorajadora em português (PT) explicando ao utilizador como este alimento impacta a sua meta específica (seja perder gordura, manter ou ganhar massa), indicando se o aproxima ou afasta da meta, balanço calórico/nutricional e uma recomendação prática."
 }`;
 
-    const { response: aiResponse, modelUsed } = await generateContentWithOptimalModel({
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: promptText },
-            {
-              inlineData: {
-                mimeType,
-                data: base64Data,
-              },
-            },
-          ],
-        },
-      ],
-      maxOutputTokens: 2048,
-    });
+    const { text: textoIA, provider: modelUsed } = await visionJsonCall({ prompt: promptText, mimeType, data: base64Data, maxTokens: 1024 });
 
     console.log(`[Queue executeFoodScan] Sucesso com modelo ${modelUsed}`);
-    const textoFinal = aiResponse.text || "";
+    const textoFinal = textoIA || "";
 
     let hasFoods = false;
     try {
@@ -350,26 +334,10 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
   "dica_correcao": "Orientação prática e direta de como posicionar a mão e o objeto na próxima foto para dar certo."
 }`;
 
-    const { response: aiResponse, modelUsed } = await generateContentWithOptimalModel({
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: promptCalib },
-            {
-              inlineData: {
-                mimeType,
-                data: base64Data,
-              },
-            },
-          ],
-        },
-      ],
-      maxOutputTokens: 1024,
-    });
+    const { text: textoIA, provider: modelUsed } = await visionJsonCall({ prompt: promptCalib, mimeType, data: base64Data, maxTokens: 1024 });
 
     console.log(`[Queue executeCalibrateHand] Sucesso com modelo ${modelUsed}`);
-    const responseText = aiResponse.text || "";
+    const responseText = textoIA || "";
     const cleanJson = responseText.replace(/```json\n?|\n?```/g, "").trim();
     return JSON.parse(cleanJson);
   }
