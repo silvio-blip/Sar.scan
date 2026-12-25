@@ -10,6 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from "@/components/liquid-glass/glass-popup";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 
 /** Retângulo do card/botão clicado (px no ecrã): o vidro nasce exatamente aí. */
 export type GlassGrowOrigin = {
@@ -35,6 +36,8 @@ type Props = {
   contentClassName?: string;
   /** X de fechar do próprio modal (desligar se o conteúdo já traz o seu). */
   showClose?: boolean;
+  /** X por cima/fora do topo do modal (mesma posição horizontal), não dentro. */
+  closeOutside?: boolean;
   children: ReactNode | ((requestClose: () => void) => ReactNode);
 };
 
@@ -68,9 +71,10 @@ export function GlassGrowModal({
   panelClassName = "max-w-sm rounded-[32px]",
   contentClassName = "",
   showClose = true,
+  closeOutside = false,
   children,
 }: Props) {
-  const popup = useGlassPopup({ opening: "grow", tempo: "quick" });
+  const popup = useGlassPopup({ opening: "grow", tempo: "quick", surface: "liquid" });
   const [phase, setPhase] = useState<"closed" | "open" | "closing">(
     open ? "open" : "closed",
   );
@@ -330,7 +334,7 @@ export function GlassGrowModal({
           <div className="glass-grow-inner" data-in={contentIn ? "true" : "false"}>
             {node}
           </div>
-          {showClose && (
+          {showClose && !closeOutside && (
             <button
               type="button"
               aria-label={closeLabel}
@@ -341,6 +345,17 @@ export function GlassGrowModal({
             </button>
           )}
         </div>
+        {showClose && closeOutside && (
+          <GlassButton
+            pull={false}
+            aria-label={closeLabel}
+            onClick={requestClose}
+            className={`absolute -top-6 right-3 z-40 text-black transition-opacity duration-200 motion-reduce:transition-none ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}
+            style={{ width: 44, height: 44, padding: 0 }}
+          >
+            <X className="size-5" />
+          </GlassButton>
+        )}
       </div>
     </div>,
     document.body,

@@ -42,8 +42,8 @@ type Props = {
  * Detalhe de um alimento da Busca em Liquid Glass.
  * Abre com o "grow" da biblioteca (GlassPopup via GlassGrowModal): o vidro
  * incha do card clicado até ao painel e encolhe de volta ao fechar. O WebGL
- * grande só vive na animação; assentado, o painel é vidro CSS (.glass-card)
- * para não travar em Android médio, e só os elementos pequenos (fechar,
+ * fica como o próprio modal aberto (contínuo, sem troca para CSS), e os
+ * elementos pequenos (fechar,
  * foto, porções, cancelar/adicionar) mantêm Liquid Glass real.
  * Conteúdo e lógica iguais aos do NutritionModal.
  */
@@ -221,9 +221,9 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
       origin={origin}
       ariaLabel={displayedFoodName}
       closeLabel={t("common.close")}
-      showClose={false}
+      closeOutside
       panelClassName="max-w-sm rounded-[32px]"
-      contentClassName="glass-card max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] border-white/70 text-black shadow-[0_28px_70px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.9)]"
+      contentClassName="max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-black [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {(requestClose) => {
         const handleAdd = async () => {
@@ -238,7 +238,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
         };
         return (
         <div className="relative">
-          <div className="relative flex h-48 w-full items-center justify-center overflow-hidden border-b border-black/[0.06] bg-white/40 sm:h-60">
+          <div className="relative flex h-48 w-full items-center justify-center overflow-hidden [mask-image:linear-gradient(to_bottom,black_82%,transparent)] sm:h-60">
             <FoodImage
               src={photoUrl ?? shownFood.foto_url}
               alt={displayedFoodName}
@@ -263,15 +263,6 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
               </div>
             )}
 
-            <GlassButton
-              pull={false}
-              aria-label={t("common.close")}
-              onClick={requestClose}
-              className="absolute right-3 top-3 z-20 text-black"
-              style={{ width: 40, height: 40, padding: 0 }}
-            >
-              <X className="size-5" />
-            </GlassButton>
 
             <div className="absolute inset-x-3 bottom-3 z-20 flex items-center justify-end gap-2">
               {photoUrl && (
@@ -341,7 +332,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
               </h3>
             </div>
 
-            <div className="flex items-center justify-between rounded-[24px] border border-white/70 bg-white/55 p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
+            <div className="flex items-center justify-between border-y border-black/[0.08] py-3">
               <GlassButton
                 pull={false}
                 aria-label="-"
@@ -370,27 +361,18 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
               </GlassButton>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-4 divide-x divide-black/[0.08]">
               {BLOCKS.map(({ key, label, unit, Icon, color }) => {
                 const v = (shownFood as Record<string, unknown>)[key] as number;
                 return (
-                  <div
-                    key={key}
-                    className="min-w-0 rounded-[24px] border border-white/70 bg-white/55 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white/70">
-                        <Icon className={`size-5 ${color}`} strokeWidth={2.5} />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="truncate text-[9px] font-bold uppercase tracking-widest text-black/45">
-                          {label}
-                        </div>
-                        <div className="truncate text-lg font-black tabular-nums tracking-tight text-black">
-                          {Math.round(v * porcoes)}
-                          {unit}
-                        </div>
-                      </div>
+                  <div key={key} className="min-w-0 px-2 text-center first:pl-0 last:pr-0">
+                    <Icon className={`mx-auto size-4 ${color}`} strokeWidth={2.5} />
+                    <div className="mt-1.5 truncate text-base font-black tabular-nums tracking-tight text-black">
+                      {Math.round(v * porcoes)}
+                      <span className="text-[10px] font-bold text-black/45">{unit}</span>
+                    </div>
+                    <div className="truncate text-[9px] font-bold uppercase tracking-widest text-black/45">
+                      {label}
                     </div>
                   </div>
                 );

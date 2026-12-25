@@ -75,7 +75,7 @@ const TINT = 0.6
  * 11% of the sharp page through and is a little heavier at the rim, what shows through 1.5 times
  * as vivid, and a bend that stays close to the edge.
  */
-const CARD = { tint: 0.6, darkTint: 0.6, dark: [0, 0, 0] as Rgb, blur: 10.25, frostMix: 0.89, frostEdge: 1.15, saturation: 1.5, bendCurve: 12, bendDepth: 0.7 }
+const CARD = { tint: 0.52, darkTint: 0.52, dark: [0, 0, 0] as Rgb, blur: 10.25, frostMix: 0.89, frostEdge: 1.35, saturation: 1.65, bendCurve: 9, bendDepth: 1.05 }
 /** Under a control painted in its own colour, the surface's tint covers this much. */
 const FILLED = 0.92
 /** How far a control's face fades out over the surface coming out of it (CSS px). */
@@ -1014,7 +1014,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
           back.restore()
           return news || (same && 'same')
         },
-        refract: 44,
+        refract: 60,
         magnify: 0,
         dispersion: lerp(0.12, 0, card),
         blurCenter: 0.35,
