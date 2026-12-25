@@ -797,7 +797,7 @@ export function PremiumPage() {
                         active
                           ? "bg-primary text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)] hover:bg-primary/90"
                           : "bg-neutral-900 text-white hover:bg-neutral-800"
-                      }}`
+                      }`}
                     >
                       {loading === p.id ? (
                         <Loader2 className="size-4 animate-spin" />
