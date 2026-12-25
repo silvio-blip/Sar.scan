@@ -63,6 +63,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  // Pausa animações infinitas (marquee/shine/skeleton) com a app oculta:
+  // zero frames gastos em background, efeito intacto ao voltar.
+  React.useEffect(() => {
+    const sync = () =>
+      document.documentElement.toggleAttribute("data-doc-hidden", document.hidden);
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>

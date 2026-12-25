@@ -35,7 +35,11 @@ export function useScrollCardLife(
     let lastT = performance.now();
     let velocity = 0; // px/ms suavizada
     let settleTimer = 0;
+    let raf = 0;
     const onScroll = () => {
+      if (raf) return; // no máximo 1 cálculo/escrita por frame
+      raf = window.requestAnimationFrame(() => {
+      raf = 0;
       const now = performance.now();
       const dt = Math.max(now - lastT, 1);
       const dy = Math.abs(window.scrollY - lastY);
@@ -44,14 +48,19 @@ export function useScrollCardLife(
       velocity = velocity * 0.6 + (dy / dt) * 0.4;
       // 0 px/ms -> 300ms; >=2.5 px/ms (deslize rápido) -> 130ms.
       const dur = Math.round(300 - Math.min(velocity / 2.5, 1) * 170);
-      root.style.setProperty("--card-dur", `${dur}ms`);
-      root.style.setProperty("--card-stagger-scale", velocity > 0.15 ? "0" : "1");
+      const durCss = `${dur}ms`;
+      if (root.style.getPropertyValue("--card-dur") !== durCss)
+        root.style.setProperty("--card-dur", durCss);
+      const staggerCss = velocity > 0.15 ? "0" : "1";
+      if (root.style.getPropertyValue("--card-stagger-scale") !== staggerCss)
+        root.style.setProperty("--card-stagger-scale", staggerCss);
       window.clearTimeout(settleTimer);
       settleTimer = window.setTimeout(() => {
         velocity = 0;
         root.style.setProperty("--card-dur", "300ms");
         root.style.setProperty("--card-stagger-scale", "1");
       }, 160);
+      });
     };
     window.addEventListener("scroll", onScroll, { passive: true });
 
@@ -81,6 +90,7 @@ export function useScrollCardLife(
       io.disconnect();
       window.removeEventListener("scroll", onScroll);
       window.clearTimeout(settleTimer);
+      if (raf) window.cancelAnimationFrame(raf);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);

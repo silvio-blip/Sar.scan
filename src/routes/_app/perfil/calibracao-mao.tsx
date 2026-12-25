@@ -34,7 +34,7 @@ import {
   CreditCard,
   Grid,
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "motion/react";
 import { QueueStatusCard, type QueueState } from "@/components/queue-status-card";
 import { submitToScanQueue } from "@/lib/scan-queue-client";
 import { getApiUrl } from "@/lib/utils";

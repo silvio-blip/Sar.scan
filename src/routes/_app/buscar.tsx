@@ -67,7 +67,7 @@ const FoodListItem = memo(function FoodListItem({
     <button
       onClick={handleClick}
       style={{ ["--card-delay" as string]: `${Math.min(index, 6) * 12}ms` }}
-      className="search-card-in group-hover:z-10 pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.12] transition-colors flex items-center gap-4 text-left"
+      className="search-card-in content-auto-item group-hover:z-10 pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.12] transition-colors flex items-center gap-4 text-left"
     >
       <div className="size-12 shrink-0 rounded-2xl bg-white/65 shadow-[0_8px_20px_rgba(0,0,0,0.06)] flex items-center justify-center text-2xl transition-transform duration-300 group-hover:scale-105">
         <FoodIcon name={food.nome} sizeClassName="text-2xl" />
@@ -200,7 +200,7 @@ export function BuscarPage() {
   const [displayLimit, setDisplayLimit] = useState(30);
 
   useEffect(() => {
-    setDisplayLimit(50);
+    setDisplayLimit(30);
   }, [q, selectedCategory, variants]);
 
   const visibleList = useMemo(() => {

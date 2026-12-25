@@ -78,7 +78,7 @@ export function GlassGrowModal({
   const [phase, setPhase] = useState<"closed" | "open" | "closing">(
     open ? "open" : "closed",
   );
-  const [contentIn, setContentIn] = useState(false);
+  const [contentIn, setContentIn] = useState(open);
   const [entered, setEntered] = useState(false);
   const [settled, setSettled] = useState(false);
   const [anchorRect, setAnchorRect] = useState<GlassGrowOrigin>(origin);
@@ -111,7 +111,7 @@ export function GlassGrowModal({
       if (origin) setAnchorRect(origin);
       if (phaseRef.current !== "open") {
         externalCloseRef.current = false;
-        setContentIn(false);
+        setContentIn(true); // conteúdo colado desde o 1.º frame, sem render extra do efeito
         setPhase("open");
       }
     } else if (phaseRef.current === "open") {
@@ -278,7 +278,7 @@ export function GlassGrowModal({
         data-glass-skip=""
         aria-label={closeLabel}
         onClick={requestClose}
-        className={`absolute inset-0 bg-black/[0.28] transition-opacity duration-200 motion-reduce:transition-none ${settled ? "backdrop-blur-[6px] backdrop-saturate-125" : ""} ${
+        className={`absolute inset-0 bg-black/[0.45] transition-opacity duration-200 motion-reduce:transition-none ${settled ? "backdrop-blur-[14px] backdrop-saturate-125" : ""} ${
           shown ? "opacity-100" : "opacity-0"
         }`}
       />

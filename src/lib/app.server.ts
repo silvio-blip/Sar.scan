@@ -120,12 +120,26 @@ export function createApiApp() {
   app.use(
     express.json({
       // Imagens em base64 precisam de margem, mas 50mb era abuso fácil.
-      limit: "20mb",
+      limit: "4mb",
       verify: (req: any, _res, buf) => {
         req.rawBody = buf;
       },
     }),
   );
+
+  // Erros de body SEMPRE em JSON amigável — nunca HTML/texto do Express
+  // (era o "Unexpected token 'R', Request Entity..." no cliente).
+  app.use((err: any, _req: any, res: any, next: any) => {
+    if (err?.type === "entity.too.large" || err?.status === 413) {
+      return res.status(413).json({
+        error: "A imagem é muito pesada. Envia uma foto mais leve e tenta outra vez.",
+      });
+    }
+    if (err?.type === "entity.parse.failed" || err instanceof SyntaxError) {
+      return res.status(400).json({ error: "Pedido inválido. Tenta outra vez." });
+    }
+    return next(err);
+  });
 
   // Todos os endpoints sensíveis exigem sessão Supabase válida; o
   // utilizador vem do token, nunca de user_id no body.
@@ -699,6 +713,19 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
   app.post("/api/public/stripe-webhook", webhookHandler);
   app.post("/api/stripe/webhook", webhookHandler);
   app.post("/api/webhook/stripe", webhookHandler);
+
+  // Qualquer /api desconhecido ou erro não tratado: JSON, nunca HTML.
+  app.use("/api", (_req: any, res: any) => {
+    res.status(404).json({ error: "Endpoint não encontrado." });
+  });
+  app.use((err: any, _req: any, res: any, _next: any) => {
+    console.error("[Server] erro não tratado:", err);
+    if (!res.headersSent) {
+      res.status(err?.status || 500).json({
+        error: "Ocorreu um erro no servidor. Tenta outra vez.",
+      });
+    }
+  });
 
   return app;
 }

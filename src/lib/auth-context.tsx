@@ -10,11 +10,8 @@ import {
 } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  isCapacitor,
-  syncGooglePlayPrices,
-  syncSubscriptionStatusOnBackend,
-} from "./google-play.functions";
+// google-play.functions (38KB + plugin de compras) fora do bundle inicial:
+// só entra por import dinâmico no nativo/quando sincroniza assinatura.
 import { getApiUrl } from "./utils";
 import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
@@ -151,7 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nowTime = Date.now();
       if (currentToken && !isSyncingRef.current && nowTime - lastSyncTimeRef.current > 30000) {
         isSyncingRef.current = true;
-        syncSubscriptionStatusOnBackend(currentToken)
+        import("./google-play.functions").then((m) => m.syncSubscriptionStatusOnBackend(currentToken))
           .then(() => {
             lastSyncTimeRef.current = Date.now();
           })
@@ -472,15 +469,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Automatic background price re-scanning (Google Play) & subscription status verification
   useEffect(() => {
-    if (isCapacitor()) {
-      syncGooglePlayPrices().catch((e) =>
-        console.warn("[Auth] Background Play Store price scan:", e),
-      );
+    if (Capacitor.isNativePlatform()) {
+      import("./google-play.functions")
+        .then((m) => m.syncGooglePlayPrices())
+        .catch((e) => console.warn("[Auth] Background Play Store price scan:", e));
     }
     if (session?.access_token) {
-      syncSubscriptionStatusOnBackend(session.access_token).catch((e) =>
-        console.warn("[Auth] Background subscription status check:", e),
-      );
+      const token = session.access_token;
+      import("./google-play.functions")
+        .then((m) => m.syncSubscriptionStatusOnBackend(token))
+        .catch((e) => console.warn("[Auth] Background subscription status check:", e));
     }
   }, [session?.access_token]);
 

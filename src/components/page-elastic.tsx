@@ -173,7 +173,7 @@ export function PullHandVideo({
       data-elastic-hand="1"
       muted
       playsInline
-      preload="auto"
+      preload="metadata"
       disablePictureInPicture
       className="pointer-events-none absolute left-1/2 top-0 z-30 aspect-[9/16] w-[min(56vw,280px)] select-none object-cover transition-opacity duration-[180ms]"
       style={{
@@ -224,7 +224,7 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
     if (r.height < 8 || r.width < 8) return false;
     const pos = window.getComputedStyle(c).position;
     return pos !== "fixed" && pos !== "absolute" && pos !== "sticky";
-  }).slice(0, 24);
+  }).slice(0, 16);
   const vh = window.innerHeight || 800;
   const collected = els.map((el) => {
     const r = el.getBoundingClientRect();
@@ -414,7 +414,7 @@ export function PageElastic({
         const gTarget = (topDir ? (1.0 - 0.38 * g.depth) : (0.66 - 0.16 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
         const damping = 2 * Math.sqrt(stiffness * g.weight) * dampingRatio;
         // Subpassos: estável mesmo com frame lento, sem saltos.
-        const steps = 3;
+        const steps = 2;
         const h = dt / steps;
         for (let i = 0; i < steps; i++) {
           const acc = (stiffness * (gTarget - g.pos) - damping * g.vel) / g.weight;
@@ -436,7 +436,7 @@ export function PageElastic({
       // Colisões antes de desenhar: ordem/gaps sempre mantidos.
       resolveCollisions(gravRef.current);
       for (const g of gravRef.current) {
-        g.el.style.willChange = "transform";
+        if (g.el.style.willChange !== "transform") g.el.style.willChange = "transform";
         const offset = g.pos - targetD * (targetD >= 0 ? 0.86 : 0.58);
         // Compõe com transform original (motion/secções) em vez de apagar.
         g.el.style.transform = g.origTransform

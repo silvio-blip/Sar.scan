@@ -18,6 +18,8 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     assetsInlineLimit: 4096,
     chunkSizeWarningLimit: 600,
+    sourcemap: false,
+    reportCompressedSize: false, // build mais rápido, sem custo runtime
   },
   envPrefix: ["VITE_"],
   server: {

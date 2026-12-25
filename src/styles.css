@@ -1,4 +1,5 @@
-@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap");
+/* Fontes carregadas uma só vez no index.html (preconnect+stylesheet):
+   o @import duplicado aqui bloqueava o CSS e pedia pesos a mais. */
 @import "tailwindcss" source(none);
 @plugin "@tailwindcss/typography";
 @source "../src";
@@ -112,7 +113,7 @@
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
+    text-rendering: auto; /* optimizeLegibility força kerning/ligaduras em todo o texto: caro em Android fraco */
     overscroll-behavior-y: none;
     /* Zero overflow horizontal em qualquer ecrã (clip não quebra sticky). */
     overflow-x: clip;
@@ -370,7 +371,6 @@
   display: inline-flex;
   width: max-content;
   animation: suggestion-marquee 9s linear infinite;
-  will-change: transform;
 }
 @keyframes suggestion-marquee {
   from { transform: translateX(0); }
@@ -394,3 +394,9 @@
 @media (prefers-reduced-motion: reduce) {
   .suggestion-marquee, .suggestion-shine { animation: none; }
 }
+
+/* App oculta: loops infinitos pausados (sem gastar frames em background). */
+html[data-doc-hidden] .suggestion-marquee,
+html[data-doc-hidden] .suggestion-shine,
+html[data-doc-hidden] .skeleton-shimmer,
+html[data-doc-hidden] .skeleton-pulse { animation-play-state: paused !important; }

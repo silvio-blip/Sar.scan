@@ -38,6 +38,10 @@ export interface VisionCallParams {
   /** base64 sem prefixo data: */
   data: string;
   maxTokens?: number;
+  /** true (scanner) força JSON; false (chatbot) resposta conversacional livre. */
+  json?: boolean;
+  /** Histórico textual da conversa (chatbot com imagem). */
+  history?: Array<{ role: string; content: string }>;
 }
 
 export interface VisionCallResult {
@@ -58,6 +62,9 @@ async function openAiCompatibleVision(opts: {
   const messages: unknown[] = [];
   if (params.systemInstruction) {
     messages.push({ role: "system", content: params.systemInstruction });
+  }
+  for (const h of params.history ?? []) {
+    if (h.content) messages.push({ role: h.role === "assistant" ? "assistant" : "user", content: h.content });
   }
   messages.push({
     role: "user",
@@ -81,9 +88,9 @@ async function openAiCompatibleVision(opts: {
     body: JSON.stringify({
       model: opts.model,
       messages,
-      temperature: 0.2,
+      temperature: params.json === false ? 0.4 : 0.2,
       max_tokens: params.maxTokens ?? 1024,
-      response_format: { type: "json_object" },
+      ...(params.json === false ? {} : { response_format: { type: "json_object" } }),
     }),
   });
   if (!res.ok) {
@@ -158,6 +165,12 @@ const providers: Provider[] = [
     call: async (params) => {
       const { response } = await generateContentWithOptimalModel({
         contents: [
+          ...(params.history ?? [])
+            .filter((h) => h.content)
+            .map((h) => ({
+              role: h.role === "assistant" ? "model" : "user",
+              parts: [{ text: h.content }],
+            })),
           {
             role: "user",
             parts: [
@@ -167,7 +180,7 @@ const providers: Provider[] = [
           },
         ],
         systemInstruction: params.systemInstruction,
-        responseMimeType: "application/json",
+        responseMimeType: params.json === false ? undefined : "application/json",
         maxOutputTokens: params.maxTokens ?? 1024,
       });
       const text = response.text ?? "";
@@ -177,13 +190,19 @@ const providers: Provider[] = [
   },
 ];
 
+/** Chatbot com imagem: mesma rotação de visão, resposta livre (não JSON). */
+export async function visionChatCall(params: VisionCallParams): Promise<VisionCallResult> {
+  return visionJsonCall({ ...params, json: false });
+}
+
 export async function visionJsonCall(params: VisionCallParams): Promise<VisionCallResult> {
   const cacheKey = createHash("sha256")
     .update(params.data)
     .update(params.prompt)
     .update(params.systemInstruction ?? "")
     .digest("hex");
-  const hit = cache.get(cacheKey);
+  const useCache = params.json !== false;
+  const hit = useCache ? cache.get(cacheKey) : undefined;
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
     return { text: hit.text, provider: hit.provider, model: hit.model, cached: true };
   }
@@ -200,11 +219,11 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
       const text = await provider.call(params);
       const modelName = await provider.model();
       console.log(`[AI Rotation] Scan via ${provider.name} (${modelName})`);
-      if (cache.size >= CACHE_MAX) {
+      if (useCache && cache.size >= CACHE_MAX) {
         const oldest = cache.keys().next().value;
         if (oldest) cache.delete(oldest);
       }
-      cache.set(cacheKey, {
+      if (useCache) cache.set(cacheKey, {
         text,
         provider: provider.name,
         model: modelName,

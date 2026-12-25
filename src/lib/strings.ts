@@ -206,6 +206,7 @@ export const translations = {
       greeting: "Olá",
       dailyGoal: "Meta Diária",
       caloriesToday: "Kcal de Hoje",
+      calories: "Calorias",
       caloriesEaten: "Consumidas",
       caloriesBurned: "Gasto",
       remaining: "Restantes",
@@ -262,6 +263,8 @@ export const translations = {
       cameraDisabled: "Câmera Desabilitada",
       enableCamera: "Toque aqui para tentar reativar o acesso",
       switchCameraTitle: "Alternar câmera frontal/traseira",
+      recentScans: "Alimentos detectados",
+      detected: "Análise da IA",
     },
     shop: {
       title: "Loja & Planos Premium",
@@ -657,6 +660,7 @@ export const translations = {
       promptFatLossText:
         "Quais estratégias nutricionais você recomenda para queimar gordura mantendo massa magra?",
       imageFormatError: "Por favor, envie apenas imagens nos formatos PNG ou JPEG.",
+      imageTooLarge: "A imagem era muito pesada. Tenta outra foto mais leve.",
       historyClearedSuccess: "Histórico da conversa limpo com sucesso.",
     },
     calibration: {
@@ -864,6 +868,7 @@ export const translations = {
       greeting: "Hello",
       dailyGoal: "Daily Target",
       caloriesToday: "Today's Kcal",
+      calories: "Calories",
       caloriesEaten: "Consumed",
       caloriesBurned: "Burned",
       remaining: "Remaining",
@@ -920,6 +925,8 @@ export const translations = {
       cameraDisabled: "Camera Disabled",
       enableCamera: "Tap here to reactivate camera access",
       switchCameraTitle: "Switch front/rear camera",
+      recentScans: "Detected foods",
+      detected: "AI analysis",
     },
     shop: {
       title: "Shop & Premium Plans",
@@ -1313,6 +1320,7 @@ export const translations = {
       promptFatLossText:
         "What nutritional strategies do you recommend to lose body fat while maintaining lean muscle?",
       imageFormatError: "Please upload images in PNG or JPEG format only.",
+      imageTooLarge: "That image was too large. Try a lighter photo.",
       historyClearedSuccess: "Conversation history cleared successfully.",
     },
     calibration: {
@@ -1521,6 +1529,7 @@ export const translations = {
       greeting: "Bonjour",
       dailyGoal: "Objectif du Jour",
       caloriesToday: "Kcal d'Aujourd'hui",
+      calories: "Calories",
       caloriesEaten: "Consommées",
       caloriesBurned: "Dépensées",
       remaining: "Restantes",
@@ -1578,6 +1587,8 @@ export const translations = {
       cameraDisabled: "Caméra Désactivée",
       enableCamera: "Appuyez ici pour réactiver l'accès caméra",
       switchCameraTitle: "Changer caméra avant/arrière",
+      recentScans: "Aliments détectés",
+      detected: "Analyse de l'IA",
     },
     shop: {
       title: "Boutique & Abonnements Premium",
@@ -1973,6 +1984,7 @@ export const translations = {
       promptFatLossText:
         "Quelles stratégies nutritionnelles recommandes-tu pour brûler des graisses tout en gardant du muscle ?",
       imageFormatError: "Veuillez envoyer uniquement des images aux formats PNG ou JPEG.",
+      imageTooLarge: "Cette image était trop lourde. Essayez une photo plus légère.",
       historyClearedSuccess: "Historique de conversation effacé avec succès.",
     },
     calibration: {

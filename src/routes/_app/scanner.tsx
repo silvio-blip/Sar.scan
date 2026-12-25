@@ -526,7 +526,18 @@ export function ScannerPage() {
       // Sucesso! Zerar contador de falhas consecutivas
       localStorage.setItem("failed_scans_count", "0");
       setDetected(itens as ScannedFood[]);
-      setFeedbackMeta(metaFeedback);
+      // Nunca contradizer os itens: se a IA detectou alimentos mas o
+      // feedback diz "nenhum detectado", o feedback é substituído.
+      const negative =
+        !!metaFeedback &&
+        /nenhum alimento|não foi detectado|nao foi detectado|no food|not detected|aucun aliment/i.test(
+          metaFeedback,
+        );
+      setFeedbackMeta(
+        negative
+          ? `Detectei ${itens.map((i: any) => i.nome).join(", ")}. Ajusta as porções se precisares.`
+          : metaFeedback,
+      );
 
       // Seguir com a lógica de sucesso (refresh etc)
       await refresh();

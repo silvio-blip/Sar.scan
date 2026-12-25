@@ -3,7 +3,7 @@ import nodemailer from "nodemailer";
 import { randomInt, createHash, timingSafeEqual } from "crypto";
 
 import { loadEnv } from "./env-loader.server.js";
-import { visionJsonCall, textCall } from "./ai-rotation.server.js";
+import { visionJsonCall, visionChatCall, textCall } from "./ai-rotation.server.js";
 import { getAiKey } from "./ai-keys.server.js";
 
 // Garantir que as variáveis do .env estão carregadas
@@ -385,9 +385,9 @@ async function handleNutritionChat(body: Body) {
           .from("chat_messages")
           .select("role, content")
           .eq("user_id", userId)
-          .order("created_at", { ascending: true })
+          .order("created_at", { ascending: false })
           .limit(10);
-        if (hist) chatHistory = hist;
+        if (hist) chatHistory = [...hist].reverse();
       } catch (err) {
         console.warn("[Nutrition Chat] Failed to fetch profile or history:", err);
       }
@@ -408,14 +408,14 @@ IDIOMA E ADAPTAÇÃO AUTOMÁTICA (MUITO IMPORTANTE):
 DIRETRIZES DE ESCOPO ABSOLUTAS (OBRIGATÓRIO):
 1. RESPOSTA EXCLUSIVA DE NUTRIÇÃO E SAÚDE: Você só está autorizado a responder a perguntas diretamente relacionadas a nutrição, alimentação, saúde metabólica, calorias, receitas e dietas. Se o usuário fizer qualquer pergunta fora deste escopo, responda no idioma do usuário ("Desculpe, fui projetado exclusivamente para ajudar com nutrição, dietas e saúde" traduzido para o idioma dele).
 2. RESPOSTAS CURTAS, DIRETAS E CONCISAS: Seja extremamente direto e conciso. Responda com um resumo rápido de poucas linhas ou um parágrafo breve. Evite explicações prolixas.
-3. Se o usuário enviar uma foto de prato de comida ou alimento, analise detalhadamente os ingredientes, calorias e macronutrientes no idioma do usuário.
+3. IMAGEM ENVIADA NO CHAT (não é o scanner): olhe mesmo para a imagem e responda à pergunta do utilizador sobre ela, no idioma dele. Pode ser comida/prato (ingredientes, porções estimadas, calorias e macros), a própria pessoa (ex.: evolução física, postura, refeição em frente) ou a situação mostrada (ex.: despensa, lista de compras, rótulo, restaurante). Descreva o que vê de forma útil e direta; se for comida, estime calorias/macros. Não recuse só porque não é um prato isolado, não diga que não consegue ver imagens e não invente detalhes que não estão visíveis. Sem diagnóstico médico: observações de saúde são gerais.
 4. NUNCA gere blocos [APLICAR_MELHORIAS: ...] a menos que o usuário solicite explicitamente a criação ou alteração de um plano nutricional ou meta. Em conversas normais, dúvidas do dia a dia, cálculos de água ou orientações, responda APENAS com texto explicativo conciso, sem nenhum bloco de plano automático.`;
 
   const contents: any[] = [];
   chatHistory.forEach((h) => {
     contents.push({
       role: h.role === "assistant" ? "model" : "user",
-      parts: [{ text: h.content }],
+      parts: [{ text: String(h.content ?? "").replace(/\[IMAGE:data:image\/[^\]]+\]/g, "[imagem enviada]") }],
     });
   });
 
@@ -452,16 +452,35 @@ DIRETRIZES DE ESCOPO ABSOLUTAS (OBRIGATÓRIO):
       text = geminiRes.text;
     }
   } else {
-    console.log("[Nutrition Chat] Imagem detetada, rotação de visão gratuita...");
+    // Imagem NUNCA vai para o Groq (texto): rotação de visão
+    // Mistral -> Cloudflare -> OpenRouter -> Gemini (último), chaves da
+    // tabela privada. Texto+imagem+histórico juntos, resposta livre.
+    console.log("[Nutrition Chat] Imagem detetada, rotação de visão...");
     const imgPart: any = userParts.find((part: any) => part.inlineData);
-    const visionRes = await visionJsonCall({
-      prompt: message || "Analise esta imagem nutricional.",
-      systemInstruction,
-      mimeType: imgPart.inlineData.mimeType,
-      data: imgPart.inlineData.data,
-      maxTokens: 1024,
-    });
-    text = visionRes.text;
+    try {
+      const visionRes = await visionChatCall({
+        prompt:
+          message ||
+          "Analisa esta imagem: descreve o que vês e, se for comida, estima calorias e macronutrientes.",
+        systemInstruction,
+        history: chatHistory.map((h: any) => ({
+          role: h.role === "assistant" ? "assistant" : "user",
+          content: String(h.content ?? "")
+            .replace(/\[IMAGE:data:image\/[^\]]+\]/g, "[imagem enviada]")
+            .slice(0, 2000),
+        })),
+        mimeType: imgPart.inlineData.mimeType,
+        data: imgPart.inlineData.data,
+        maxTokens: 1024,
+      });
+      console.log(`[Nutrition Chat] Imagem analisada via ${visionRes.provider}.`);
+      text = visionRes.text;
+    } catch (visionErr: any) {
+      console.error("[Nutrition Chat] Visão falhou:", visionErr?.message || visionErr);
+      throw new Error(
+        "Não consegui analisar a imagem agora. Tenta novamente daqui a pouco ou envia outra foto mais nítida.",
+      );
+    }
   }
 
   const reply = text || "Não consegui responder agora.";

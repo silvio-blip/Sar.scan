@@ -54,7 +54,7 @@ export function MultiFoodModal({
   const nutrientBlocks = [
     {
       key: "cal",
-      label: t("home.caloriesToday"),
+      label: t("home.calories"),
       unit: " kcal",
       Icon: Flame,
       color: "text-orange-400",
@@ -103,6 +103,16 @@ export function MultiFoodModal({
   };
   const remove = (idx: number) => setList((prev) => prev.filter((_, i) => i !== idx));
 
+  const negativeFeedback =
+    !!feedbackMeta &&
+    /nenhum alimento|não foi detectado|nao foi detectado|no food|not detected|aucun aliment/i.test(
+      feedbackMeta,
+    );
+  const shownFeedback =
+    list.length > 0 && negativeFeedback
+      ? `${t("scanner.recentScans")}: ${list.map((i) => translateFoodName(i.nome, lang)).join(", ")}.`
+      : feedbackMeta;
+
   const total = list.reduce(
     (a, i) => ({
       cal: a.cal + i.cal * i.porcoes,
@@ -136,7 +146,7 @@ export function MultiFoodModal({
       ariaLabel={t("scanner.recentScans")}
       closeLabel={t("common.close")}
       panelClassName="max-w-md rounded-[28px]"
-      contentClassName="glass-card max-h-[92dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[28px] shadow-[0_28px_70px_rgba(0,0,0,0.18)]"
+      contentClassName="bg-white/[0.92] text-zinc-900 max-h-[92dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[28px] shadow-[0_28px_70px_rgba(0,0,0,0.28)]"
     >
       {(requestClose) => (
         <div className="p-4 sm:p-5 space-y-4">
@@ -153,14 +163,14 @@ export function MultiFoodModal({
           <p className="sr-only">{t("scanner.calibrateHandDesc")}</p>
 
           {photo && (
-            <div className="relative rounded-2xl overflow-hidden border border-border">
-              <img src={photo} alt="scan" className="w-full h-36 object-cover" />
+            <div className="relative rounded-2xl overflow-hidden">
+              <img src={photo} alt="scan" decoding="async" className="w-full h-36 object-cover" />
               <div className="absolute inset-0 bg-gradient-to-t from-background/85 to-transparent" />
             </div>
           )}
 
-          {feedbackMeta && (
-            <div className="rounded-2xl border border-primary/20 bg-primary/5 p-3.5 space-y-2 shadow-sm">
+          {shownFeedback && (
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-bold text-primary tracking-wide uppercase">
                   <SarAiAvatar size={24} className="shrink-0" /> {t("scanner.detected")}
@@ -184,15 +194,15 @@ export function MultiFoodModal({
                   )}
                 </Button>
               </div>
-              <p className="text-xs text-foreground/90 leading-relaxed font-medium">
-                {feedbackMeta}
+              <p className="text-[13px] text-zinc-800 leading-relaxed font-medium">
+                {shownFeedback}
               </p>
             </div>
           )}
 
-          <div className="space-y-3">
+          <div className="space-y-4">
             {list.map((it, idx) => (
-              <div key={idx} className="rounded-2xl border border-border bg-card/65 p-3 space-y-3">
+              <div key={idx} className="space-y-3 border-t border-zinc-900/[0.07] pt-4 first:border-t-0 first:pt-0">
                 <div className="flex gap-3 items-center">
                   <FoodImage
                     src={it.foto_url}
@@ -217,20 +227,20 @@ export function MultiFoodModal({
                   </Button>
                 </div>
 
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-4 divide-x divide-zinc-900/[0.07]">
                   {nutrientBlocks.map(({ key, label, unit, Icon, color }) => {
                     const v = (it as Record<string, unknown>)[key] as number;
                     return (
                       <div
                         key={key}
-                        className="rounded-xl bg-background/55 border border-border p-1.5 sm:p-2 text-center"
+                        className="px-1 py-1 text-center"
                       >
                         <Icon className={`size-3 mx-auto mb-0.5 ${color}`} />
                         <div className="text-xs sm:text-sm font-bold">
                           {Math.round(v * it.porcoes)}
                           {unit}
                         </div>
-                        <div className="text-[9px] text-muted-foreground uppercase tracking-[0.1em] truncate mt-0.5">
+                        <div className="text-[9px] sm:text-[10px] text-zinc-500 uppercase tracking-tight whitespace-nowrap mt-0.5">
                           {label}
                         </div>
                       </div>
@@ -238,7 +248,7 @@ export function MultiFoodModal({
                   })}
                 </div>
 
-                <div className="flex items-center justify-between bg-background/60 rounded-2xl p-1.5">
+                <div className="flex items-center justify-between border-y border-zinc-900/[0.07] py-1">
                   <Button
                     size="icon"
                     variant="ghost"
@@ -263,11 +273,11 @@ export function MultiFoodModal({
             ))}
           </div>
 
-          <div className="rounded-2xl border border-border bg-card/70 p-3">
+          <div className="border-t border-zinc-900/[0.08] pt-3">
             <div className="text-[10px] text-muted-foreground uppercase tracking-[0.22em] mb-2 text-center">
               {t("diario.mealDetails")}
             </div>
-            <div className="grid grid-cols-4 gap-2 text-center">
+            <div className="grid grid-cols-4 divide-x divide-zinc-900/[0.07] text-center">
               {nutrientBlocks.map(({ key, label, unit, Icon, color }) => {
                 const v = (total as Record<string, number>)[key];
                 return (
@@ -277,7 +287,7 @@ export function MultiFoodModal({
                       {Math.round(v)}
                       {unit}
                     </div>
-                    <div className="text-[9px] sm:text-[10px] text-muted-foreground uppercase tracking-[0.1em] truncate">
+                    <div className="text-[9px] sm:text-[10px] text-zinc-500 uppercase tracking-tight whitespace-nowrap">
                       {label}
                     </div>
                   </div>

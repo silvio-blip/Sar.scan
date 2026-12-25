@@ -53,7 +53,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
   const BLOCKS = [
     {
       key: "cal",
-      label: t("home.caloriesToday"),
+      label: t("home.calories"),
       unit: " kcal",
       Icon: Flame,
       color: "text-accent",
@@ -228,7 +228,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
       ariaLabel={displayedFoodName || t("scanner.adjust")}
       closeLabel={t("common.close")}
       panelClassName="max-w-sm rounded-[32px]"
-      contentClassName="max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-foreground shadow-[0_28px_70px_rgba(0,0,0,0.18)]"
+      contentClassName="bg-white/[0.92] max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-zinc-900 shadow-[0_28px_70px_rgba(0,0,0,0.28)]"
     >
       {(requestClose) => {
         const handleAdd = async () => {
@@ -338,7 +338,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                 </h3>
               </div>
 
-              <div className="flex items-center justify-between rounded-[24px] bg-secondary border border-border p-2 text-foreground">
+              <div className="flex items-center justify-between border-y border-zinc-900/[0.07] py-1 text-zinc-900">
                 <Button
                   size="icon"
                   variant="ghost"
@@ -365,27 +365,21 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                 </Button>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 text-foreground">
+              <div className="grid grid-cols-4 divide-x divide-zinc-900/[0.07] text-zinc-900">
                 {BLOCKS.map(({ key, label, unit, Icon, color }) => {
                   const v = (shownFood as Record<string, unknown>)[key] as number;
                   return (
                     <div
                       key={key}
-                      className="rounded-[24px] border border-border/80 bg-secondary/30 p-4 group transition-colors hover:bg-secondary/50"
+                      className="px-1 py-1 text-center"
                     >
-                      <div className="flex items-center gap-3">
-                        <div className="size-10 rounded-2xl bg-secondary flex items-center justify-center shrink-0">
-                          <Icon className={`size-5 ${color}`} strokeWidth={2.5} />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground truncate">
-                            {label}
-                          </div>
-                          <div className="font-display font-black text-lg tabular-nums tracking-tight text-foreground group-hover:scale-105 transition-transform origin-left">
-                            {Math.round(v * porcoes)}
-                            {unit}
-                          </div>
-                        </div>
+                      <Icon className={`size-4 mx-auto mb-1 ${color}`} strokeWidth={2.5} />
+                      <div className="font-display font-black text-sm sm:text-base tabular-nums tracking-tight">
+                        {Math.round(v * porcoes)}
+                        {unit}
+                      </div>
+                      <div className="text-[9px] sm:text-[10px] font-medium uppercase tracking-tight text-zinc-500 whitespace-nowrap">
+                        {label}
                       </div>
                     </div>
                   );

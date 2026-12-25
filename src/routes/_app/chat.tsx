@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useRouter, useNavigate } from "@tanstack/react-router";
-import { useState, useEffect, useRef, useCallback, memo, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, memo, useMemo, lazy, Suspense } from "react";
 
-import ChatMarkdown from "@/components/chat-markdown";
+// react-markdown+remark fora do chunk do chat: abre instantâneo, markdown entra a seguir (fallback = texto).
+const ChatMarkdown = lazy(() => import("@/components/chat-markdown"));
 import { useAuth } from "@/lib/auth-context";
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
@@ -32,6 +33,8 @@ import { SarAiAvatar } from "@/components/sar-ai-avatar";
 import { motion } from "motion/react";
 import { toast } from "@/lib/toast";
 import { dissolveElement } from "@/lib/dissolve-particles";
+import { optimizeImageForUpload } from "@/lib/image-optimizer";
+import { safeFetchJson } from "@/lib/safe-fetch";
 import {
   Dialog,
   DialogContent,
@@ -138,7 +141,9 @@ const ChatMessageItem = memo(function ChatMessageItem({
         ) : (
           <div className="space-y-3">
             <div className="prose prose-sm max-w-none prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-black prose-ul:my-1 prose-li:my-0.5 prose-strong:text-black prose-a:text-primary">
-              <ChatMarkdown>{cleanContent}</ChatMarkdown>
+              <Suspense fallback={<p className="whitespace-pre-wrap">{cleanContent}</p>}>
+                <ChatMarkdown>{cleanContent}</ChatMarkdown>
+              </Suspense>
             </div>
 
             {plan && (
@@ -541,20 +546,30 @@ export function ChatPage() {
   const [selectedImageMime, setSelectedImageMime] = useState<string>("image/jpeg");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    if (fileInputRef.current) fileInputRef.current.value = "";
     if (!file) return;
-    if (file.type !== "image/png" && file.type !== "image/jpeg") {
+    if (!file.type.startsWith("image/")) {
       toast.error(t("chat.imageFormatError"));
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setSelectedImage(reader.result as string);
-      setSelectedImageMime(file.type);
-    };
-    reader.readAsDataURL(file);
-    if (fileInputRef.current) fileInputRef.current.value = "";
+    // Comprime ANTES de enviar: foto crua da câmara (vários MB em base64)
+    // rebentava o limite da plataforma (413 "Request Entity Too Large"
+    // em texto, que depois falhava o parse JSON no cliente).
+    try {
+      const optimized = await optimizeImageForUpload(file, {
+        maxWidth: 1024,
+        maxHeight: 1024,
+        quality: 0.7,
+        mimeType: "image/jpeg",
+      });
+      if (!optimized) throw new Error("empty");
+      setSelectedImage(optimized);
+      setSelectedImageMime("image/jpeg");
+    } catch {
+      toast.error(t("chat.imageTooLarge"));
+    }
   };
 
   const scrollToBottom = () => {
@@ -614,7 +629,7 @@ export function ChatPage() {
 
     try {
       const bodyPayload: any = {
-        message: text || "Analise esta imagem de prato ou alimento.",
+        message: text || "Analisa esta imagem: descreve o que vês e, se for comida, estima calorias e macronutrientes.",
         user_id: user.id,
       };
       if (imgToSend) {
@@ -622,7 +637,9 @@ export function ChatPage() {
         bodyPayload.imageMimeType = mimeToSend;
       }
 
-      const response = await fetch(getApiUrl("/api/edge"), {
+      // safeFetchJson nunca rebenta com texto/HTML do servidor (ex. 413
+      // da plataforma): devolve erro amigável em vez de "Unexpected token".
+      const { ok, status, data, error } = await safeFetchJson<any>(getApiUrl("/api/edge"), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
         body: JSON.stringify({
@@ -631,9 +648,10 @@ export function ChatPage() {
         }),
       });
 
-      const data = await response.json();
-      if (!response.ok || data.error) {
-        throw new Error(data.error ?? "Erro ao processar resposta da IA.");
+      if (!ok || data?.error) {
+        throw new Error(
+          status === 413 ? t("chat.imageTooLarge") : (data?.error ?? error ?? "Erro ao processar resposta da IA."),
+        );
       }
 
       if (!isAdmin) refetchUsage();
@@ -994,7 +1012,7 @@ export function ChatPage() {
               <div className="flex items-center gap-2">
                 <input
                   type="file"
-                  accept="image/png, image/jpeg"
+                  accept="image/*"
                   ref={fileInputRef}
                   className="hidden"
                   onChange={handleImageSelect}

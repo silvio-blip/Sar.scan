@@ -16,16 +16,39 @@ export function PlanetBackground() {
     const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
     if (reduced || saveData) return;
     let alive = true;
-    // Chunk separado: só descarrega nas páginas de autenticação.
-    import("@/lib/planet-loop-mp4")
-      .then((m) => { if (alive) setSrc(m.default); })
-      .catch(() => { /* fica a imagem */ });
-    return () => { alive = false; };
+    // Chunk separado, carregado em idle: não compete com o primeiro
+    // render/login; poster cobre até o vídeo entrar.
+    const load = () =>
+      import("@/lib/planet-loop-mp4")
+        .then((m) => { if (alive) setSrc(m.default); })
+        .catch(() => { /* fica a imagem */ });
+    const ric = (window as any).requestIdleCallback as
+      | ((cb: () => void, o?: object) => number)
+      | undefined;
+    const idleId = ric ? ric(load, { timeout: 1200 }) : window.setTimeout(load, 350);
+    return () => {
+      alive = false;
+      if (ric) (window as any).cancelIdleCallback?.(idleId);
+      else window.clearTimeout(idleId);
+    };
   }, []);
 
   useEffect(() => {
-    if (ready) videoRef.current?.play().catch(() => { /* autoplay bloqueado: poster fica */ });
-  }, [ready]);
+    const v = videoRef.current;
+    if (!v || !ready) return;
+    const sync = () => {
+      if (document.hidden) v.pause();
+      else v.play().catch(() => { /* autoplay bloqueado: poster fica */ });
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    const io = new IntersectionObserver(
+      ([e]) => { if (e.isIntersecting && !document.hidden) sync(); else v.pause(); },
+      { threshold: 0.05 },
+    );
+    io.observe(v);
+    return () => { document.removeEventListener("visibilitychange", sync); io.disconnect(); };
+  }, [ready, src]);
 
   return (
     <>
@@ -46,7 +69,7 @@ export function PlanetBackground() {
           muted
           loop
           playsInline
-          preload="auto"
+          preload="metadata"
           aria-hidden="true"
           onCanPlay={() => setReady(true)}
           className="absolute inset-0 h-full w-full object-cover transition-opacity duration-700"

@@ -6,7 +6,7 @@ import {
   Navigate,
   useRouter,
 } from "@tanstack/react-router";
-import { useEffect, useRef, Suspense } from "react";
+import { useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
@@ -394,12 +394,45 @@ function AppLayout() {
 
   usePrefetchPopularFoods(!!user && !!profile?.onboarding_done);
 
+  // Prefetch em idle de TODAS as abas (uma a uma, sem competir com o
+  // render/scroll): clicar numa aba já tem o chunk parseado = troca
+  // instantânea. Save-data/ligação lenta: não pré-carrega nada.
   useEffect(() => {
-    const t = setTimeout(() => {
-      router.preloadRoute({ to: "/buscar" }).catch(() => {});
-    }, 200);
-    return () => clearTimeout(t);
-  }, [router]);
+    if (!user) return;
+    const conn = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? "")) return;
+    let cancelled = false;
+    const routes = ["/buscar", "/scanner", "/chat", "/diario", "/perfil", "/premium"] as const;
+    const ric = (window as any).requestIdleCallback as ((cb: () => void, o?: object) => number) | undefined;
+    const idle = (fn: () => void) => (ric ? ric(fn, { timeout: 2500 }) : window.setTimeout(fn, 600));
+    let i = 0;
+    const next = () => {
+      if (cancelled || i >= routes.length) return;
+      const to = routes[i++];
+      if (to !== loc.pathname)
+        router.preloadRoute({ to }).catch(() => {}).finally(() => { if (!cancelled) idle(next); });
+      else idle(next);
+    };
+    const start = idle(next);
+    // Aquecer o vidro do popup (parse/compile WebGL) em idle: o 1.º modal
+    // abre sem pagar esse custo no clique.
+    const warm = idle(() => { import("@/components/liquid-glass/glass-popup").catch(() => {}); });
+    return () => {
+      cancelled = true;
+      if (ric) { (window as any).cancelIdleCallback?.(start); (window as any).cancelIdleCallback?.(warm); }
+      else { window.clearTimeout(start); window.clearTimeout(warm); }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, !!user]);
+
+  // Aba otimista: a bolha move-se no clique, sem esperar pelo chunk/loader.
+  const [optimisticTab, setOptimisticTab] = useState<string | null>(null);
+  useEffect(() => { setOptimisticTab(null); }, [loc.pathname]);
+  const tabItems = useMemo(
+    () => tabs.map(({ to, label, Icon }) => ({ value: to, label, icon: <Icon className="size-[22px]" strokeWidth={2.2} /> })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [t],
+  );
 
   if (!loading && !user) return <Navigate to="/login" />;
   if (profile && !profile.onboarding_done) return <Navigate to="/onboarding" />;
@@ -482,8 +515,16 @@ function AppLayout() {
             texto a subir, borda inferior sempre fixa. */}
         <div
           ref={navWrapRef}
-          onPointerDownCapture={() => {
+          onPointerDownCapture={(e) => {
             navHeldRef.current = true;
+            // Preload já no toque (antes do clique soltar): ganha ~100ms.
+            const tabEl = (e.target as HTMLElement).closest?.("[role='tab']");
+            const wrap = navWrapRef.current;
+            if (tabEl && wrap) {
+              const idx = [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement);
+              const to = tabs[idx]?.to;
+              if (to && to !== loc.pathname) router.preloadRoute({ to }).catch(() => {});
+            }
           }}
           onFocusCapture={() => {
             // Teclado na barra: labels sempre visíveis.
@@ -492,7 +533,7 @@ function AppLayout() {
               applyNavProgress(0);
             }
           }}
-          className="origin-bottom transform-gpu will-change-transform"
+          className="origin-bottom transform-gpu"
           style={{ ["--tab-bar-accent" as string]: "#2E4A3B" }}
         >
           <GlassTabBar
@@ -501,9 +542,9 @@ function AppLayout() {
             lens="liquid"
             tint={0.45}
             blur={0}
-            value={currentTabIdx === -1 ? tabs[2].to : tabs[currentTabIdx].to}
-            onValueChange={(to) => { if (to !== loc.pathname) navigate({ to }); }}
-            items={tabs.map(({ to, label, Icon }) => ({ value: to, label, icon: <Icon className="size-[22px]" strokeWidth={2.2} /> }))}
+            value={(optimisticTab ?? (currentTabIdx === -1 ? tabs[2].to : tabs[currentTabIdx].to)) as (typeof tabs)[number]["to"]}
+            onValueChange={(to) => { if (to !== loc.pathname) { setOptimisticTab(to); navigate({ to }); } }}
+            items={tabItems}
           />
         </div>
       </motion.nav>
