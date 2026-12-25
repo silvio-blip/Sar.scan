@@ -178,12 +178,14 @@ export function PullHandVideo({
 
 // Gravidade/profundidade dos elementos (prévia aprovada): cada elemento
 // tem a sua mola — frente/topo (f=1) move mais rápido e para primeiro,
-// baixo/atrás (f→0,78) move mais lento, atrasa e assenta depois com
+// baixo/atrás (f→0,62) move mais lento, atrasa (fase) e assenta depois com
 // ligeiro bounce como se batesse no de cima. Posição limitada ao
 // deslocamento da mão: nenhum elemento ultrapassa a mão/tecido.
 type GravEl = {
   el: HTMLElement;
   f: number;
+  depth: number; // 0 topo/frente .. 1 fundo/atrás
+  delayMs: number; // atraso de fase: topo reage já, fundo depois
   pos: number;
   vel: number;
   origTransform: string;
@@ -215,7 +217,12 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
     const weight = Math.min(Math.max((r.width * r.height) / (360 * 220), 0.55), 2.4);
     return {
       el,
-      f: 1 - 0.26 * depth,
+      // Diferença clara (referência): topo move quase tudo, fundo ~62%.
+      f: 1 - 0.38 * depth,
+      depth,
+      // Fase: fundo começa ~110ms depois do topo — quando o topo já
+      // desce/assenta, o fundo ainda está a subir (efeito dinâmico).
+      delayMs: depth * 110,
       pos: 0,
       vel: 0,
       origTransform: el.style.transform,
@@ -283,7 +290,7 @@ export function PageElastic({
   const [skeletonVisible, setSkeletonVisible] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const gravRef = useRef<GravEl[]>([]);
-  const physRef = useRef<{ on: boolean; last: number }>({ on: false, last: 0 });
+  const physRef = useRef<{ on: boolean; last: number; hist: { t: number; v: number }[] }>({ on: false, last: 0, hist: [] });
   const gestureActiveRef = useRef(false);
 
   // Transform da página como na prévia: translateY(D*0,86) + scale de
@@ -316,24 +323,42 @@ export function PageElastic({
       const dt = Math.min((now - physRef.current.last) / 1000 || 0.016, 0.033);
       physRef.current.last = now;
       const targetD = y.get();
+      // Histórico do alvo para o atraso de fase por profundidade.
+      const hist = physRef.current.hist;
+      hist.push({ t: now, v: targetD });
+      while (hist.length > 2 && now - hist[0].t > 320) hist.shift();
+      const delayedTarget = (delayMs: number) => {
+        const at = now - delayMs;
+        let v = hist[0]?.v ?? targetD;
+        for (const h of hist) { if (h.t <= at) v = h.v; else break; }
+        return v;
+      };
       let moving = false;
       for (const g of gravRef.current) {
         // Gravidade/peso: frente rígida e quase criticamente amortecida
         // (chega e para primeiro); atrás mais macia/pesada e subamortecida
         // (atrasa, passa um pouco e assenta depois, como peso real).
-        const stiffness = (55 + 235 * g.f) / g.weight;
-        const dampingRatio = 0.52 + 0.48 * g.f; // frente ~1, trás ~0,65
+        const stiffness = (42 + 258 * g.f) / g.weight;
+        // Todos subamortecidos q.b. para passar um bocadinho do sítio e
+        // descer/assentar; frente menos (para primeiro), trás mais.
+        const dampingRatio = 0.5 + 0.24 * g.f; // frente ~0,74, trás ~0,65
+        const gTarget = g.f * delayedTarget(g.delayMs);
         const damping = 2 * Math.sqrt(stiffness * g.weight) * dampingRatio;
         // Subpassos: estável mesmo com frame lento, sem saltos.
         const steps = 3;
         const h = dt / steps;
         for (let i = 0; i < steps; i++) {
-          const acc = (stiffness * (g.f * targetD - g.pos) - damping * g.vel) / g.weight;
+          const acc = (stiffness * (gTarget - g.pos) - damping * g.vel) / g.weight;
           g.vel = Math.max(-1400, Math.min(1400, g.vel + acc * h));
           g.pos += g.vel * h;
-          // Nunca ultrapassa a mão/página, em nenhuma direção.
-          if (targetD > 0) g.pos = Math.min(g.pos, targetD);
-          else if (targetD < 0) g.pos = Math.max(g.pos, targetD);
+          // Passa só um bocadinho do sítio (overshoot natural da
+          // referência: sobe ligeiramente além e desce), nunca muito:
+          // teto suave de 7-15px além do alvo/página, conforme fundo.
+          const over = 7 + 8 * g.depth;
+          const hi = Math.max(0, targetD) + over;
+          const lo = Math.min(0, targetD) - over;
+          if (g.pos > hi) { g.pos = hi; g.vel = Math.min(g.vel, 0); }
+          else if (g.pos < lo) { g.pos = lo; g.vel = Math.max(g.vel, 0); }
         }
         g.el.style.willChange = "transform";
         const offset = g.pos - targetD * 0.86;
@@ -341,7 +366,7 @@ export function PageElastic({
         g.el.style.transform = g.origTransform
           ? `${g.origTransform} translateY(${offset.toFixed(2)}px)`
           : `translateY(${offset.toFixed(2)}px)`;
-        if (Math.abs(g.f * targetD - g.pos) > 0.05 || Math.abs(g.vel) > 0.5)
+        if (Math.abs(gTarget - g.pos) > 0.05 || Math.abs(g.vel) > 0.5)
           moving = true;
       }
       if (moving || refreshingRef.current || gestureActiveRef.current) {
