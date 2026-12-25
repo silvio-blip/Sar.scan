@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { loadEnv } from "./env-loader.server.js";
 import { generateContentWithOptimalModel } from "./gemini-client.server.js";
+import { getAiKey } from "./ai-keys.server.js";
 
 loadEnv();
 
@@ -96,63 +97,63 @@ async function openAiCompatibleVision(opts: {
 
 interface Provider {
   name: string;
-  model: () => string;
-  configured: () => boolean;
+  model: () => Promise<string>;
+  configured: () => Promise<boolean>;
   call: (params: VisionCallParams) => Promise<string>;
 }
 
 const providers: Provider[] = [
   {
     name: "mistral",
-    model: () => cleanKey(process.env.MISTRAL_VISION_MODEL) || "mistral-small-latest",
-    configured: () => !!cleanKey(process.env.MISTRAL_API_KEY),
-    call: (params) =>
+    model: async () => (await getAiKey("MISTRAL_VISION_MODEL")) || "mistral-small-latest",
+    configured: async () => !!(await getAiKey("MISTRAL_API_KEY")),
+    call: async (params) =>
       openAiCompatibleVision({
         url: "https://api.mistral.ai/v1/chat/completions",
-        apiKey: cleanKey(process.env.MISTRAL_API_KEY)!,
-        model: cleanKey(process.env.MISTRAL_VISION_MODEL) || "mistral-small-latest",
+        apiKey: (await getAiKey("MISTRAL_API_KEY"))!,
+        model: (await getAiKey("MISTRAL_VISION_MODEL")) || "mistral-small-latest",
         params,
       }),
   },
   {
     name: "cloudflare",
-    model: () =>
-      cleanKey(process.env.CLOUDFLARE_VISION_MODEL) ||
+    model: async () =>
+      (await getAiKey("CLOUDFLARE_VISION_MODEL")) ||
       "@cf/meta/llama-3.2-11b-vision-instruct",
-    configured: () =>
-      !!cleanKey(process.env.CLOUDFLARE_API_TOKEN) &&
-      !!cleanKey(process.env.CLOUDFLARE_ACCOUNT_ID),
-    call: (params) =>
+    configured: async () =>
+      !!(await getAiKey("CLOUDFLARE_API_TOKEN")) &&
+      !!(await getAiKey("CLOUDFLARE_ACCOUNT_ID")),
+    call: async (params) =>
       openAiCompatibleVision({
-        url: `https://api.cloudflare.com/client/v4/accounts/${cleanKey(
-          process.env.CLOUDFLARE_ACCOUNT_ID,
+        url: `https://api.cloudflare.com/client/v4/accounts/${await getAiKey(
+          "CLOUDFLARE_ACCOUNT_ID",
         )}/ai/v1/chat/completions`,
-        apiKey: cleanKey(process.env.CLOUDFLARE_API_TOKEN)!,
+        apiKey: (await getAiKey("CLOUDFLARE_API_TOKEN"))!,
         model:
-          cleanKey(process.env.CLOUDFLARE_VISION_MODEL) ||
+          (await getAiKey("CLOUDFLARE_VISION_MODEL")) ||
           "@cf/meta/llama-3.2-11b-vision-instruct",
         params,
       }),
   },
   {
     name: "openrouter",
-    model: () =>
-      cleanKey(process.env.OPENROUTER_VISION_MODEL) || "google/gemma-3-27b-it:free",
-    configured: () => !!cleanKey(process.env.OPENROUTER_API_KEY),
-    call: (params) =>
+    model: async () =>
+      (await getAiKey("OPENROUTER_VISION_MODEL")) || "google/gemma-3-27b-it:free",
+    configured: async () => !!(await getAiKey("OPENROUTER_API_KEY")),
+    call: async (params) =>
       openAiCompatibleVision({
         url: "https://openrouter.ai/api/v1/chat/completions",
-        apiKey: cleanKey(process.env.OPENROUTER_API_KEY)!,
+        apiKey: (await getAiKey("OPENROUTER_API_KEY"))!,
         model:
-          cleanKey(process.env.OPENROUTER_VISION_MODEL) || "google/gemma-3-27b-it:free",
+          (await getAiKey("OPENROUTER_VISION_MODEL")) || "google/gemma-3-27b-it:free",
         params,
         extraHeaders: { "X-Title": "Sar Scan" },
       }),
   },
   {
     name: "gemini",
-    model: () => "gemini (rotação interna)",
-    configured: () => !!cleanKey(process.env.GEMINI_API_KEY),
+    model: async () => "gemini (rotação interna)",
+    configured: async () => !!(await getAiKey("GEMINI_API_KEY")),
     call: async (params) => {
       const { response } = await generateContentWithOptimalModel({
         contents: [
@@ -188,7 +189,7 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
 
   const errors: string[] = [];
   for (const provider of providers) {
-    if (!provider.configured()) continue;
+    if (!(await provider.configured())) continue;
     const until = cooldownUntil.get(provider.name) ?? 0;
     if (Date.now() < until) {
       errors.push(`${provider.name}: em cooldown`);
@@ -196,7 +197,8 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
     }
     try {
       const text = await provider.call(params);
-      console.log(`[AI Rotation] Scan via ${provider.name} (${provider.model()})`);
+      const modelName = await provider.model();
+      console.log(`[AI Rotation] Scan via ${provider.name} (${modelName})`);
       if (cache.size >= CACHE_MAX) {
         const oldest = cache.keys().next().value;
         if (oldest) cache.delete(oldest);
@@ -204,10 +206,10 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
       cache.set(cacheKey, {
         text,
         provider: provider.name,
-        model: provider.model(),
+        model: modelName,
         at: Date.now(),
       });
-      return { text, provider: provider.name, model: provider.model(), cached: false };
+      return { text, provider: provider.name, model: modelName, cached: false };
     } catch (err: any) {
       const msg = String(err?.message || err);
       errors.push(`${provider.name}: ${msg.slice(0, 160)}`);
@@ -221,6 +223,6 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
   throw new Error(
     errors.length
       ? `Todos os fornecedores de IA falharam (${errors.join(" | ")}). Tente novamente em alguns instantes.`
-      : "Nenhum fornecedor de IA configurado. Defina MISTRAL_API_KEY, CLOUDFLARE_API_TOKEN+CLOUDFLARE_ACCOUNT_ID, OPENROUTER_API_KEY ou GEMINI_API_KEY nas variáveis de ambiente do servidor.",
+      : "Nenhum fornecedor de IA configurado. Defina MISTRAL_API_KEY, CLOUDFLARE_API_TOKEN+CLOUDFLARE_ACCOUNT_ID, OPENROUTER_API_KEY ou GEMINI_API_KEY na tabela privada private.ai_provider_keys ou nas variáveis de ambiente do servidor.",
   );
 }

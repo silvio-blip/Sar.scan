@@ -1,5 +1,6 @@
 import { GoogleGenAI, type GenerateContentParameters } from "@google/genai";
 import { loadEnv } from "./env-loader.server.js";
+import { getAiKey } from "./ai-keys.server.js";
 
 loadEnv();
 
@@ -40,12 +41,12 @@ function cleanApiKey(val: string | undefined | null): string | null {
 }
 
 export async function getCleanGeminiApiKey(): Promise<string> {
-  // Segredo só de variável de ambiente do servidor (nunca app_settings/VITE_*).
-  const apiKey = cleanApiKey(process.env.GEMINI_API_KEY);
+  // Segredo da tabela privada (service-role) ou ambiente do servidor.
+  const apiKey = cleanApiKey(await getAiKey("GEMINI_API_KEY"));
 
   if (!apiKey) {
     throw new Error(
-      "Chave GEMINI_API_KEY não configurada. Defina-a nas variáveis de ambiente do servidor.",
+      "Chave GEMINI_API_KEY não configurada. Defina-a em private.ai_provider_keys ou nas variáveis de ambiente do servidor.",
     );
   }
   return apiKey;

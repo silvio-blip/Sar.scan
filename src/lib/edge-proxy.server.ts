@@ -6,6 +6,7 @@ import { GoogleGenAI } from "@google/genai";
 import { loadEnv } from "./env-loader.server.js";
 import { generateContentWithOptimalModel } from "./gemini-client.server.js";
 import { visionJsonCall } from "./ai-rotation.server.js";
+import { getAiKey } from "./ai-keys.server.js";
 
 // Garantir que as variáveis do .env estão carregadas
 loadEnv();
@@ -47,8 +48,7 @@ let _cachedKey: string | null = null;
 async function getGeminiKey() {
   if (_cachedKey) return _cachedKey;
 
-  // Segredo só de variável de ambiente do servidor (nunca app_settings/VITE_*).
-  const key = cleanApiKey(process.env.GEMINI_API_KEY);
+  const key = cleanApiKey(await getAiKey("GEMINI_API_KEY"));
   if (key) {
     _cachedKey = key;
     return key;
@@ -61,8 +61,7 @@ async function getGeminiKey() {
 }
 
 async function getGroqKey() {
-  const rawKey = process.env.GROQ_API_KEY;
-  return cleanApiKey(rawKey);
+  return cleanApiKey(await getAiKey("GROQ_API_KEY"));
 }
 
 let cachedGroqModels: { models: string[]; fetchedAt: number } | null = null;
