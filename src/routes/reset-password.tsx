@@ -1,13 +1,20 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import React, { useState, useEffect, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
 import { Loader2, Mail, Lock, ShieldAlert, KeyRound, Eye, EyeOff, CheckCircle } from "lucide-react";
 import { toast } from "sonner";
-import { SarLogo } from "@/components/sar-logo";
 import { motion, AnimatePresence } from "motion/react";
 
 export const Route = createFileRoute("/reset-password")({ component: ResetPage });
+
+// Mesma família visual da página inicial/login (Zerox, 2026-12-25):
+// fundo preto, planeta na metade superior a desvanecer para preto,
+// "Sar Scan" escrito letra a letra slow, elementos a encaixar um a um,
+// campos escuros translúcidos e botão principal pill. Só apresentação:
+// os 2 passos, o código de 15 caracteres e as chamadas à Edge Function
+// ficam exatamente como estavam.
+const PLANET_IMAGE = "/assets/planet-login.svg";
+const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 function ResetPage() {
   const nav = useNavigate();
@@ -103,209 +110,217 @@ function ResetPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center px-4 py-8 relative overflow-hidden">
-      {/* Decorative blobs */}
-      <div className="absolute top-[-10%] right-[-20%] w-[80vw] h-[80vw] sm:w-[50vw] sm:h-[50vw] rounded-full bg-primary/5 blur-[80px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] left-[-20%] w-[80vw] h-[80vw] sm:w-[50vw] sm:h-[50vw] rounded-full bg-accent/5 blur-[80px] pointer-events-none" />
-
+    <div className="relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-black text-white">
+      {/* Planeta na metade superior, a desvanecer para o preto do meio */}
       <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: "easeOut" }}
-        className="w-full max-w-md space-y-8 z-10"
+        aria-hidden="true"
+        initial={{ opacity: 0, scale: 1.08 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 2.4, ease: EASE }}
+        className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
-        {/* Logo and Greeting Header */}
-        <div className="flex flex-col items-center gap-6 text-center">
-          <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ delay: 0.15, duration: 0.5 }}
-            className="p-1"
+        <img
+          src={PLANET_IMAGE}
+          alt=""
+          className="h-full w-full object-cover"
+          style={{ objectPosition: "center top" }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black" />
+      </motion.div>
+
+      <main className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        {/* Planeta e meio livres */}
+        <div className="min-h-[22dvh] flex-1" />
+
+        {/* Título escrito à mão, letra a letra, slow */}
+        <header className="mb-8 text-center">
+          <h1
+            aria-label="Sar Scan"
+            className="text-5xl font-extrabold leading-none tracking-tight sm:text-6xl"
+            style={{ fontFamily: "'Plus Jakarta Sans', 'Montserrat', sans-serif" }}
           >
-            <SarLogo size="lg" align="center" />
-          </motion.div>
-          <div className="space-y-1">
-            <h2 className="text-xl font-display font-black tracking-tight text-primary">
+            {"Sar Scan".split("").map((ch, i) => (
+              <motion.span
+                key={i}
+                aria-hidden="true"
+                className="inline-block"
+                initial={{ opacity: 0, y: 14, rotate: -4, clipPath: "inset(0 100% 0 0)" }}
+                animate={{ opacity: 1, y: 0, rotate: 0, clipPath: "inset(0 0% 0 0)" }}
+                transition={{ duration: 0.9, delay: 0.5 + i * 0.22, ease: EASE }}
+              >
+                {ch === " " ? "\u00A0" : ch}
+              </motion.span>
+            ))}
+          </h1>
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 1.1, delay: 2.4, ease: EASE }}
+          >
+            <h2 className="mt-4 text-lg font-bold tracking-tight">
               {step === 1 ? "Inserir Código" : "Nova Senha"}
             </h2>
-            <p className="text-xs text-muted-foreground/80">
+            <p className="mt-1 text-sm font-medium text-white/55">
               {step === 1
                 ? "Digite o código de 15 dígitos enviado ao seu e-mail."
                 : "Selecione uma senha segura de acesso."}
             </p>
-          </div>
-        </div>
+            <p className="mt-3 text-[10px] font-bold uppercase tracking-[0.2em] text-white/35">
+              Verificação de Identidade
+            </p>
+          </motion.div>
+        </header>
 
-        {/* Visual separation badge */}
-        <div className="bg-secondary/20 ring-1 ring-border/30 rounded-[20px] p-3 text-center animate-in fade-in duration-300">
-          <span className="text-[10px] uppercase font-black tracking-widest text-primary/60 block">
-            Verificação de Identidade
-          </span>
-        </div>
-
-        {/* Credentials Form Box */}
-        <div className="bg-card border border-border/40 rounded-[32px] p-6 sm:p-8 shadow-xl glow-soft min-h-[220px] transition-all relative">
+        <div className="w-full max-w-sm">
           <AnimatePresence mode="wait">
             {step === 1 ? (
               <motion.form
                 key="step-code"
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 10 }}
-                transition={{ duration: 0.3 }}
+                initial={{ opacity: 0, y: 24 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={{ duration: 0.9, delay: 2.7, ease: EASE }}
                 onSubmit={onVerifyCode}
-                className="space-y-5"
+                className="space-y-3"
               >
-                {/* Email Field */}
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-2">
-                    E-mail do Utilizador
-                  </label>
-                  <div
-                    className={`${
-                      isEmailLocked
-                        ? "bg-secondary/20 border-border/30 cursor-not-allowed opacity-80"
-                        : "bg-secondary/40 border-border/50 focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/10"
-                    } border rounded-[18px] flex items-center gap-3.5 px-4.5 py-4 transition-all`}
-                  >
-                    <Mail className="size-4.5 text-primary/45 shrink-0" />
-                    <input
-                      type="email"
-                      required
-                      readOnly={isEmailLocked}
-                      value={email}
-                      onChange={(e) => !isEmailLocked && setEmail(e.target.value)}
-                      placeholder="Ex: joao@gmail.com"
-                      className={`flex-1 bg-transparent outline-none text-sm placeholder:text-muted-foreground/45 text-foreground font-medium ${
-                        isEmailLocked ? "cursor-not-allowed text-muted-foreground" : ""
-                      }`}
-                    />
-                  </div>
-                </div>
+                <label
+                  className={`flex items-center gap-3 rounded-2xl border px-4 py-3.5 backdrop-blur-md ${
+                    isEmailLocked
+                      ? "cursor-not-allowed border-white/10 bg-white/5 opacity-70"
+                      : "border-white/15 bg-white/10 focus-within:border-white/40"
+                  }`}
+                >
+                  <Mail className="size-4.5 shrink-0 text-white/50" />
+                  <input
+                    type="email"
+                    required
+                    readOnly={isEmailLocked}
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => !isEmailLocked && setEmail(e.target.value)}
+                    placeholder="Ex: joao@gmail.com"
+                    aria-label="E-mail do Utilizador"
+                    className={`w-full min-w-0 bg-transparent text-sm font-medium text-white outline-none placeholder:text-white/40 ${
+                      isEmailLocked ? "cursor-not-allowed text-white/60" : ""
+                    }`}
+                  />
+                </label>
 
-                {/* 15-character Secure Code */}
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-2">
-                    Código de Segurança
-                  </label>
-                  <div className="bg-secondary/40 border border-border/50 rounded-[18px] flex items-center gap-3.5 px-4.5 py-4 focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/10 transition-all">
-                    <ShieldAlert className="size-4.5 text-primary/45 shrink-0" />
-                    <input
-                      type="text"
-                      required
-                      maxLength={15}
-                      value={code}
-                      onChange={(e) => setCode(e.target.value)}
-                      placeholder="Insira o código de 15 dígitos"
-                      className="flex-1 bg-transparent outline-none text-sm font-mono tracking-widest placeholder:tracking-normal placeholder:font-sans placeholder:text-muted-foreground/45 text-foreground font-bold text-center uppercase"
-                    />
-                  </div>
-                </div>
+                <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40">
+                  <ShieldAlert className="size-4.5 shrink-0 text-white/50" />
+                  <input
+                    type="text"
+                    required
+                    maxLength={15}
+                    autoComplete="one-time-code"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="Insira o código de 15 dígitos"
+                    aria-label="Código de Segurança"
+                    className="w-full min-w-0 bg-transparent text-center font-mono text-sm font-bold uppercase tracking-widest text-white outline-none placeholder:font-sans placeholder:font-medium placeholder:normal-case placeholder:tracking-normal placeholder:text-white/40"
+                  />
+                </label>
 
-                {/* Submit Button */}
-                <Button
+                <button
                   type="submit"
                   disabled={loading}
-                  className="w-full h-14 mt-2 rounded-[22px] bg-primary text-primary-foreground hover:bg-primary/95 font-black tracking-[0.1em] text-[11px] shadow-md shadow-primary/10 transition-all duration-300 active:scale-98 flex items-center justify-center uppercase cursor-pointer"
+                  className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
                 >
                   {loading ? (
                     <Loader2 className="size-5 animate-spin" />
                   ) : (
                     <>
-                      <KeyRound className="size-4.5 mr-2 stroke-[2.5]" />
+                      <KeyRound className="size-4.5" />
                       Validar Código
                     </>
                   )}
-                </Button>
+                </button>
               </motion.form>
             ) : (
               <motion.form
                 key="step-password"
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 10 }}
-                transition={{ duration: 0.3 }}
+                initial={{ opacity: 0, y: 24 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={{ duration: 0.9, ease: EASE }}
                 onSubmit={onResetPassword}
-                className="space-y-5"
+                className="space-y-3"
               >
-                {/* New Password Field */}
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-2">
-                    Nova Senha
-                  </label>
-                  <div className="bg-secondary/40 border border-border/50 rounded-[18px] flex items-center gap-3.5 px-4.5 py-4 focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/10 transition-all">
-                    <Lock className="size-4.5 text-primary/45 shrink-0" />
-                    <input
-                      type={show ? "text" : "password"}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Mínimo 6 caracteres"
-                      className="flex-1 bg-transparent outline-none text-sm placeholder:text-muted-foreground/45 text-foreground font-medium"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShow(!show)}
-                      className="text-primary/40 hover:text-primary transition-colors focus:outline-none"
-                    >
-                      {show ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
-                    </button>
-                  </div>
-                </div>
+                <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40">
+                  <Lock className="size-4.5 shrink-0 text-white/50" />
+                  <input
+                    type={show ? "text" : "password"}
+                    required
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Mínimo 6 caracteres"
+                    aria-label="Nova Senha"
+                    className="w-full min-w-0 bg-transparent text-sm font-medium text-white outline-none placeholder:text-white/40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShow(!show)}
+                    aria-label={show ? "Ocultar senha" : "Mostrar senha"}
+                    className="shrink-0 text-white/50 transition hover:text-white"
+                  >
+                    {show ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
+                  </button>
+                </label>
 
-                {/* Confirm Password Field */}
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-2">
-                    Confirmar Nova Senha
-                  </label>
-                  <div className="bg-secondary/40 border border-border/50 rounded-[18px] flex items-center gap-3.5 px-4.5 py-4 focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/10 transition-all">
-                    <Lock className="size-4.5 text-primary/45 shrink-0" />
-                    <input
-                      type={show ? "text" : "password"}
-                      required
-                      value={confirm}
-                      onChange={(e) => setConfirm(e.target.value)}
-                      placeholder="Repita a nova senha"
-                      className="flex-1 bg-transparent outline-none text-sm placeholder:text-muted-foreground/45 text-foreground font-medium"
-                    />
-                  </div>
-                </div>
+                <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40">
+                  <Lock className="size-4.5 shrink-0 text-white/50" />
+                  <input
+                    type={show ? "text" : "password"}
+                    required
+                    autoComplete="new-password"
+                    value={confirm}
+                    onChange={(e) => setConfirm(e.target.value)}
+                    placeholder="Repita a nova senha"
+                    aria-label="Confirmar Nova Senha"
+                    className="w-full min-w-0 bg-transparent text-sm font-medium text-white outline-none placeholder:text-white/40"
+                  />
+                </label>
 
-                {/* Submit Button */}
-                <Button
+                <button
                   type="submit"
                   disabled={loading}
-                  className="w-full h-14 mt-2 rounded-[22px] bg-primary text-primary-foreground hover:bg-primary/95 font-black tracking-[0.1em] text-[11px] shadow-md shadow-primary/10 transition-all duration-300 active:scale-98 flex items-center justify-center uppercase cursor-pointer"
+                  className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
                 >
                   {loading ? (
                     <Loader2 className="size-5 animate-spin" />
                   ) : (
                     <>
-                      <CheckCircle className="size-4.5 mr-2 stroke-[2.5]" />
+                      <CheckCircle className="size-4.5" />
                       Salvar Nova Senha
                     </>
                   )}
-                </Button>
+                </button>
               </motion.form>
             )}
           </AnimatePresence>
-        </div>
 
-        {/* Footer info/Resend */}
-        {step === 1 && (
-          <div className="text-center pt-2 flex flex-col items-center gap-1.5 animate-in fade-in duration-300">
-            <p className="text-[10px] tracking-wide text-muted-foreground/65">
-              Não recebeu o código? Verifique sua caixa de spam ou tente reenviar.
-            </p>
-            <Link
-              to="/forgot-password"
-              className="text-[9px] font-black uppercase tracking-wider text-accent hover:underline"
+          {/* Reenvio do código, discreto, no fundo */}
+          {step === 1 && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 1.2, delay: 3.4, ease: "easeOut" }}
+              className="mt-7 flex flex-col items-center gap-1.5 text-center"
             >
-              Pedir novo código
-            </Link>
-          </div>
-        )}
-      </motion.div>
+              <p className="text-[11px] font-medium text-white/45">
+                Não recebeu o código? Verifique sua caixa de spam ou tente reenviar.
+              </p>
+              <Link
+                to="/forgot-password"
+                className="text-sm font-semibold text-white/70 underline-offset-4 transition hover:text-white hover:underline"
+              >
+                Pedir novo código
+              </Link>
+            </motion.div>
+          )}
+        </div>
+      </main>
     </div>
   );
 }

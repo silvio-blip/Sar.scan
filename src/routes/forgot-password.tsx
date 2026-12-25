@@ -1,15 +1,21 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import React, { useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
 import { Loader2, Mail, ArrowLeft, Send } from "lucide-react";
 import { toast } from "sonner";
-import { SarLogo } from "@/components/sar-logo";
 import { motion } from "motion/react";
 import { useTranslation } from "@/lib/strings";
 import { LanguageSelector } from "@/components/language-selector";
 
 export const Route = createFileRoute("/forgot-password")({ component: ForgotPage });
+
+// Mesma família visual da página inicial/login (Zerox, 2026-12-25):
+// fundo preto, planeta na metade superior a desvanecer para preto,
+// "Sar Scan" escrito letra a letra slow, elementos a encaixar um a um,
+// campo escuro translúcido e botão principal pill. Só apresentação:
+// a chamada à Edge Function e a navegação ficam exatamente como estavam.
+const PLANET_IMAGE = "/assets/planet-login.svg";
+const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 function ForgotPage() {
   const nav = useNavigate();
@@ -52,90 +58,134 @@ function ForgotPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center px-4 py-8 relative overflow-hidden">
-      {/* Premium organic liquid fluid decorative blobs */}
-      <div className="absolute top-[-10%] left-[-20%] w-[80vw] h-[80vw] sm:w-[50vw] sm:h-[50vw] rounded-full bg-primary/5 blur-[80px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-20%] w-[80vw] h-[80vw] sm:w-[50vw] sm:h-[50vw] rounded-full bg-accent/5 blur-[80px] pointer-events-none" />
-
-      {/* Top bar with back link and LanguageSelector */}
-      <div className="w-full max-w-md flex items-center justify-between mb-4 z-20">
-        <Link
-          to="/login"
-          className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground/70 hover:text-primary transition-all"
-        >
-          <div className="size-8 rounded-full bg-secondary hover:bg-muted flex items-center justify-center transition-colors">
-            <ArrowLeft className="size-4 text-primary" />
-          </div>
-          {t("auth.backToLogin")}
-        </Link>
-        <LanguageSelector variant="compact" />
-      </div>
-
+    <div className="relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-black text-white">
+      {/* Planeta na metade superior, a desvanecer para o preto do meio */}
       <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: "easeOut" }}
-        className="w-full max-w-md space-y-8 z-10"
+        aria-hidden="true"
+        initial={{ opacity: 0, scale: 1.08 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 2.4, ease: EASE }}
+        className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
-        {/* Logo and Greeting Header */}
-        <div className="flex flex-col items-center gap-6 text-center">
-          <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ delay: 0.15, duration: 0.5 }}
-            className="p-1"
+        <img
+          src={PLANET_IMAGE}
+          alt=""
+          className="h-full w-full object-cover"
+          style={{ objectPosition: "center top" }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black" />
+      </motion.div>
+
+      <main className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 1, delay: 0.2, ease: EASE }}
+          className="flex w-full items-center justify-between"
+        >
+          <Link
+            to="/login"
+            className="inline-flex items-center gap-2 text-sm font-semibold text-white/70 transition hover:text-white"
           >
-            <SarLogo size="lg" align="center" />
-          </motion.div>
-          <div className="space-y-1">
-            <h2 className="text-xl font-display font-black tracking-tight text-primary">
+            <ArrowLeft className="size-4" />
+            {t("auth.backToLogin")}
+          </Link>
+          <LanguageSelector variant="compact" />
+        </motion.div>
+
+        {/* Planeta e meio livres */}
+        <div className="min-h-[28dvh] flex-1" />
+
+        {/* Título escrito à mão, letra a letra, slow */}
+        <header className="mb-8 text-center">
+          <h1
+            aria-label="Sar Scan"
+            className="text-5xl font-extrabold leading-none tracking-tight sm:text-6xl"
+            style={{ fontFamily: "'Plus Jakarta Sans', 'Montserrat', sans-serif" }}
+          >
+            {"Sar Scan".split("").map((ch, i) => (
+              <motion.span
+                key={i}
+                aria-hidden="true"
+                className="inline-block"
+                initial={{ opacity: 0, y: 14, rotate: -4, clipPath: "inset(0 100% 0 0)" }}
+                animate={{ opacity: 1, y: 0, rotate: 0, clipPath: "inset(0 0% 0 0)" }}
+                transition={{ duration: 0.9, delay: 0.5 + i * 0.22, ease: EASE }}
+              >
+                {ch === " " ? "\u00A0" : ch}
+              </motion.span>
+            ))}
+          </h1>
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 1.1, delay: 2.4, ease: EASE }}
+          >
+            <h2 className="mt-4 text-lg font-bold tracking-tight">
               {t("auth.resetPasswordTitle")}
             </h2>
-            <p className="text-xs text-muted-foreground/80 max-w-xs mx-auto">
+            <p className="mx-auto mt-1 max-w-xs text-sm font-medium text-white/55">
               {t("auth.resetPasswordSubtitle")}
             </p>
-          </div>
-        </div>
+          </motion.div>
+        </header>
 
-        {/* Credentials Form Box */}
-        <div className="bg-card border border-border/40 rounded-[32px] p-6 sm:p-8 shadow-xl glow-soft">
-          <form onSubmit={onSubmit} className="space-y-5">
-            {/* Email Field */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-2">
-                {t("auth.email")}
-              </label>
-              <div className="bg-secondary/40 border border-border/50 rounded-[18px] flex items-center gap-3.5 px-4.5 py-4 focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/10 transition-all">
-                <Mail className="size-4.5 text-primary/45 shrink-0" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder={t("auth.emailPlaceholder")}
-                  className="flex-1 bg-transparent outline-none text-sm placeholder:text-muted-foreground/45 text-foreground font-medium"
-                />
-              </div>
-            </div>
+        <form onSubmit={onSubmit} className="flex w-full max-w-sm flex-col items-center">
+          <motion.label
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 1.1, delay: 2.7, ease: EASE }}
+            className="flex w-full items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40"
+          >
+            <Mail className="size-4.5 shrink-0 text-white/50" />
+            <input
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={t("auth.emailPlaceholder")}
+              aria-label={t("auth.email")}
+              className="w-full min-w-0 bg-transparent text-sm font-medium text-white outline-none placeholder:text-white/40"
+            />
+          </motion.label>
 
-            {/* Submit Button */}
-            <Button
-              type="submit"
-              disabled={loading}
-              className="w-full h-14 mt-2 rounded-[22px] bg-primary text-primary-foreground hover:bg-primary/95 font-black tracking-[0.1em] text-[11px] shadow-md shadow-primary/10 transition-all duration-300 active:scale-98 flex items-center justify-center uppercase cursor-pointer"
-            >
-              {loading ? (
-                <Loader2 className="size-5 animate-spin" />
-              ) : (
-                <>
-                  <Send className="size-4 mr-2" />
-                  {t("auth.sendResetEmail")}
-                </>
-              )}
-            </Button>
-          </form>
-        </div>
-      </motion.div>
+          <motion.button
+            type="submit"
+            disabled={loading}
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 1.2, delay: 2.95, ease: EASE }}
+            className="mt-3 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
+          >
+            {loading ? (
+              <Loader2 className="size-5 animate-spin" />
+            ) : (
+              <>
+                <Send className="size-4" />
+                {t("auth.sendResetEmail")}
+              </>
+            )}
+          </motion.button>
+
+          {/* Termos e privacidade em texto minúsculo, no fundo */}
+          <motion.p
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 1.2, delay: 3.3, ease: "easeOut" }}
+            className="mt-7 max-w-[280px] text-center text-[10px] leading-relaxed text-white/35"
+          >
+            {t("auth.termsAgreement")}{" "}
+            <Link to="/termos" className="underline underline-offset-2 hover:text-white/70">
+              {t("auth.termsOnly")}
+            </Link>{" "}
+            ·{" "}
+            <Link to="/politica" className="underline underline-offset-2 hover:text-white/70">
+              {t("auth.privacyOnly")}
+            </Link>
+          </motion.p>
+        </form>
+      </main>
     </div>
   );
 }
