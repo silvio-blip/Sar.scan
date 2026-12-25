@@ -183,14 +183,14 @@
 
   /* Apple-like glass system (páginas internas; não altera home/login) */
   .glass-card {
-    background: linear-gradient(160deg, oklch(1 0 0 / 82%), oklch(1 0 0 / 58%));
+    background: linear-gradient(160deg, oklch(1 0 0 / 68%), oklch(1 0 0 / 42%));
     /* Blur leve de propósito: sobre fundo branco o efeito é quase igual e
        blur 20px em cartões grandes travava o scroll em Android médio. */
-    backdrop-filter: blur(var(--glass-card-blur,10px)) saturate(140%);
-    -webkit-backdrop-filter: blur(var(--glass-card-blur,10px)) saturate(140%);
-    border: 1px solid oklch(0 0 0 / 6%);
+    backdrop-filter: blur(var(--glass-card-blur,14px)) saturate(160%);
+    -webkit-backdrop-filter: blur(var(--glass-card-blur,14px)) saturate(160%);
+    border: 1px solid oklch(1 0 0 / 55%);
     border-radius: 28px;
-    box-shadow: 0 18px 44px oklch(0 0 0 / 8%), inset 0 1px 0 oklch(1 0 0 / 85%);
+    box-shadow: 0 18px 44px oklch(0 0 0 / 8%), inset 0 1px 0 oklch(1 0 0 / 90%), inset 0 -14px 24px -18px oklch(0 0 0 / 18%);
   }
   .glass-pill {
     background: oklch(1 0 0 / 70%);
@@ -254,10 +254,10 @@
    render mais barato — blur menor em todo o vidro CSS e nas utilidades
    backdrop-blur do Tailwind. O nível forte mantém os valores originais. */
 html[data-perf-tier="weak"] {
-  --glass-blur: 5px;
-  --glass-blur-strong: 7px;
-  --glass-card-blur: 4px;
-  --glass-pill-blur: 7px;
+  --glass-blur: 8px;
+  --glass-blur-strong: 10px;
+  --glass-card-blur: 7px;
+  --glass-pill-blur: 10px;
 }
 html[data-perf-tier="weak"] .top-blur-veil {
   -webkit-backdrop-filter: blur(4px);
@@ -319,4 +319,33 @@ html[data-perf-tier="weak"] [class*="backdrop-blur"] {
 }
 @media (prefers-reduced-motion: reduce) {
   .glass-grow-inner[data-in="true"] > * > * { animation: none; }
+}
+
+/* Sugestões (inicial): tag Liquid com texto a passar + brilho contínuo.
+   Só transform (compositor) — fluido mesmo em dispositivo fraco. */
+.suggestion-marquee {
+  display: inline-flex;
+  width: max-content;
+  animation: suggestion-marquee 9s linear infinite;
+  will-change: transform;
+}
+@keyframes suggestion-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.suggestion-shine { animation: suggestion-shine 3.8s ease-in-out infinite; }
+@keyframes suggestion-shine {
+  0%, 55% { transform: translateX(0) skewX(-12deg); opacity: 0; }
+  15% { opacity: 1; }
+  45%, 100% { transform: translateX(420%) skewX(-12deg); opacity: 0; }
+}
+.liquid-tag {
+  background: linear-gradient(160deg, oklch(0.36 0.05 135 / 88%), oklch(0.36 0.05 135 / 68%));
+  -webkit-backdrop-filter: blur(8px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(160%);
+  border: 1px solid oklch(1 0 0 / 45%);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 55%), inset 0 -8px 14px -10px oklch(0 0 0 / 35%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .suggestion-marquee, .suggestion-shine { animation: none; }
 }

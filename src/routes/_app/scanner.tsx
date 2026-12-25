@@ -3,7 +3,7 @@ import { sweepSuccess } from "@/lib/sweep-success";
 import React, { useEffect, useRef, useState } from "react";
 
 import { MultiFoodModal } from "@/components/multi-food-modal";
-import { NutritionModal } from "@/components/nutrition-modal";
+import { SearchFoodGlassDetail } from "@/components/search-food-glass-detail";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import { supabase } from "@/integrations/supabase/client";
@@ -1032,7 +1032,8 @@ export function ScannerPage() {
           />
       )}
 
-      <NutritionModal
+      {/* Mesmo card da Busca, idêntico — sem card diferente nas sugestões */}
+      <SearchFoodGlassDetail
         food={picked}
         onClose={() => {
           stopSpeech();
@@ -1108,10 +1109,11 @@ export function ScannerPage() {
                     onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPickedOrigin({ left: r.left, top: r.top, width: r.width, height: r.height }); setPicked(f); }}
                     className="glass-card group relative flex w-full items-center gap-3.5 overflow-hidden rounded-[26px]! p-3.5 text-left"
                   >
-                    {/* brilho que atravessa no toque/hover (só transform) */}
+                    {/* brilho a atravessar continuamente enquanto não clica */}
                     <span
                       aria-hidden
-                      className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/50 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[420%] group-active:translate-x-[420%]"
+                      className="suggestion-shine pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/50 to-transparent"
+                      style={{ animationDelay: `${i * 0.9}s` }}
                     />
                     <span className="flex size-13 shrink-0 items-center justify-center rounded-[18px] border border-white/70 bg-white/65 text-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_8px_20px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:scale-105 group-active:scale-95">
                       <FoodIcon name={f.nome} sizeClassName="text-2xl" />
@@ -1120,16 +1122,29 @@ export function ScannerPage() {
                       <span className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-black">
                         {displayName}
                       </span>
+                      {/* tag Liquid com texto a passar (kcal/macros), sempre a correr */}
                       {perfTier === "weak" ? (
-                        <span className="mt-2 flex h-6 w-[74px] items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-white">
-                          {`${Math.round(f.cal)} kcal`}
+                        <span className="liquid-tag mt-2 flex h-6 w-full max-w-[168px] items-center overflow-hidden rounded-full text-[11px] font-semibold whitespace-nowrap text-white">
+                          <span className="suggestion-marquee" style={{ animationDelay: `${i * 0.7}s` }}>
+                            {[0, 1].map((k) => (
+                              <span key={k} aria-hidden={k === 1} className="pr-6">
+                                {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g ·`}
+                              </span>
+                            ))}
+                          </span>
                         </span>
                       ) : (
                         <GlassBadge
                           speed={0.25}
-                          className="mt-2 h-6! w-[74px]! bg-primary! text-[11px] text-white"
+                          className="mt-2 h-6! w-full! max-w-[168px] overflow-hidden bg-primary! text-[11px] font-semibold whitespace-nowrap text-white"
                         >
-                          {`${Math.round(f.cal)} kcal`}
+                          <span className="suggestion-marquee" style={{ animationDelay: `${i * 0.7}s` }}>
+                            {[0, 1].map((k) => (
+                              <span key={k} aria-hidden={k === 1} className="pr-6">
+                                {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g ·`}
+                              </span>
+                            ))}
+                          </span>
                         </GlassBadge>
                       )}
                     </span>
