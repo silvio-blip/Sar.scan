@@ -25,7 +25,7 @@ export async function signInWithProvider(provider: SocialProvider): Promise<void
       // Supabase redireciona a própria página.
       skipBrowserRedirect: isNative,
       // Microsoft: pedir email explicitamente (contas pessoais/trabalho).
-      scopes: provider === "azure" ? "email" : undefined,
+      scopes: provider === "azure" ? "openid profile email" : undefined,
       queryParams:
         provider === "google" ? { prompt: "select_account" } : undefined,
     },

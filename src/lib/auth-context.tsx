@@ -355,6 +355,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
+    // Retorno OAuth na web: se o URL traz ?code= (PKCE) ou erro,
+    // tratar explicitamente e só depois libertar o loading — senão a
+    // página inicial pode mandar para /login antes da sessão existir
+    // (era o que acontecia no login Microsoft: voltava ao site mas
+    // não entrava na conta).
+    const params = new URLSearchParams(window.location.search);
+    const oauthCode = params.get("code");
+    const oauthError = params.get("error_description") || params.get("error");
+    if (oauthError) {
+      console.error("[Auth] OAuth error:", oauthError);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+    const ready = oauthCode
+      ? supabase.auth
+          .exchangeCodeForSession(oauthCode)
+          .then(({ error }) => {
+            if (error) console.error("[Auth] OAuth code exchange error:", error);
+            window.history.replaceState({}, "", window.location.pathname);
+          })
+          .catch((err) => console.error("[Auth] OAuth code exchange error:", err))
+      : Promise.resolve();
+
+    ready.then(() =>
     supabase.auth
       .getSession()
       .then(({ data: { session: s } }) => {
@@ -369,7 +392,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch((err) => {
         console.error("[Auth] Get session error:", err);
         setLoading(false);
-      });
+      }),
+    );
 
     return () => sub.unsubscribe();
   }, []);
