@@ -237,6 +237,19 @@
   .skeleton-shimmer, .skeleton-pulse { animation: none; }
 }
 
+/* Véu de blur atrás das secções superiores (Busca: pesquisa+categorias;
+   Chat IA: cabeçalho) — igual ao de trás da barra de navegação: só
+   backdrop-blur, sem fundo/cor e sem linha, mascarado em gradiente suave.
+   Cheio atrás da secção e a esvanecer de cima para baixo nos últimos
+   48px (a camada estende-se para lá da secção), por isso o conteúdo que
+   passa por baixo desfoca e a secção lê-se perfeitamente. */
+.top-blur-veil {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(100% - 48px), rgba(0, 0, 0, 0.35) calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, black 0, black calc(100% - 48px), rgba(0, 0, 0, 0.35) calc(100% - 18px), transparent 100%);
+}
+
 /* Dispositivo fraco (src/lib/perf-tier.ts): MESMOS efeitos/animações,
    render mais barato — blur menor em todo o vidro CSS e nas utilidades
    backdrop-blur do Tailwind. O nível forte mantém os valores originais. */
@@ -245,6 +258,10 @@ html[data-perf-tier="weak"] {
   --glass-blur-strong: 7px;
   --glass-card-blur: 4px;
   --glass-pill-blur: 7px;
+}
+html[data-perf-tier="weak"] .top-blur-veil {
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 html[data-perf-tier="weak"] [class*="backdrop-blur"] {
   -webkit-backdrop-filter: blur(4px) saturate(125%) !important;

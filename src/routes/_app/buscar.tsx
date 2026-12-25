@@ -365,6 +365,17 @@ export function BuscarPage() {
 
       {/* Sticky search, categories and AI action */}
       <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
+        {/* Blur atrás da pesquisa + categorias, igual ao de trás da barra
+            de navegação: sem cor/linha, mascarado em gradiente — sobe até
+            ao topo do ecrã (cobre o respiro do sticky) e estende-se 48px
+            para lá da secção a esvanecer, por isso os alimentos passam
+            por baixo desfocados e a secção lê-se perfeitamente. Sangra
+            até às bordas da página (-mx igual ao padding do shell). */}
+        <div
+          aria-hidden="true"
+          style={{ top: "calc(-1 * max(0.75rem, env(safe-area-inset-top)))" }}
+          className="top-blur-veil pointer-events-none absolute -inset-x-3.5 -bottom-12 -z-10 transform-gpu sm:-inset-x-5"
+        />
         <GlassInput
           size="lg"
           value={q}
@@ -375,7 +386,7 @@ export function BuscarPage() {
           placeholder={t("search.placeholder")}
           clearLabel="Limpar pesquisa"
           start={<Search className="size-5" strokeWidth={2.2} />}
-          className="w-full"
+          className="mt-0! w-full"
         />
 
         {/* Categorias: chips Liquid Glass individuais, faixa arrastável.

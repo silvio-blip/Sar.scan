@@ -711,13 +711,21 @@ export function ChatPage() {
       }}
       className="fixed inset-x-0 top-0 z-30 mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-white text-black"
     >
-      {/* Header de vidro */}
+      {/* Header sobre véu de blur (sem card/cor/linha) */}
       <header
         style={{
           paddingTop: "max(0.75rem, env(safe-area-inset-top, 24px))",
         }}
-        className="px-4 pb-3 glass-strong flex items-center justify-between shrink-0 z-20 gap-2"
+        className="relative px-4 pb-3 flex items-center justify-between shrink-0 z-20 gap-2"
       >
+        {/* Blur a cobrir o topo quase todo, igual ao de trás da barra de
+            navegação: sem cor/linha, mascarado em gradiente a esvanecer
+            de cima para baixo — estende-se 56px para lá do cabeçalho e as
+            mensagens desfocam ao passar por baixo dessa faixa. */}
+        <div
+          aria-hidden="true"
+          className="top-blur-veil pointer-events-none absolute inset-x-0 top-0 -bottom-14 -z-10 transform-gpu"
+        />
         <div className="flex items-center gap-3 min-w-0">
           <GlassButton
             size="md"
