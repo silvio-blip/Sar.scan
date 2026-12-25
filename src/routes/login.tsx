@@ -85,8 +85,10 @@ function LoginPage() {
   const onSocial = async (provider: SocialProvider) => {
     setSocialLoading(provider);
     try {
-      await signInWithProvider(provider);
-      // Web: a página redireciona. App: abre o browser e volta por deep link.
+      const result = await signInWithProvider(provider);
+      // Google web direto (GIS): sessão sem redirect, o efeito acima
+      // navega. Cancelado: fica na página. Redirect: a página sai.
+      if (result !== "redirect") setSocialLoading(null);
     } catch (err: any) {
       toast.error(err?.message || t("common.error"));
       setSocialLoading(null);

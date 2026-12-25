@@ -68,7 +68,8 @@ function SignupPage() {
   const onSocial = async (provider: SocialProvider) => {
     setSocialLoading(provider);
     try {
-      await signInWithProvider(provider);
+      const result = await signInWithProvider(provider);
+      if (result !== "redirect") setSocialLoading(null);
     } catch (err: any) {
       toast.error(err?.message || t("common.error"));
       setSocialLoading(null);
