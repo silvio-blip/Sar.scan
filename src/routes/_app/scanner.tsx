@@ -1102,11 +1102,6 @@ export function ScannerPage() {
                     <div className="h-4 w-2/3 max-w-44 skeleton-pulse rounded-full bg-black/[0.12]" />
                     <div className="mt-2.5 h-6 w-[74px] skeleton-pulse rounded-full bg-primary/15" />
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {[0, 1, 2].map((j) => (
-                      <div key={j} className="h-[42px] w-10 skeleton-pulse rounded-2xl bg-black/[0.12] sm:w-11" />
-                    ))}
-                  </div>
                 </div>
               ))
             : sugestoes?.slice(0, 6).map((f, i) => {
@@ -1134,7 +1129,7 @@ export function ScannerPage() {
                       <span className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-black">
                         {displayName}
                       </span>
-                      {/* tag Liquid com texto a passar (kcal/macros), sempre a correr */}
+                      {/* Única tag do card: Liquid Glass com kcal/macros a passar */}
                       <GlassBadge
                         speed={0.25}
                         tint={0.55}
@@ -1142,26 +1137,6 @@ export function ScannerPage() {
                       >
                         {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g`}
                       </GlassBadge>
-                    </span>
-                    <span className="mt-3 grid w-full grid-cols-3 gap-1.5">
-                      <span className="rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-primary/[0.07] px-1 py-1.5 text-center">
-                        <span className="block text-[8px] font-bold tracking-wide text-primary/70 uppercase">P</span>
-                        <span className="mt-0.5 block text-[11px] leading-none font-bold text-primary">
-                          <CountUp value={Math.round(f.prot)} />g
-                        </span>
-                      </span>
-                      <span className="rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-white/60 px-1 py-1.5 text-center">
-                        <span className="block text-[8px] font-bold tracking-wide text-black/40 uppercase">C</span>
-                        <span className="mt-0.5 block text-[11px] leading-none font-bold text-black">
-                          <CountUp value={Math.round(f.carb)} />g
-                        </span>
-                      </span>
-                      <span className="rounded-2xl shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-white/60 px-1 py-1.5 text-center">
-                        <span className="block text-[8px] font-bold tracking-wide text-black/40 uppercase">G</span>
-                        <span className="mt-0.5 block text-[11px] leading-none font-bold text-black">
-                          <CountUp value={Math.round(f.gord)} />g
-                        </span>
-                      </span>
                     </span>
                   </button>
                 );

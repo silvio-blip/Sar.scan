@@ -85,9 +85,10 @@ export function useClothTransform(y: MotionValue<number>) {
 export const CLOTH_SPRING = { type: "spring", stiffness: 260, damping: 19, mass: 0.9 } as const;
 
 // Mãozinha da criatura — animação APROVADA na prévia (Zerox, 2026-12-25,
-// workspace/sar-scan/preview-hand/index.html), aplicada tal e qual só nas
-// páginas internas do site. NÃO acontece na página inicial (scanner) nem
-// nas páginas de autenticação (AuthElastic fica elástico simples, sem mão).
+// workspace/sar-scan/preview-hand/index.html), aplicada tal e qual em
+// TODAS as páginas do site, página inicial (scanner) incluída (Zerox
+// pediu explicitamente a mão também na inicial, 2026-12-25). Só as
+// páginas de autenticação ficam sem mão (AuthElastic, elástico simples).
 // Calibração frame a frame do vídeo (96 frames, 24fps, 4,000s):
 //   0,125s mão entra pelo topo · 0,833s apalpa · 1,042s pinch começa ·
 //   1,250s agarre fechado · 1,583s PRIMEIRO movimento para cima (puxão) ·
@@ -252,14 +253,14 @@ export function PageElastic({
   // curso para ele nunca esconder o skeleton de outra página.
   const refreshGen = useRef(0);
 
-  // Página inicial (scanner): sem mão — elástico simples + refresh de
-  // dados. A mão só nas páginas internas do site.
+  // Mão em todas as páginas do site, inicial incluída; só reduced-motion
+  // a desliga. (Auth usa AuthElastic separado, sem mão.)
   const isInitialPage = !!resetKey && /^\/(scanner|scan)(\/|$)/.test(resetKey);
   const isChatPage = !!resetKey && /^\/chat(\/|$)/.test(resetKey);
   const reducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const handEnabled = !isInitialPage && !reducedMotion;
+  const handEnabled = !reducedMotion;
   const [handVisible, setHandVisible] = useState(false);
   const [skeletonVisible, setSkeletonVisible] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -330,7 +331,8 @@ export function PageElastic({
   const ensureGravity = () => {
     // Inicial/chat: SEM gravidade por elemento — as secções são motion/
     // fixed e o transform delas lutava com o elástico (página não mexia
-    // no ecrã do Zerox). Aí move só o wrapper inteiro, direto no DOM.
+    // no ecrã do Zerox). A mão acontece na mesma: move o wrapper inteiro
+    // direto no DOM, mesma timeline/velocidade 1:1 da prévia aprovada.
     if (reducedMotion || isInitialPage || isChatPage || gravRef.current.length || !wrapRef.current) return;
     gravRef.current = collectGravityElements(wrapRef.current);
     kickPhysics();
@@ -555,7 +557,7 @@ export function PageElastic({
         };
 
         if (!handEnabled) {
-          // Inicial/reduced-motion: elástico simples, skeleton atrás.
+          // Reduced-motion: elástico simples, skeleton atrás.
           setSkeletonVisible(true);
           controls.current = animate(y, 0, { ...CLOTH_SPRING, onUpdate: (v) => setY(v) });
           void dataDone.then(() => window.setTimeout(finishRefresh, 200));
