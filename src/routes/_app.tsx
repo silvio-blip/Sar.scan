@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/lib/toast";
-import { Camera, Search, User, Sparkles, ShoppingBag } from "lucide-react";
+import { Camera, Search, User, Sparkles, ShoppingBag, Loader2 } from "lucide-react";
 import { motion } from "motion/react";
 import { PageElastic } from "@/components/page-elastic";
 import { RoutePageSkeleton } from "@/components/page-skeleton";
@@ -86,7 +86,7 @@ const PageArea = memo(function PageArea({ pathname, loading }: { pathname: strin
 });
 
 function AppLayout() {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, loading, profileLoading, needsOnboarding } = useAuth();
   const { t } = useTranslation();
   const loc = useLocation();
   const router = useRouter();
@@ -477,7 +477,13 @@ function AppLayout() {
   );
 
   if (!loading && !user) return <Navigate to="/login" />;
-  if (profile && !profile.onboarding_done) return <Navigate to="/onboarding" />;
+  if (user && (profileLoading || needsOnboarding === null))
+    return (
+      <div className="grid min-h-screen place-items-center bg-background">
+        <Loader2 className="size-10 animate-spin text-primary" />
+      </div>
+    );
+  if (needsOnboarding) return <Navigate to="/onboarding" replace />;
 
   return (
     <div

@@ -117,7 +117,7 @@ export function DadosFisicosEditor({
               src={MASCOTE_CALIBRACAO}
               alt=""
               draggable={false}
-              className="relative h-full min-h-[132px] w-full select-none object-contain object-bottom mix-blend-multiply"
+              className="relative h-full min-h-[132px] w-full select-none object-contain object-bottom drop-shadow-[0_10px_16px_rgba(22,101,52,0.16)]"
             />
           </div>
 

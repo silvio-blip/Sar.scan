@@ -63,6 +63,10 @@ type AuthCtx = {
     freeAiDays: number;
   };
   loading: boolean;
+  /** Verificação de utilizador novo/onboarding ainda a decorrer para a sessão atual. */
+  profileLoading: boolean;
+  /** null enquanto a verificação não terminou; true = falta fazer o quiz. */
+  needsOnboarding: boolean | null;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -106,6 +110,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [campaignSettings, setCampaignSettings] = useState(getCachedCampaignSettings);
   const [loading, setLoading] = useState(true);
+  const [profileReadyUid, setProfileReadyUid] = useState<string | null>(null);
+  const [profileCheckingUid, setProfileCheckingUid] = useState<string | null>(null);
 
   const lastSyncTimeRef = useRef<number>(0);
   const isSyncingRef = useRef<boolean>(false);
@@ -118,12 +124,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     isExecutingRef.current = true;
+    setProfileCheckingUid(uid);
 
     try {
       // Carrega dados essenciais do usuário e configurações de campanha em paralelo com máxima velocidade
-      const [sessionRes, profRes, subRes, rolesRes, settingsRes] = await Promise.all([
+      // Verificação de utilizador novo em tempo real, desde o login e
+      // ANTES de qualquer redirecionamento para a página inicial: a
+      // query do perfil resolve primeiro (uma linha, indexada) e marca
+      // o estado conhecido; o resto continua em paralelo/background.
+      const profilePromise = supabase.from("profiles").select("*").eq("id", uid).maybeSingle();
+      const restPromise = Promise.all([
         supabase.auth.getSession(),
-        supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
         supabase.from("subscriptions").select("*").eq("user_id", uid).maybeSingle(),
         supabase.from("user_roles").select("role").eq("user_id", uid),
         supabase
@@ -137,6 +148,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             "campaign_free_ai_days",
           ]),
       ]);
+      let profRes = await profilePromise;
+      if (profRes.error) {
+        // Erro transitório não pode mandar um utilizador antigo para
+        // o quiz: tenta outra vez antes de marcar a verificação feita.
+        await new Promise((r) => setTimeout(r, 600));
+        profRes = await supabase.from("profiles").select("*").eq("id", uid).maybeSingle();
+      }
+      setProfile(profRes.data as Profile | null);
+      setProfileReadyUid(uid);
+      setProfileCheckingUid((cur) => (cur === uid ? null : cur));
+      const [sessionRes, subRes, rolesRes, settingsRes] = await restPromise;
 
       const currentToken = sessionRes.data?.session?.access_token || session?.access_token;
       const prof = profRes.data;
@@ -366,6 +388,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSession(null);
         setUser(null);
         setProfile(null);
+        setProfileReadyUid(null);
+        setProfileCheckingUid(null);
         setSubscription(null);
         setIsAdmin(false);
       }
@@ -545,6 +569,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null);
     setUser(null);
     setProfile(null);
+    setProfileReadyUid(null);
+    setProfileCheckingUid(null);
     setSubscription(null);
     setIsAdmin(false);
 
@@ -692,6 +718,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const canAccessAI = Boolean(isAdmin || hasPlan || isCampaignAiActive);
 
+  const profileLoading = !!user && (profileReadyUid !== user.id || profileCheckingUid === user.id && profileReadyUid !== user.id);
+  const needsOnboarding = !user || profileLoading ? null : !profile?.onboarding_done;
+
   const value = useMemo(
     () => ({
       user,
@@ -706,6 +735,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       campaignAiExpirationDate,
       campaignSettings,
       loading,
+      profileLoading,
+      needsOnboarding,
       refresh,
       signOut,
     }),
@@ -722,6 +753,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       campaignAiExpirationDate,
       campaignSettings,
       loading,
+      profileLoading,
+      needsOnboarding,
       refresh,
       signOut,
     ],
