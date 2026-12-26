@@ -163,8 +163,11 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       opts?: { silent?: boolean; force?: boolean },
     ) => {
       if (startPromiseRef.current) {
+        // Espera a anterior e DEPOIS aplica o pedido novo (antes o
+        // toggle era ignorado e ficava na câmara anterior).
         addLog("Inicialização de câmera já em andamento, aguardando...");
-        return startPromiseRef.current;
+        await startPromiseRef.current.catch(() => {});
+        if (streamRef.current?.active && !opts?.force) { setStreamOn(true); return; }
       }
 
       const runStart = async () => {
@@ -209,42 +212,63 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           streamRef.current = null;
         }
 
-        // 4. Pedido simples: câmara traseira (ideal, nunca exacto) e,
-        // se falhar, qualquer câmara. Nada de deviceId exacto escolhido
-        // por pontuação de labels — isso escolhia sensores secundários/
-        // virtuais que falham e parecia "sem permissão".
+        // 4. Alternar frontal/traseira (Zerox: traseira não abria):
+        // facingMode "ideal" + fallback {video:true} devolvia a MESMA
+        // câmara (frontal) e o estado virava na mesma. Agora: exact
+        // primeiro, depois deviceId exacto dos sensores com label do
+        // lado pedido, e verificação do facingMode REAL da track —
+        // se vier o lado errado e houver alternativas, pára e tenta
+        // a seguinte. Estado final = lado real obtido.
+        await refreshDevices().catch(() => {});
+        const labelSide = (label: string): "environment" | "user" | null => {
+          const l = label.toLowerCase();
+          if (/back|rear|environment|traseira|facing back/.test(l)) return "environment";
+          if (/front|user|frontal|selfie|facing front/.test(l)) return "user";
+          return null;
+        };
+        const sideDevices = devicesListRef.current.filter(
+          (d) => d.deviceId && labelSide(d.label) === activeMode,
+        );
         const constraintsToTry: MediaStreamConstraints[] = [
-          {
-            video: {
-              facingMode: { ideal: activeMode },
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-            },
-          },
+          { video: { facingMode: { exact: activeMode }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+          ...sideDevices.map((d) => ({
+            video: { deviceId: { exact: d.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          })),
+          { video: { facingMode: { ideal: activeMode }, width: { ideal: 1280 }, height: { ideal: 720 } } },
           { video: { facingMode: { ideal: activeMode } } },
           { video: true },
         ];
 
         let newStream: MediaStream | null = null;
         let lastError: unknown = null;
+        let actualMode: "environment" | "user" | null = null;
 
-        for (const constraints of constraintsToTry) {
+        for (let i = 0; i < constraintsToTry.length; i++) {
+          const constraints = constraintsToTry[i];
           try {
-            newStream = await navigator.mediaDevices.getUserMedia(constraints);
-            if (newStream) {
-              addLog("Câmera conectada com sucesso!");
-              break;
+            const candidate = await navigator.mediaDevices.getUserMedia(constraints);
+            const track = candidate.getVideoTracks()[0];
+            const settings = track?.getSettings?.() ?? {};
+            const fromSettings =
+              settings.facingMode === "environment" || settings.facingMode === "user"
+                ? settings.facingMode
+                : null;
+            const fromLabel = labelSide(track?.label ?? "");
+            actualMode = fromSettings ?? fromLabel;
+            const wrongSide = actualMode !== null && actualMode !== activeMode;
+            if (wrongSide && i < constraintsToTry.length - 1) {
+              addLog(`Câmara veio do lado errado (${actualMode}), a tentar alternativa...`);
+              candidate.getTracks().forEach((t) => t.stop());
+              await new Promise((r) => setTimeout(r, 250));
+              continue;
             }
+            newStream = candidate;
+            addLog(`Câmera conectada: pedido=${activeMode} real=${actualMode ?? "?"}`);
+            break;
           } catch (err) {
             lastError = err;
             if ((err as Error)?.name === "NotReadableError") {
               await new Promise((r) => setTimeout(r, 400));
-              try {
-                newStream = await navigator.mediaDevices.getUserMedia(constraints);
-                break;
-              } catch (retryErr) {
-                lastError = retryErr;
-              }
             }
             if ((err as Error)?.name === "NotAllowedError") break;
           }
@@ -252,6 +276,17 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (!newStream) {
           throw lastError || new Error("Falha ao inicializar o vídeo da câmera.");
+        }
+        if (actualMode && actualMode !== activeMode) {
+          // Só havia o lado errado: mantém imagem mas avisa e repõe estado real.
+          facingModeRef.current = actualMode;
+          setFacingMode(actualMode);
+          if (!opts?.silent)
+            toast.error(
+              activeMode === "environment"
+                ? "Não consegui abrir a câmara traseira neste dispositivo."
+                : "Não consegui abrir a câmara frontal neste dispositivo.",
+            );
         }
 
         setStreamAndRef(newStream);

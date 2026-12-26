@@ -379,6 +379,15 @@ export function PageElastic({
   const topClampRef = useRef(false);
   const physRef = useRef<{ on: boolean; raf: number; last: number; hist: { t: number; v: number }[] }>({ on: false, raf: 0, last: 0, hist: [] });
   const gestureActiveRef = useRef(false);
+  // Gelatina ao largar o pano (Zerox): impulso por elemento, fase por
+  // profundidade, decaimento rápido; clamp pos>=0 mantém topo no limite.
+  const jellyRef = useRef<{ start: number; amp: number } | null>(null);
+  const triggerJelly = (amp: number) => {
+    if (reducedMotion || amp <= 0) return;
+    ensureGravity();
+    jellyRef.current = { start: performance.now(), amp: Math.min(amp, 11) };
+    kickPhysics();
+  };
 
   // Transform da página como na prévia: translateY(D*0,86) + scale de
   // tecido subtil, origem no topo ao puxar para baixo (fundo ao contrário).
@@ -454,7 +463,19 @@ export function PageElastic({
         // Amortecimento ~crítico: desaceleração progressiva equilibrada,
         // sem passar do sítio (a profundidade vem do atraso de fase).
         const dampingRatio = topDir ? 0.98 + 0.04 * g.f : 1.0 + 0.03 * g.f;
-        const gTarget = (topDir ? (1.0 - 0.3 * g.depth) : (0.66 - 0.16 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
+        let gTarget = (topDir ? (1.0 - 0.3 * g.depth) : (0.66 - 0.16 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
+        const jelly = jellyRef.current;
+        if (jelly && topDir) {
+          const jt = (now - jelly.start) / 1000;
+          if (jt < 0.95) {
+            // Página sobe, elementos descem um bocadinho e tremem mole:
+            // onda descendente por profundidade, só para baixo do sítio
+            // (sin positivo primeiro; clamp pos>=0 corta o resto).
+            gTarget += jelly.amp * (0.45 + 0.75 * g.depth) *
+              Math.exp(-3.4 * jt) * Math.sin(2 * Math.PI * 2.3 * jt - g.depth * 1.1);
+            moving = true;
+          } else jellyRef.current = null;
+        }
         const damping = 2 * Math.sqrt(stiffness * g.weight) * dampingRatio;
         // Subpassos: estável mesmo com frame lento, sem saltos.
         const steps = 2;
@@ -763,6 +784,10 @@ export function PageElastic({
         // Dados já: perfil/assinatura + queries ativas, sem reload do
         // navegador; barra intacta. Teto de 8s: rede lenta nunca prende.
         window.dispatchEvent(new Event("auth:refresh"));
+        // Pré-carrega já o chunk do sweep: no fim dispara sem esperar import.
+        const sweepReady = handEnabled
+          ? import("../lib/sweep-success").catch(() => null)
+          : Promise.resolve(null);
         const dataDone = Promise.race([
           queryClient.invalidateQueries({ refetchType: "active" }),
           new Promise((resolve) => window.setTimeout(resolve, 8000)),
@@ -786,20 +811,20 @@ export function PageElastic({
           // fotografia da biblioteca saía desalinhada (texto duplicado/
           // ghosting + véu azul a piscar sobre texto em movimento).
           setY(0);
-          stopPhysics();
+          // Sweep logo, sem atraso (Zerox): chunk já pré-carregado e
+          // tune rápido em sweep-success. Gelatina continua por baixo
+          // com offsets pequenos descendentes, sem duplicar texto:
+          // snapshot com página em y=0 e elementos a assentar.
           if (handEnabled)
-            requestAnimationFrame(() =>
-              requestAnimationFrame(() => {
-                if (refreshGen.current !== gen) return;
-                import("../lib/sweep-success").then((m) => m.sweepSuccess()).catch(() => {});
-              }),
-            );
+            void sweepReady.then((m) => {
+              if (refreshGen.current === gen) m?.sweepSuccess();
+            });
         };
         const waitDataThenFinish = () => {
           if (dataReady) { finishRefresh(); return; }
           setSkeletonVisible(true); // skeleton atrás da barra intacta
           void dataDone.then(() => {
-            window.setTimeout(finishRefresh, 120);
+            finishRefresh();
           });
         };
 
@@ -827,13 +852,14 @@ export function PageElastic({
           setHandVisible(false);
           video?.pause();
           if (video) { try { video.currentTime = 0; } catch { /* noop */ } }
-          // Assentamento calmo: 950ms ease-out cúbico, sem tremida;
-          // gravidade faz a frente parar primeiro e trás assentar depois.
+          // Largou o pano: gelatina nos elementos + assentamento rápido
+          // (430ms) para o sweep vir logo a seguir, sem espera.
+          triggerJelly(4 + releasedY * 0.06);
           const from = y.get();
           const t0 = performance.now();
           const stepSettle = (now: number) => {
             if (refreshGen.current !== gen) return;
-            const u = Math.min((now - t0) / 950, 1);
+            const u = Math.min((now - t0) / 430, 1);
             const e = 1 - Math.pow(1 - u, 3);
             setY(from * (1 - e));
             kickPhysics();
@@ -893,7 +919,7 @@ export function PageElastic({
       }
       // Release sem refresh: mola rígida criticamente amortecida +
       // clamp y>=0 no topo (fundo simétrico y<=0), sem mão (11f1396).
-      if (g.dir > 0) topClampRef.current = true;
+      if (g.dir > 0) { topClampRef.current = true; triggerJelly(2.5 + Math.abs(y.get()) * 0.04); }
       controls.current = animate(y, 0, {
         ...(g.dir > 0 ? TOP_SPRING : CLOTH_SPRING),
         onUpdate: (v) => setY(g.dir > 0 ? Math.max(v, 0) : Math.min(v, 0)),

@@ -10,6 +10,8 @@ export function sweepSuccess() {
       from: "center",
       work: Promise.resolve(),
       change: () => {},
+      // Mais rápido (Zerox): gather/run/release encurtados, sem espera.
+      tune: { gather: 350, run: 950, release: 650, snap: 380, rippleRun: 500, letGo: 130 },
     });
   } catch { /* sem WebGL/reduced-motion: nada */ }
 }
