@@ -19,11 +19,5 @@
         }
       ]
     }
-  ],
-  "crons": [
-    {
-      "path": "/api/notifications/water-cron",
-      "schedule": "*/5 * * * *"
-    }
   ]
 }
