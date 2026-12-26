@@ -347,21 +347,51 @@
 /* Véus de blur desvanecentes (topo/baixo): separam texto/conteúdo das
    barras sem vidro pesado. pointer-events:none sempre — nunca roubam
    cliques (categorias da Busca, composer do chat). */
+/* SEM backdrop-filter/mask nestes véus: véu fixo com backdrop-filter +
+   mask sobre conteúdo transformado (elástico/gravidade/scroll) corrompe
+   os tiles do compositor no Android — texto/elementos duplicados e
+   desfocados a piscar em Perfil/Busca (vídeo Zerox 2026-12-26 19:06).
+   O desvanecer faz-se só com gradiente multi-passo da cor da página:
+   intenso junto à borda, a desaparecer suave — mesma separação visual,
+   zero ghosting, zero custo por frame. */
 .top-blur-veil {
   pointer-events: none;
-  background: linear-gradient(to bottom, color-mix(in oklab, var(--card) 88%, transparent) 0%, color-mix(in oklab, var(--card) 55%, transparent) 45%, transparent 100%);
-  -webkit-backdrop-filter: blur(10px) saturate(1.4);
-  backdrop-filter: blur(10px) saturate(1.4);
-  -webkit-mask-image: linear-gradient(to bottom, black 0, black 55%, rgba(0,0,0,.35) 82%, transparent 100%);
-  mask-image: linear-gradient(to bottom, black 0, black 55%, rgba(0,0,0,.35) 82%, transparent 100%);
+  contain: paint;
+  transform: translateZ(0);
+  background: linear-gradient(to bottom,
+    var(--card) 0%,
+    color-mix(in oklab, var(--card) 96%, transparent) 30%,
+    color-mix(in oklab, var(--card) 82%, transparent) 55%,
+    color-mix(in oklab, var(--card) 52%, transparent) 75%,
+    color-mix(in oklab, var(--card) 22%, transparent) 90%,
+    transparent 100%);
 }
 .bottom-blur-veil {
   pointer-events: none;
-  background: linear-gradient(to top, color-mix(in oklab, var(--card) 92%, transparent) 0%, color-mix(in oklab, var(--card) 60%, transparent) 45%, transparent 100%);
-  -webkit-backdrop-filter: blur(10px) saturate(1.4);
-  backdrop-filter: blur(10px) saturate(1.4);
-  -webkit-mask-image: linear-gradient(to top, black 0, black 55%, rgba(0,0,0,.35) 82%, transparent 100%);
-  mask-image: linear-gradient(to top, black 0, black 55%, rgba(0,0,0,.35) 82%, transparent 100%);
+  contain: paint;
+  transform: translateZ(0);
+  background: linear-gradient(to top,
+    var(--card) 0%,
+    color-mix(in oklab, var(--card) 97%, transparent) 30%,
+    color-mix(in oklab, var(--card) 86%, transparent) 55%,
+    color-mix(in oklab, var(--card) 55%, transparent) 75%,
+    color-mix(in oklab, var(--card) 24%, transparent) 90%,
+    transparent 100%);
+}
+/* Busca: véu POR BAIXO do campo de pesquisa e da seleção de categorias
+   (secção sticky): sólido atrás de input+categorias e só desvanece na
+   faixa abaixo das categorias, onde os alimentos passam por baixo. */
+.search-blur-veil {
+  pointer-events: none;
+  contain: paint;
+  transform: translateZ(0);
+  background: linear-gradient(to bottom,
+    var(--card) 0%,
+    var(--card) 58%,
+    color-mix(in oklab, var(--card) 92%, transparent) 72%,
+    color-mix(in oklab, var(--card) 62%, transparent) 84%,
+    color-mix(in oklab, var(--card) 28%, transparent) 93%,
+    transparent 100%);
 }
 
 /* Dispositivo fraco (src/lib/perf-tier.ts): qualidade do vidro IGUAL ao

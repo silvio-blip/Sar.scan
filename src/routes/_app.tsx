@@ -488,9 +488,9 @@ function AppLayout() {
         isChatRoute ? "h-[100dvh] overflow-hidden" : "min-h-screen"
       }`}
     >
-      {!isChatRoute && (
-        <div aria-hidden="true" data-glass-skip="" className="top-blur-veil pointer-events-none fixed inset-x-0 top-0 z-20 mx-auto h-[calc(var(--safe-top,28px)+72px)] w-full max-w-[500px]" />
-      )}
+      {/* Sem véu de blur global no topo (Zerox): Início/Premium/Scan/
+          Perfil sem blur. Blur só no chat, na Busca (input/categorias)
+          e por baixo da barra de navegação inferior. */}
       <main
         ref={mainRef}
         onTouchStart={handleTouchStart}

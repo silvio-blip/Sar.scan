@@ -398,7 +398,7 @@ export function BuscarPage() {
           aria-hidden="true"
           data-glass-skip=""
           style={{ top: "calc(-1 * max(0.75rem, env(safe-area-inset-top)))" }}
-          className="top-blur-veil pointer-events-none absolute -inset-x-3.5 -bottom-16 z-0 transform-gpu sm:-inset-x-5"
+          className="search-blur-veil pointer-events-none absolute -inset-x-3.5 -bottom-16 z-0 transform-gpu sm:-inset-x-5"
         />
         <GlassInput
           size="lg"
