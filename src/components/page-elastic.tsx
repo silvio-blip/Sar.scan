@@ -215,6 +215,7 @@ type GravEl = {
   height: number;
   left: number;
   width: number;
+  lastOffset?: number;
 };
 
 function collectGravityElements(wrap: HTMLElement): GravEl[] {
@@ -462,6 +463,10 @@ export function PageElastic({
       for (const g of gravRef.current) {
         if (g.el.style.willChange !== "transform") g.el.style.willChange = "transform";
         const offset = g.pos - targetD * (targetD >= 0 ? 0.86 : 0.58);
+        // Sem escrita se o offset não mexeu (frame assentado): escrever
+        // transform igual invalida a camada na mesma.
+        if (Math.abs(offset - (g.lastOffset ?? Infinity)) < 0.01) continue;
+        g.lastOffset = offset;
         // Compõe com transform original (motion/secções) em vez de apagar.
         g.el.style.transform = g.origTransform
           ? `${g.origTransform} translate3d(0, ${offset.toFixed(2)}px, 0)`
@@ -546,9 +551,21 @@ export function PageElastic({
     // null = gesto proibido (diálogo aberto/input/slider/data-no-elastic).
     // Caso contrário devolve os ancestrais com scroll vertical próprio:
     // eles não bloqueiam, só adiam o engate até estarem na extremidade.
+    // Cache por elemento-alvo: o walk de ancestrais com getComputedStyle
+    // a cada touchstart (início de TODO o scroll) forçava recálculo de
+    // estilos. Os ancestrais com scroll de um elemento não mudam entre
+    // toques; elementos novos pagam o walk uma vez.
+    const gestureCache = new WeakMap<Element, HTMLElement[] | null>();
     const collectGesture = (target: EventTarget | null): HTMLElement[] | null => {
       const start = target instanceof Element ? target : null;
       if (!start) return [];
+      const cached = gestureCache.get(start);
+      if (cached !== undefined) return cached;
+      const result = collectGestureWalk(start);
+      gestureCache.set(start, result);
+      return result;
+    };
+    const collectGestureWalk = (start: Element): HTMLElement[] | null => {
       if (start.closest(HARD_BLOCK_SELECTOR)) return null;
       const scrollers: HTMLElement[] = [];
       let node: Element | null = start;

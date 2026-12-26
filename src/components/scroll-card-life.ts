@@ -53,15 +53,41 @@ export function useScrollCardLife(
       { rootMargin: "60% 0px 60% 0px" },
     );
     for (const el of cards) io.observe(el);
+    // Geometria em cache (topo no documento + altura, via offsetTop):
+    // getBoundingClientRect por card a cada frame de scroll forçava
+    // layout depois das escritas de transform do frame anterior.
+    // offsetTop ignora transforms (elástico/scale do card), por isso a
+    // posição no documento é estável; recalcula só em resize/mudança
+    // de altura da raiz (imagens/dados que chegam).
+    type Geo = { top: number; height: number; state: string };
+    const geo = new Map<HTMLElement, Geo>();
+    const measure = () => {
+      for (const el of cards) {
+        let top = 0;
+        let node: HTMLElement | null = el;
+        while (node) { top += node.offsetTop; node = node.offsetParent as HTMLElement | null; }
+        const prev = geo.get(el);
+        geo.set(el, { top, height: el.offsetHeight, state: prev?.state ?? "" });
+      }
+    };
+    measure();
+    let measureRaf = 0;
+    const ro = typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => {
+          if (!measureRaf) measureRaf = window.requestAnimationFrame(() => { measureRaf = 0; measure(); schedule(); });
+        })
+      : null;
+    ro?.observe(root);
     const apply = () => {
       raf = 0;
       const vh = window.innerHeight || 1;
+      const sy = window.scrollY;
       const active = cards.filter((el) => near.has(el));
-      // Leituras primeiro (lote), escritas depois: sem layout thrash.
-      const rects = active.map((el) => el.getBoundingClientRect());
       for (let i = 0; i < active.length; i++) {
         const el = active[i];
-        const r = rects[i];
+        const g = geo.get(el);
+        if (!g) continue;
+        const r = { top: g.top - sy, bottom: g.top + g.height - sy };
         // Longe do ecrã: estado final de entrada, sem escrever sempre.
         // Entrada: topo do card de 115% do ecrã -> 82% = progresso 0->1.
         const enter = clamp01((vh * 1.15 - r.top) / (vh * 0.33));
@@ -79,9 +105,14 @@ export function useScrollCardLife(
           opacity = 0.38 + 0.62 * e;
         }
         const settled = enter >= 1 && exit === 0;
-        el.classList.toggle("is-in", settled || (enter > 0.5 && exit < 0.5));
-        el.classList.toggle("is-out-top", exit >= 1);
-        el.classList.toggle("is-out-bottom", enter === 0);
+        // Classes só quando o estado muda (toggle x3/card/frame pesava).
+        const state = settled || (enter > 0.5 && exit < 0.5) ? "in" : exit >= 1 ? "top" : enter === 0 ? "bottom" : "mid";
+        if (g.state !== state) {
+          g.state = state;
+          el.classList.toggle("is-in", state === "in");
+          el.classList.toggle("is-out-top", state === "top");
+          el.classList.toggle("is-out-bottom", state === "bottom");
+        }
         const transform = settled
           ? ""
           : `translate3d(0,0,0) scale3d(${scale.toFixed(4)},${scale.toFixed(4)},1)`;
@@ -95,6 +126,8 @@ export function useScrollCardLife(
     window.addEventListener("resize", schedule, { passive: true });
     return () => {
       io.disconnect();
+      ro?.disconnect();
+      if (measureRaf) window.cancelAnimationFrame(measureRaf);
       window.removeEventListener("scroll", schedule, { capture: true });
       window.removeEventListener("resize", schedule);
       if (raf) window.cancelAnimationFrame(raf);

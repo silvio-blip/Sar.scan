@@ -226,7 +226,7 @@ function AppLayout() {
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length !== 1 || isChatRoute) return;
-    if (document.querySelector("[role='dialog'], [data-state='open'], .fixed.inset-0")) {
+    if (document.querySelector("[role='dialog']")) {
       touchStartRef.current = null;
       return;
     }
