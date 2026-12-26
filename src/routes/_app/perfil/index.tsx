@@ -3,7 +3,7 @@ import { useAuth } from "@/lib/auth-context";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Flame,
@@ -351,8 +351,14 @@ function ExpandableRow({
   onToggle: () => void;
   children: ReactNode;
 }) {
+  const [settled, setSettled] = useState(expanded);
+  useEffect(() => {
+    if (!expanded) setSettled(false);
+  }, [expanded]);
+  const clip = !(expanded && settled);
+
   return (
-    <div className="flat-row min-w-0 overflow-hidden">
+    <div className={`flat-row min-w-0 ${clip ? "overflow-hidden" : "overflow-visible"}`}>
       <button
         type="button"
         aria-expanded={expanded}
@@ -375,7 +381,10 @@ function ExpandableRow({
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ type: "spring", stiffness: 280, damping: 32, mass: 0.9 }}
-            className="overflow-hidden"
+            onAnimationComplete={() => {
+              if (expanded) setSettled(true);
+            }}
+            className={clip ? "overflow-hidden" : "overflow-visible"}
           >
             <div className="min-w-0 px-5 pb-5 pt-1">{children}</div>
           </motion.div>

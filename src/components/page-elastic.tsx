@@ -175,9 +175,9 @@ export function PullHandVideo({
       playsInline
       preload="metadata"
       disablePictureInPicture
-      className="pointer-events-none absolute left-1/2 top-0 z-30 aspect-[9/16] w-[min(56vw,280px)] select-none object-cover transition-opacity duration-[180ms]"
+      className="pointer-events-none absolute left-1/2 top-0 -z-10 aspect-[9/16] w-[min(56vw,280px)] select-none object-cover transition-opacity duration-[180ms]"
       style={{
-        transform: "translateX(-50%)",
+        transform: "translate3d(-50%, -112px, 0)",
         opacity: visible ? 1 : 0,
         filter: "none",
         WebkitMaskImage: HAND_MASK,
@@ -218,16 +218,22 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
   while (level.length === 1 && level[0].children.length > 1) {
     level = Array.from(level[0].children);
   }
-  const els = level.filter((c): c is HTMLElement => {
-    if (!(c instanceof HTMLElement)) return false;
-    const r = c.getBoundingClientRect();
-    if (r.height < 8 || r.width < 8) return false;
-    const pos = window.getComputedStyle(c).position;
-    return pos !== "fixed" && pos !== "absolute" && pos !== "sticky";
-  }).slice(0, 16);
+  const rects = new Map<HTMLElement, DOMRect>();
+  const els = level
+    .filter((c): c is HTMLElement => {
+      if (!(c instanceof HTMLElement)) return false;
+      const r = c.getBoundingClientRect();
+      if (r.height < 8 || r.width < 8) return false;
+      const pos = window.getComputedStyle(c).position;
+      if (pos === "fixed" || pos === "absolute" || pos === "sticky") return false;
+      rects.set(c, r);
+      return true;
+    })
+    .slice(0, 16);
   const vh = window.innerHeight || 800;
+  const scrollY = window.scrollY;
   const collected = els.map((el) => {
-    const r = el.getBoundingClientRect();
+    const r = rects.get(el)!;
     // Profundidade pela posição real: topo/frente f=1, fundo/atrás f→0,74.
     const depth = Math.min(Math.max((r.top + r.height / 2) / vh, 0), 1.15) / 1.15;
     // Peso natural: blocos grandes/pesados respondem mais devagar.
@@ -245,7 +251,7 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
       origTransform: el.style.transform,
       origWillChange: el.style.willChange,
       weight,
-      top: r.top + window.scrollY,
+      top: r.top + scrollY,
       height: r.height,
       left: r.left,
       width: r.width,
@@ -262,13 +268,13 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
 // sem ressaltos agressivos). O gap original é o mínimo quando já é
 // pequeno; gaps grandes podem fechar só até 8px.
 function resolveCollisions(els: GravEl[]) {
+  const n = els.length - 1;
+  if (n <= 0) return;
   for (let iter = 0; iter < 6; iter++) {
-    // Passagens alternadas (cima->baixo / baixo->cima) convergem a cadeia
-    // inteira sem reabrir o gap anterior.
-    const order = iter % 2 === 0
-      ? els.map((_, i) => i).slice(0, -1)
-      : els.map((_, i) => i).slice(0, -1).reverse();
-    for (const i of order) {
+    // Passagens alternadas (cima->baixo / baixo->cima) sem alocar arrays por frame.
+    const forward = iter % 2 === 0;
+    for (let k = 0; k < n; k++) {
+      const i = forward ? k : n - 1 - k;
       const a = els[i];
       const b = els[i + 1];
       // Só colidem se partilham coluna (sobreposição horizontal real).
@@ -283,7 +289,7 @@ function resolveCollisions(els: GravEl[]) {
       // Correção inteira no sentido da passagem: para a frente empurra
       // o seguinte, para trás recua o anterior — a cadeia converge sem
       // reabrir gaps nem atravessar.
-      if (iter % 2 === 0) b.pos += violation;
+      if (forward) b.pos += violation;
       else a.pos -= violation;
       // Empurrão lento/natural: velocidades encontram-se (média pesada
       // com perda), quem vinha rápido abranda e arrasta o outro.
@@ -352,7 +358,7 @@ export function PageElastic({
   const [skeletonVisible, setSkeletonVisible] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const gravRef = useRef<GravEl[]>([]);
-  const physRef = useRef<{ on: boolean; last: number; hist: { t: number; v: number }[] }>({ on: false, last: 0, hist: [] });
+  const physRef = useRef<{ on: boolean; raf: number; last: number; hist: { t: number; v: number }[] }>({ on: false, raf: 0, last: 0, hist: [] });
   const gestureActiveRef = useRef(false);
 
   // Transform da página como na prévia: translateY(D*0,86) + scale de
@@ -371,14 +377,19 @@ export function PageElastic({
     // elástico do wrapper (sync frame a frame intacto), mas como é
     // absolute dentro da página, scroll para cima leva a mão junto.
     if (videoRef.current)
-      videoRef.current.style.transform = `translate(-50%, ${(-Math.max(v, 0) * 0.86).toFixed(2)}px)`;
+      videoRef.current.style.transform = `translate3d(-50%, ${(-Math.max(v, 0) * 0.86).toFixed(2)}px, 0)`;
     const el = wrapRef.current;
     if (!el) return;
+    if (v === 0) {
+      el.style.transform = "";
+      el.style.willChange = "";
+      return;
+    }
+    if (el.style.willChange !== "transform") el.style.willChange = "transform";
     const top = v >= 0;
     const s = top ? Math.min(Math.abs(v) / 3000, 0.05) : Math.min(Math.abs(v) / 2400, 0.018);
     el.style.transformOrigin = top ? "50% 0%" : "50% 100%";
-    el.style.transform =
-      v === 0 ? "" : `translateY(${(v * (top ? 0.86 : 0.58)).toFixed(2)}px) scale(${(1 - s * 0.4).toFixed(4)}, ${(1 + s).toFixed(4)})`;
+    el.style.transform = `translate3d(0, ${(v * (top ? 0.86 : 0.58)).toFixed(2)}px, 0) scale3d(${(1 - s * 0.4).toFixed(4)}, ${(1 + s).toFixed(4)}, 1)`;
   };
 
   // Física de gravidade: corre enquanto há gesto/refresh ou elementos a
@@ -440,13 +451,14 @@ export function PageElastic({
         const offset = g.pos - targetD * (targetD >= 0 ? 0.86 : 0.58);
         // Compõe com transform original (motion/secções) em vez de apagar.
         g.el.style.transform = g.origTransform
-          ? `${g.origTransform} translateY(${offset.toFixed(2)}px)`
-          : `translateY(${offset.toFixed(2)}px)`;
+          ? `${g.origTransform} translate3d(0, ${offset.toFixed(2)}px, 0)`
+          : `translate3d(0, ${offset.toFixed(2)}px, 0)`;
       }
       if (moving || refreshingRef.current || gestureActiveRef.current) {
-        requestAnimationFrame(step);
+        physRef.current.raf = requestAnimationFrame(step);
       } else {
         physRef.current.on = false;
+        physRef.current.raf = 0;
         for (const g of gravRef.current) {
           g.el.style.transform = g.origTransform;
           g.el.style.willChange = g.origWillChange;
@@ -456,7 +468,22 @@ export function PageElastic({
         gravRef.current = [];
       }
     };
-    requestAnimationFrame(step);
+    physRef.current.raf = requestAnimationFrame(step);
+  };
+  const stopPhysics = () => {
+    if (physRef.current.raf) {
+      cancelAnimationFrame(physRef.current.raf);
+      physRef.current.raf = 0;
+    }
+    physRef.current.on = false;
+    for (const g of gravRef.current) {
+      g.el.style.transform = g.origTransform;
+      g.el.style.willChange = g.origWillChange;
+      g.pos = 0;
+      g.vel = 0;
+    }
+    gravRef.current = [];
+    physRef.current.hist.length = 0;
   };
   const ensureGravity = () => {
     // Todas as páginas, inicial e chat incluídos: a gravidade compõe com
@@ -468,11 +495,12 @@ export function PageElastic({
     kickPhysics();
   };
 
-  // Nova rota: nunca herdar esticão/gesto da página anterior.
+  // Nova rota: nunca herdar esticão/gesto/loop da página anterior.
   useEffect(() => {
     gesture.current = null;
     controls.current?.stop();
     refreshGen.current++;
+    stopPhysics();
     setY(0);
     refreshingRef.current = false;
     setRefreshing(false);
@@ -484,6 +512,7 @@ export function PageElastic({
   useEffect(
     () => () => {
       refreshGen.current++;
+      stopPhysics();
     },
     [],
   );
@@ -821,7 +850,7 @@ export function PageElastic({
     <>
       {/* Mão só nas páginas internas, invisível enquanto puxa/segura;
           aparece ao soltar além do limiar, fundida com o branco. */}
-      <div ref={wrapRef} style={{ willChange: "transform" }} className={`relative z-0 ${className}`}>
+      <div ref={wrapRef} className={`relative z-0 ${className}`}>
         {/* Mão ANCORADA ao topo do conteúdo (absolute, não fixed): faz
             parte da parte de cima da página — se o utilizador fizer
             scroll para cima durante o refresh, a mão vai junto com a

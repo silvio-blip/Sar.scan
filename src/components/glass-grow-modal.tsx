@@ -1,5 +1,7 @@
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -19,6 +21,13 @@ export type GlassGrowOrigin = {
   width: number;
   height: number;
 } | null;
+
+const GlassGrowSettledContext = createContext(true);
+
+/** True once the modal's opening Liquid Glass grow spring has landed (or outside GlassGrowModal). */
+export function useGlassGrowSettled(): boolean {
+  return useContext(GlassGrowSettledContext);
+}
 
 type Props = {
   open: boolean;
@@ -81,6 +90,7 @@ export function GlassGrowModal({
   const [contentIn, setContentIn] = useState(open);
   const [entered, setEntered] = useState(false);
   const [settled, setSettled] = useState(false);
+  const [closeReady, setCloseReady] = useState(false);
   const [anchorRect, setAnchorRect] = useState<GlassGrowOrigin>(origin);
 
   const panelRef = useRef<HTMLDivElement>(null);
@@ -101,6 +111,7 @@ export function GlassGrowModal({
     onRequestCloseRef.current?.();
     setEntered(false);
     setSettled(false);
+    setCloseReady(false);
     setPhase("closing");
   }, []);
 
@@ -118,6 +129,7 @@ export function GlassGrowModal({
       externalCloseRef.current = true;
       setEntered(false);
       setSettled(false);
+      setCloseReady(false);
       setPhase("closing");
     }
     // origin só interessa no momento de abrir
@@ -134,14 +146,14 @@ export function GlassGrowModal({
     });
     // Blur de fundo só depois do grow assentar: backdrop-blur de ecrã
     // inteiro durante a abertura era o maior custo e travava o líquido.
-    const settleTimer = window.setTimeout(() => setSettled(true), 270);
-    return () => { cancelAnimationFrame(raf); window.clearTimeout(settleTimer); };
-  }, [phase]);
-
-  // Conteúdo já dentro desde o primeiro frame, colado como papel ao
-  // líquido: sobe com ele (glass-grow-paper), não aparece só no fim.
-  useEffect(() => {
-    if (phase === "open") setContentIn(true);
+    // O botão X WebGL monta ~70ms depois para não disputar o mesmo frame.
+    const settleTimer = window.setTimeout(() => setSettled(true), 280);
+    const closeTimer = window.setTimeout(() => setCloseReady(true), 320);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(settleTimer);
+      window.clearTimeout(closeTimer);
+    };
   }, [phase]);
 
   // Fechar: esperar o vidro voltar à origem. Quem avisa é o data-glass-hold
@@ -269,7 +281,7 @@ export function GlassGrowModal({
       aria-modal="true"
       aria-label={ariaLabel}
       onKeyDown={onKeyDown}
-      className="fixed inset-0 z-[90] flex items-center justify-center px-4 pb-4 pt-[max(5.5rem,env(safe-area-inset-top))]"
+      className="fixed inset-0 z-[120] flex touch-manipulation items-center justify-center px-4 pb-4 pt-[max(5.5rem,env(safe-area-inset-top))]"
     >
       {/* Fundo: toque fora fecha. Fora da fotografia do vidro (data-glass-skip),
           como no GlassDialog da biblioteca: o vidro refrata a página, não o véu. */}
@@ -278,14 +290,21 @@ export function GlassGrowModal({
         data-glass-skip=""
         aria-label={closeLabel}
         onClick={requestClose}
-        className={`absolute inset-0 bg-black/[0.45] transition-opacity duration-200 motion-reduce:transition-none ${settled ? "backdrop-blur-[14px] backdrop-saturate-125" : ""} ${
+        className={`absolute inset-0 z-0 bg-black/[0.45] transition-opacity duration-200 motion-reduce:transition-none ${
           shown ? "opacity-100" : "opacity-0"
         }`}
       />
+      {settled && (
+        <div
+          aria-hidden="true"
+          data-glass-skip=""
+          className="pointer-events-none absolute inset-0 z-10 backdrop-blur-[10px] backdrop-saturate-125 animate-in fade-in duration-200 motion-reduce:animate-none"
+        />
+      )}
 
-      {/* Âncora invisível: a semente do líquido dentro do card clicado.
-          Só o canvas do vidro se vê, a abrir daqui até ao painel e a
-          encolher de volta para cá. Sem eventos — o card já foi clicado. */}
+      {/* Âncora invisível: nasce por CIMA do card clicado (z-30, acima do véu
+          e de todos os cards da página). Só o canvas do vidro se vê, a abrir
+          para a frente até ao painel e a encolher de volta para cá. */}
       <div
           aria-hidden
           className="pointer-events-none fixed z-30 rounded-[24px]"
@@ -317,7 +336,8 @@ export function GlassGrowModal({
         className={`relative z-40 flex max-h-[calc(100dvh-7rem)] w-full flex-col outline-none ${panelClassName}`}
         style={
           {
-            transform: `translate(${panelShift.x}px, ${panelShift.y}px)`,
+            transform: `translate3d(${panelShift.x}px, ${panelShift.y}px, 0)`,
+            willChange: "transform",
             "--glass-grow-from-y": `${contentFromY}px`,
           } as CSSProperties
         }
@@ -329,7 +349,9 @@ export function GlassGrowModal({
           className={`glass-grow-content relative min-h-0 overflow-y-auto overscroll-contain ${contentClassName}`}
         >
           <div className="glass-grow-inner" data-in={contentIn ? "true" : "false"} data-phase={phase}>
-            {node}
+            <GlassGrowSettledContext.Provider value={settled}>
+              {node}
+            </GlassGrowSettledContext.Provider>
           </div>
           {showClose && !closeOutside && (
             <button
@@ -342,12 +364,12 @@ export function GlassGrowModal({
             </button>
           )}
         </div>
-        {showClose && closeOutside && settled && (
+        {showClose && closeOutside && closeReady && (
           <GlassButton
             pull={false}
             aria-label={closeLabel}
             onClick={requestClose}
-            className={`absolute -top-16 right-3 z-40 text-black transition-opacity duration-200 motion-reduce:transition-none ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}
+            className={`absolute -top-16 right-3 z-40 text-black animate-in fade-in duration-200 motion-reduce:animate-none ${shown ? "" : "pointer-events-none opacity-0"}`}
             style={{ width: 44, height: 44, padding: 0 }}
           >
             <X className="size-5" />

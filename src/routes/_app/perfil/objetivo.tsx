@@ -82,7 +82,7 @@ export function ObjetivoEditor({
         aria-label={t("profile.objective")}
         data-glass-host=""
       >
-        <GlassLens value={objetivo} orientation="vertical" />
+        <GlassLens value={objetivo} orientation="vertical" surface="liquid" />
         {objs.map(({ id, label, sub, Icon }) => {
           const active = objetivo === id;
           return (
@@ -94,15 +94,15 @@ export function ObjetivoEditor({
               onClick={() => setObjetivo(id)}
               className={`relative flex w-full min-w-0 items-center gap-4 rounded-[22px] border p-4 text-left transition-colors duration-200 [[data-glass-moving]_&]:transition-none ${
                 active
-                  ? "shadow-[0_10px_28px_rgba(0,0,0,0.10)]"
-                  : "bg-black/[0.03] shadow-[0_6px_18px_rgba(0,0,0,0.05)] hover:bg-black/[0.05]"
+                  ? "border-transparent"
+                  : "border-black/[0.06] bg-black/[0.03] shadow-[0_6px_18px_rgba(0,0,0,0.05)] hover:bg-black/[0.05]"
               }`}
             >
               {active && (
                 <span
                   aria-hidden
                   data-glass-highlight=""
-                  className="absolute inset-0 rounded-[22px] bg-primary/[0.08] [[data-glass-moving]_&]:opacity-0"
+                  className="absolute inset-0 rounded-[22px] bg-white shadow-[0_10px_28px_rgba(0,0,0,0.10)] [[data-glass-moving]_&]:opacity-0"
                 />
               )}
               <div

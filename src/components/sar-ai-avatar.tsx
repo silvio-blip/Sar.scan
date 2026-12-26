@@ -1,4 +1,4 @@
-import React from "react";
+import React, { memo, useId } from "react";
 
 interface SarAiAvatarProps {
   size?: "xs" | "sm" | "md" | "lg" | "xl" | "2xl" | number;
@@ -8,35 +8,37 @@ interface SarAiAvatarProps {
   withGlow?: boolean;
 }
 
-export function SarAiAvatar({
+export const SarAiAvatar = memo(function SarAiAvatar({
   size = "md",
   className = "",
   isThinking = false,
   withAura = true,
   withGlow = true,
 }: SarAiAvatarProps) {
-  // Determine pixel dimension based on size prop
-  const getDimension = () => {
-    if (typeof size === "number") return size;
-    switch (size) {
-      case "xs":
-        return 28;
-      case "sm":
-        return 36;
-      case "md":
-        return 48;
-      case "lg":
-        return 64;
-      case "xl":
-        return 88;
-      case "2xl":
-        return 120;
-      default:
-        return 48;
-    }
-  };
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const bgGradId = `sarBg-${uid}`;
+  const silhouetteGradId = `sarSil-${uid}`;
+  const eyeGradId = `sarEye-${uid}`;
+  const circuitGradId = `sarCir-${uid}`;
+  const eyeGlowId = `sarEyeGlow-${uid}`;
+  const haloGlowId = `sarHaloGlow-${uid}`;
 
-  const dim = getDimension();
+  const dim =
+    typeof size === "number"
+      ? size
+      : size === "xs"
+        ? 28
+        : size === "sm"
+          ? 36
+          : size === "md"
+            ? 48
+            : size === "lg"
+              ? 64
+              : size === "xl"
+                ? 88
+                : size === "2xl"
+                  ? 120
+                  : 48;
 
   return (
     <div
@@ -47,7 +49,7 @@ export function SarAiAvatar({
       {/* Ambient Pulsing Aura behind silhouette */}
       {withAura && (
         <div
-          className={`absolute inset-0 rounded-full blur-md -z-10 transition-all duration-700 ${
+          className={`absolute inset-0 rounded-full blur-md -z-10 transform-gpu transition-transform duration-700 ${
             isThinking
               ? "bg-gradient-to-tr from-emerald-500/50 via-teal-400/40 to-primary/60 scale-125 animate-pulse"
               : "bg-gradient-to-tr from-primary/30 via-emerald-500/25 to-teal-400/30 scale-110"
@@ -62,130 +64,44 @@ export function SarAiAvatar({
         className="w-full h-full drop-shadow-md overflow-visible"
       >
         <defs>
-          {/* Gradients */}
-          <linearGradient id="sarAIBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          {/* Unique gradients per instance (avoids invalid duplicate SVG IDs in chat lists) */}
+          <linearGradient id={bgGradId} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#052e16" />
             <stop offset="50%" stopColor="#064e3b" />
             <stop offset="100%" stopColor="#022c22" />
           </linearGradient>
 
-          <linearGradient id="sarAISilhouetteGrad" x1="50%" y1="0%" x2="50%" y2="100%">
+          <linearGradient id={silhouetteGradId} x1="50%" y1="0%" x2="50%" y2="100%">
             <stop offset="0%" stopColor="#34d399" />
             <stop offset="40%" stopColor="#10b981" />
             <stop offset="85%" stopColor="#047857" />
             <stop offset="100%" stopColor="#064e3b" />
           </linearGradient>
 
-          <linearGradient id="sarAIEyeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id={eyeGradId} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#a7f3d0" />
             <stop offset="50%" stopColor="#34d399" />
             <stop offset="100%" stopColor="#10b981" />
           </linearGradient>
 
-          <linearGradient id="sarAICircuitGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <linearGradient id={circuitGradId} x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="#6ee7b7" stopOpacity="0.8" />
             <stop offset="50%" stopColor="#a7f3d0" stopOpacity="1" />
             <stop offset="100%" stopColor="#34d399" stopOpacity="0.8" />
           </linearGradient>
 
-          <radialGradient id="sarAIEyeGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#a7f3d0" stopOpacity="1" />
-            <stop offset="60%" stopColor="#10b981" stopOpacity="0.6" />
+          {/* GPU-friendly radial glow substitutes for expensive per-frame feGaussianBlur */}
+          <radialGradient id={eyeGlowId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#a7f3d0" stopOpacity="0.85" />
+            <stop offset="55%" stopColor="#10b981" stopOpacity="0.4" />
             <stop offset="100%" stopColor="#047857" stopOpacity="0" />
           </radialGradient>
 
-          {/* Glow Filters */}
-          <filter id="sarAIGlowFilter" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="2.5" result="blur" />
-            <feComposite in="SourceGraphic" in2="blur" operator="over" />
-          </filter>
-
-          <filter id="sarAIEyeFilter" x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="1.5" result="blur" />
-            <feComposite in="SourceGraphic" in2="blur" operator="over" />
-          </filter>
-
-          {/* Embedded Dynamic Animation Styles */}
-          <style>{`
-            @keyframes sarEyeBlink {
-              0%, 88%, 94%, 100% {
-                transform: scaleY(1);
-              }
-              91% {
-                transform: scaleY(0.08);
-              }
-            }
-
-            @keyframes sarEyeGaze {
-              0%, 100% {
-                transform: translate(0px, 0px);
-              }
-              25% {
-                transform: translate(1.8px, -0.4px);
-              }
-              50% {
-                transform: translate(0px, 0.4px);
-              }
-              75% {
-                transform: translate(-1.8px, -0.4px);
-              }
-            }
-
-            @keyframes sarHaloBreath {
-              0%, 100% {
-                opacity: 0.65;
-                transform: scale(1);
-              }
-              50% {
-                opacity: 0.95;
-                transform: scale(1.04);
-              }
-            }
-
-            @keyframes sarSynapsePulse {
-              0%, 100% {
-                stroke-dashoffset: 0;
-                opacity: 0.4;
-              }
-              50% {
-                stroke-dashoffset: 20;
-                opacity: 0.95;
-              }
-            }
-
-            @keyframes sarThinkOrbit {
-              0% {
-                transform: rotate(0deg);
-              }
-              100% {
-                transform: rotate(360deg);
-              }
-            }
-
-            .sar-eye-anim {
-              transform-origin: 50% 41.5%;
-              animation: sarEyeBlink 3.8s ease-in-out infinite;
-            }
-
-            .sar-gaze-anim {
-              animation: sarEyeGaze 6s ease-in-out infinite;
-            }
-
-            .sar-halo-anim {
-              transform-origin: 50% 50%;
-              animation: sarHaloBreath 4s ease-in-out infinite;
-            }
-
-            .sar-synapse-anim {
-              stroke-dasharray: 4 6;
-              animation: sarSynapsePulse 2.8s linear infinite;
-            }
-
-            .sar-think-orbit {
-              transform-origin: 50% 50%;
-              animation: sarThinkOrbit 2s linear infinite;
-            }
-          `}</style>
+          <radialGradient id={haloGlowId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#10b981" stopOpacity="0.45" />
+            <stop offset="60%" stopColor="#10b981" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+          </radialGradient>
         </defs>
 
         {/* Outer Tech Pod / Capsule Background */}
@@ -195,37 +111,39 @@ export function SarAiAvatar({
           width="94"
           height="94"
           rx="28"
-          fill="url(#sarAIBgGrad)"
+          fill={`url(#${bgGradId})`}
           stroke="#10b981"
           strokeWidth="1.8"
           strokeOpacity="0.45"
         />
 
-        {/* Ambient Orbiting Ring when Thinking */}
+        {/* Ambient Orbiting Ring when Thinking (soft halo layer instead of SVG blur filter) */}
         {isThinking && (
-          <circle
-            cx="50"
-            cy="50"
-            r="44"
-            stroke="url(#sarAICircuitGrad)"
-            strokeWidth="2"
-            strokeDasharray="18 40"
-            fill="none"
-            className="sar-think-orbit"
-            filter="url(#sarAIGlowFilter)"
-          />
+          <g className="sar-think-orbit">
+            <circle
+              cx="50"
+              cy="50"
+              r="44"
+              stroke="#34d399"
+              strokeOpacity="0.28"
+              strokeWidth="5"
+              strokeDasharray="18 40"
+              fill="none"
+            />
+            <circle
+              cx="50"
+              cy="50"
+              r="44"
+              stroke={`url(#${circuitGradId})`}
+              strokeWidth="2"
+              strokeDasharray="18 40"
+              fill="none"
+            />
+          </g>
         )}
 
-        {/* Halo Glow behind head */}
-        <circle
-          cx="50"
-          cy="42"
-          r="24"
-          fill="#10b981"
-          fillOpacity="0.22"
-          className="sar-halo-anim"
-          filter="url(#sarAIGlowFilter)"
-        />
+        {/* Halo Glow behind head (radial gradient = zero CPU blur cost) */}
+        <circle cx="50" cy="42" r="29" fill={`url(#${haloGlowId})`} className="sar-halo-anim" />
 
         {/* Cyber Hologram grid lines in background */}
         <g opacity="0.15" stroke="#34d399" strokeWidth="0.75">
@@ -240,7 +158,7 @@ export function SarAiAvatar({
         {/* AI Humanoid Silhouette Body (Shoulders & Torso) */}
         <path
           d="M20 95 C20 78 30 70 41 68 L44 67 L44 58 L56 58 L56 67 L59 68 C70 70 80 78 80 95 Z"
-          fill="url(#sarAISilhouetteGrad)"
+          fill={`url(#${silhouetteGradId})`}
           opacity="0.95"
         />
 
@@ -259,7 +177,7 @@ export function SarAiAvatar({
         {/* AI Silhouette Head & Face Contour */}
         <path
           d="M50 18 C37 18 31 27 31 39 C31 51 38 60 50 60 C62 60 69 51 69 39 C69 27 63 18 50 18 Z"
-          fill="url(#sarAISilhouetteGrad)"
+          fill={`url(#${silhouetteGradId})`}
         />
 
         {/* Sleek Ear / Audio Interface nodes */}
@@ -279,28 +197,22 @@ export function SarAiAvatar({
         {/* Interactive / Animated Gaze & Blinking Cyber Eyes Group */}
         <g className="sar-gaze-anim">
           <g className="sar-eye-anim">
+            {/* Soft radial glow halos behind eyes (replaces expensive feGaussianBlur) */}
+            {withGlow && (
+              <>
+                <ellipse cx="42.5" cy="41.5" rx="7.6" ry="4.6" fill={`url(#${eyeGlowId})`} />
+                <ellipse cx="57.5" cy="41.5" rx="7.6" ry="4.6" fill={`url(#${eyeGlowId})`} />
+              </>
+            )}
+
             {/* Left Eye Visor Glow */}
-            <ellipse
-              cx="42.5"
-              cy="41.5"
-              rx="4.8"
-              ry="2.6"
-              fill="url(#sarAIEyeGrad)"
-              filter={withGlow ? "url(#sarAIEyeFilter)" : undefined}
-            />
+            <ellipse cx="42.5" cy="41.5" rx="4.8" ry="2.6" fill={`url(#${eyeGradId})`} />
             {/* Left Eye Bright Pupil / Lens Core */}
             <ellipse cx="42.5" cy="41.5" rx="2.4" ry="1.4" fill="#ffffff" />
             <circle cx="43.3" cy="40.8" r="0.7" fill="#ffffff" />
 
             {/* Right Eye Visor Glow */}
-            <ellipse
-              cx="57.5"
-              cy="41.5"
-              rx="4.8"
-              ry="2.6"
-              fill="url(#sarAIEyeGrad)"
-              filter={withGlow ? "url(#sarAIEyeFilter)" : undefined}
-            />
+            <ellipse cx="57.5" cy="41.5" rx="4.8" ry="2.6" fill={`url(#${eyeGradId})`} />
             {/* Right Eye Bright Pupil / Lens Core */}
             <ellipse cx="57.5" cy="41.5" rx="2.4" ry="1.4" fill="#ffffff" />
             <circle cx="58.3" cy="40.8" r="0.7" fill="#ffffff" />
@@ -346,4 +258,4 @@ export function SarAiAvatar({
       </svg>
     </div>
   );
-}
+});

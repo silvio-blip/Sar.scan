@@ -23,14 +23,20 @@ function apply(next: PerfTier) {
   tier = next;
   decided = true;
   if (typeof window !== "undefined") {
-    // Resolução WebGL do Liquid Glass: teto da biblioteca (2) nos dois
-    // níveis — qualidade máxima sempre, nunca cortada para otimizar.
-    window.__sarDprCap = 2;
+    // Resolução WebGL adaptativa: mantém 100% dos shaders, refração,
+    // molas e blur, reduzindo só os pixels excedentes no Android
+    // (1.5 em forte = -44% fill-rate; 1.0 em fraco = -75% fill-rate).
+    const nextCap = next === "weak" ? 1 : 1.5;
+    const prevCap = window.__sarDprCap;
+    window.__sarDprCap = nextCap;
     document.documentElement.dataset.perfTier = next;
     try {
       localStorage.setItem("sar-perf-tier", next);
     } catch {
       /* sem storage: fica só nesta sessão */
+    }
+    if (prevCap !== undefined && prevCap !== nextCap) {
+      window.dispatchEvent(new Event("resize"));
     }
   }
   listeners.forEach((fn) => fn());

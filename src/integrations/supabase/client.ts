@@ -18,29 +18,15 @@ function cleanEnvValue(val: string | undefined): string | undefined {
   return cleaned.trim();
 }
 
+const DEFAULT_SUPABASE_URL = "https://qqrynovbilducybxmlcj.supabase.co";
+const DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_aGAq8EnRg0A4KXIl861x_A_bhmL2p4-";
+
 function createSupabaseClient() {
-  const SUPABASE_URL = cleanEnvValue(import.meta.env.VITE_SUPABASE_URL);
-  const SUPABASE_PUBLISHABLE_KEY = cleanEnvValue(
-    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-      import.meta.env.VITE_SUPABASE_ANON_KEY,
-  );
-
-  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    const missing = [
-      ...(!SUPABASE_URL ? ["VITE_SUPABASE_URL"] : []),
-      ...(!SUPABASE_PUBLISHABLE_KEY ? ["VITE_SUPABASE_PUBLISHABLE_KEY"] : []),
-    ];
-    const message = `Variáveis públicas do Supabase ausentes: ${missing.join(", ")}. Configure-as nas variáveis de ambiente (ver .env.example).`;
-    console.error(`[Supabase] ${message}`);
-
-    if (import.meta.env.PROD) {
-      // Placeholder para a app abrir e mostrar erro em vez de crashar no arranque.
-      return createClient<Database>("https://placeholder-url.supabase.co", "placeholder-key", {
-        auth: { persistSession: false },
-      });
-    }
-    throw new Error(message);
-  }
+  const SUPABASE_URL = cleanEnvValue(import.meta.env.VITE_SUPABASE_URL) || DEFAULT_SUPABASE_URL;
+  const SUPABASE_PUBLISHABLE_KEY =
+    cleanEnvValue(
+      import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY,
+    ) || DEFAULT_SUPABASE_PUBLISHABLE_KEY;
 
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: {

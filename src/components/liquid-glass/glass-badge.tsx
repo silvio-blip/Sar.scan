@@ -56,6 +56,8 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
     let still = false
     let rate = 1
     let hovered = false
+    let cachedTextKey = ''
+    let cachedTextWidth = 0
     const snap = { canvas: document.createElement('canvas'), small: document.createElement('canvas'), stale: true, at: 0 }
 
     const measure = () => {
@@ -82,7 +84,7 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
       visible: false,
       step: (dt, reduced) => {
         still = reduced
-        if (reduced || !view.visible) return false
+        if (reduced || !view.visible || document.hidden) return false
         rate += ((hovered ? HOVER_SPEED : 1) - rate) * Math.min(1, dt * HOVER_ACCEL)
         offset += dt * speed * rate
         return true
@@ -122,7 +124,7 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
               const now = performance.now()
               const W = back.canvas.width
               const H = back.canvas.height
-              if (snap.stale || now - snap.at > 500) {
+              if (snap.stale) {
                 snap.stale = false
                 snap.at = now
                 const sw = Math.max(1, Math.round(W / 4))
@@ -165,7 +167,12 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
                 back.fillText(children, w / 2, mid)
                 return
               }
-              const tw = back.measureText(children).width + 12
+              const textKey = `${font}|${children}`
+              if (textKey !== cachedTextKey) {
+                cachedTextKey = textKey
+                cachedTextWidth = back.measureText(children).width + 12
+              }
+              const tw = cachedTextWidth
               back.textAlign = 'left'
               for (let x = -((offset % 1) * tw) - tw; x < w + tw; x += tw) {
                 back.fillStyle = ink
@@ -218,7 +225,10 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
       dirty()
     })
     io.observe(host)
-    const ro = new ResizeObserver(dirty)
+    const ro = new ResizeObserver(() => {
+      snap.stale = true
+      dirty()
+    })
     ro.observe(host)
     const parent = host.offsetParent
     if (parent) ro.observe(parent)

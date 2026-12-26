@@ -4,6 +4,7 @@ import {
   useMemo,
   useState,
   useCallback,
+  useDeferredValue,
   memo,
   useEffect,
   useRef,
@@ -28,7 +29,6 @@ import { FoodIcon } from "@/components/food-icon";
 import { WORLD_FOOD_DATABASE } from "@/data/foodDatabase";
 import { FOOD_CATEGORIES, matchesCategory, type FoodCategory } from "@/lib/food-categories";
 import { useTranslation } from "@/lib/strings";
-import { usePerfTier } from "@/lib/perf-tier";
 import { useScrollCardLife } from "@/components/scroll-card-life";
 
 export const Route = createFileRoute("/_app/buscar")({ component: BuscarPage });
@@ -122,8 +122,8 @@ export function BuscarPage() {
   const { t, lang, translateFoodName } = useTranslation();
   const qc = useQueryClient();
   const [q, setQ] = useState("");
+  const deferredQ = useDeferredValue(q);
   const [selectedCategory, setSelectedCategory] = useState<FoodCategory>("all");
-  const perfTier = usePerfTier();
   const [selected, setSelected] = useState<Food | null>(null);
   const [detailOrigin, setDetailOrigin] = useState<GlassDetailOrigin>(null);
   const openDetail = useCallback((food: Food, origin: GlassDetailOrigin) => {
@@ -172,28 +172,38 @@ export function BuscarPage() {
     return Array.from(map.values());
   }, [popular]);
 
+  // Pré-calcula nome em minúsculas e traduzido uma só vez (evita 1000+ traduções por tecla)
+  const indexedFoods = useMemo(
+    () =>
+      allFoods.map((f) => ({
+        food: f,
+        nameLower: f.nome.toLowerCase(),
+        translatedLower: translateFoodName(f.nome, lang).toLowerCase(),
+        portionLower: f.porcao?.toLowerCase() ?? "",
+      })),
+    [allFoods, lang, translateFoodName],
+  );
+
   const filtered = useMemo(() => {
-    let list = allFoods;
+    let list = indexedFoods;
 
     // Filtra pela categoria selecionada
     if (selectedCategory !== "all") {
-      list = list.filter((f) => matchesCategory(f.nome, selectedCategory));
+      list = list.filter((entry) => matchesCategory(entry.food.nome, selectedCategory));
     }
 
-    // Filtra pela busca textual
-    if (q.trim()) {
-      const query = q.toLowerCase().trim();
-      list = list.filter((f) => {
-        const translated = translateFoodName(f.nome, lang).toLowerCase();
-        return (
-          f.nome.toLowerCase().includes(query) ||
-          translated.includes(query) ||
-          f.porcao?.toLowerCase().includes(query)
-        );
-      });
+    // Filtra pela busca textual (deferred para digitação instantânea)
+    const query = deferredQ.toLowerCase().trim();
+    if (query) {
+      list = list.filter(
+        (entry) =>
+          entry.nameLower.includes(query) ||
+          entry.translatedLower.includes(query) ||
+          entry.portionLower.includes(query),
+      );
     }
-    return list;
-  }, [allFoods, selectedCategory, q, lang, translateFoodName]);
+    return list.map((entry) => entry.food);
+  }, [indexedFoods, selectedCategory, deferredQ]);
 
   const showList = useMemo(() => variants ?? filtered, [variants, filtered]);
 
@@ -201,7 +211,7 @@ export function BuscarPage() {
 
   useEffect(() => {
     setDisplayLimit(30);
-  }, [q, selectedCategory, variants]);
+  }, [deferredQ, selectedCategory, variants]);
 
   const visibleList = useMemo(() => {
     return showList.slice(0, displayLimit);
@@ -377,7 +387,7 @@ export function BuscarPage() {
       </header>
 
       {/* Sticky search, categories and AI action */}
-      <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
+      <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 isolate space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
         {/* Blur atrás da pesquisa + categorias, igual ao de trás da barra
             de navegação: sem cor/linha, mascarado em gradiente — sobe até
             ao topo do ecrã (cobre o respiro do sticky) e estende-se 48px
@@ -386,8 +396,9 @@ export function BuscarPage() {
             até às bordas da página (-mx igual ao padding do shell). */}
         <div
           aria-hidden="true"
+          data-glass-skip=""
           style={{ top: "calc(-1 * max(0.75rem, env(safe-area-inset-top)))" }}
-          className="top-blur-veil pointer-events-none absolute -inset-x-3.5 -bottom-16 -z-10 transform-gpu sm:-inset-x-5"
+          className="top-blur-veil pointer-events-none absolute -inset-x-3.5 -bottom-16 z-0 transform-gpu sm:-inset-x-5"
         />
         <GlassInput
           size="lg"
@@ -399,7 +410,7 @@ export function BuscarPage() {
           placeholder={t("search.placeholder")}
           clearLabel="Limpar pesquisa"
           start={<Search className="size-5" strokeWidth={2.2} />}
-          className="mt-0! w-full"
+          className="relative z-10 mt-0! w-full"
         />
 
         {/* Categorias: chips Liquid Glass individuais, faixa arrastável.
@@ -420,20 +431,21 @@ export function BuscarPage() {
               e.stopPropagation();
             }
           }}
-          className="no-swipe -mx-3.5 flex cursor-grab items-center gap-2 overflow-x-auto overflow-y-hidden overscroll-contain px-3.5 py-1.5 no-scrollbar [touch-action:pan-x] active:cursor-grabbing sm:-mx-5 sm:px-5"
+          className="relative z-10 no-swipe -mx-3.5 flex cursor-grab items-center gap-2 overflow-x-auto overflow-y-hidden overscroll-contain px-3.5 py-1.5 no-scrollbar [touch-action:pan-x] active:cursor-grabbing sm:-mx-5 sm:px-5"
         >
           {FOOD_CATEGORIES.map((cat) => {
             const active = selectedCategory === cat.id;
-            // Fraco: só o chip ativo é Liquid Glass real; os inativos têm o
-            // mesmo visual em CSS (10 instâncias WebGL -> 1). Forte: todos reais.
-            if (perfTier === "weak" && !active) {
+            // Só o chip ativo monta camada WebGL completa; os inativos na faixa
+            // horizontal usam o gémeo CSS .glass-pill (10 camadas WebGL -> 1),
+            // mantendo toque e scroll horizontal instantâneos em qualquer ecrã.
+            if (!active) {
               return (
                 <button
                   key={cat.id}
                   type="button"
                   aria-pressed={false}
                   onClick={(e) => selectCategory(cat.id, e.currentTarget)}
-                  className="glass-pill pressable flex h-11 shrink-0 touch-pan-x items-center gap-2 px-4 text-sm font-semibold text-black"
+                  className="glass-pill pressable flex h-10 shrink-0 touch-pan-x items-center gap-2 px-4 text-sm font-semibold text-black"
                 >
                   <span className="text-sm leading-none">{cat.emoji}</span>
                   {t(`search.categories.${cat.id}`) || cat.label}
@@ -468,7 +480,7 @@ export function BuscarPage() {
             disabled={aiBusy}
             icon={<Sparkles className="size-5" />}
             iconPosition="start"
-            className="w-full bg-primary text-white animate-in fade-in slide-in-from-bottom-2"
+            className="relative z-10 w-full bg-primary text-white animate-in fade-in slide-in-from-bottom-2"
           >
             {t("search.aiSearch")}: "{q}"
           </GlassButton>
@@ -478,7 +490,7 @@ export function BuscarPage() {
           <GlassButton
             size="md"
             onClick={() => setVariants(null)}
-            className="animate-in fade-in slide-in-from-bottom-1 duration-300"
+            className="relative z-10 animate-in fade-in slide-in-from-bottom-1 duration-300"
           >
             {t("search.backToCategories")}
           </GlassButton>
@@ -488,7 +500,7 @@ export function BuscarPage() {
       {(isLoading || aiBusy) && <FoodListSkeleton rows={aiBusy ? 3 : 5} />}
 
       {!aiBusy && visibleList.length > 0 && (
-        <div ref={listRef} key={`${selectedCategory}|${q}|${variants ? "ai" : ""}|${replay}`} className="glass-card overflow-visible">
+        <div ref={listRef} key={`${selectedCategory}|${q}|${variants ? "ai" : ""}|${replay}`} className="overflow-visible rounded-[28px] bg-white/90 shadow-[0_14px_38px_rgba(0,0,0,0.06)]">
           <div className="divide-y divide-black/[0.07]">
             {visibleList.map((f, i) => (
               <FoodListItem

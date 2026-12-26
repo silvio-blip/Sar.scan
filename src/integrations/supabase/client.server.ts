@@ -17,8 +17,12 @@ function cleanEnvValue(val: string | undefined): string | undefined {
   return cleaned.trim();
 }
 
+const DEFAULT_SUPABASE_URL = "https://qqrynovbilducybxmlcj.supabase.co";
+
 function createSupabaseAdminClient() {
-  const SUPABASE_URL = cleanEnvValue(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
+  const SUPABASE_URL =
+    cleanEnvValue(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL) ||
+    DEFAULT_SUPABASE_URL;
   // Só a service role do servidor. Sem fallbacks VITE_* (iriam para o
   // bundle) e sem publishable key (não bypassa RLS; mascarava erro de config).
   const SUPABASE_SERVICE_ROLE_KEY = cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY);

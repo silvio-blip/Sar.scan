@@ -2,18 +2,26 @@ import React, { useEffect, useState } from "react";
 
 export function IntroAnimation({ onDone }: { onDone: () => void }) {
   const [gone, setGone] = useState(false);
+  const doneTimerRef = React.useRef<number | null>(null);
+  const autoTimerRef = React.useRef<number | null>(null);
 
   const handleSkip = () => {
+    if (gone) return;
     setGone(true);
-    setTimeout(onDone, 300);
+    if (autoTimerRef.current !== null) window.clearTimeout(autoTimerRef.current);
+    if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    doneTimerRef.current = window.setTimeout(onDone, 300);
   };
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    autoTimerRef.current = window.setTimeout(() => {
       setGone(true);
-      setTimeout(onDone, 500);
+      doneTimerRef.current = window.setTimeout(onDone, 500);
     }, 2500);
-    return () => clearTimeout(t);
+    return () => {
+      if (autoTimerRef.current !== null) window.clearTimeout(autoTimerRef.current);
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    };
   }, [onDone]);
 
   return (
@@ -39,8 +47,8 @@ export function IntroAnimation({ onDone }: { onDone: () => void }) {
           }
         }
         @keyframes pulseGlow {
-          0%, 100% { transform: scale(1); opacity: 0.8; }
-          50% { transform: scale(1.08); opacity: 1; }
+          0%, 100% { transform: scale3d(1, 1, 1); opacity: 0.8; }
+          50% { transform: scale3d(1.08, 1.08, 1); opacity: 1; }
         }
       `}</style>
 
@@ -61,6 +69,8 @@ export function IntroAnimation({ onDone }: { onDone: () => void }) {
               {
                 animation: `introCardFly 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards`,
                 animationDelay: item.delay,
+                willChange: "transform, opacity",
+                backfaceVisibility: "hidden",
                 "--startX": item.startX,
                 "--startY": item.startY,
               } as React.CSSProperties
@@ -78,6 +88,8 @@ export function IntroAnimation({ onDone }: { onDone: () => void }) {
           {
             animation: "introCardFly 1s cubic-bezier(0.16, 1, 0.3, 1) forwards",
             animationDelay: "0.15s",
+            willChange: "transform, opacity",
+            backfaceVisibility: "hidden",
             "--startX": "0px",
             "--startY": "100px",
           } as React.CSSProperties

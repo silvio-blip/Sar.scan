@@ -115,6 +115,7 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: auto; /* optimizeLegibility força kerning/ligaduras em todo o texto: caro em Android fraco */
     overscroll-behavior-y: none;
+    touch-action: manipulation;
     /* Zero overflow horizontal em qualquer ecrã (clip não quebra sticky). */
     overflow-x: clip;
     max-width: 100%;
@@ -189,8 +190,8 @@
     background: linear-gradient(160deg, oklch(1 0 0 / 52%), oklch(1 0 0 / 34%));
     /* Blur leve de propósito: sobre fundo branco o efeito é quase igual e
        blur 20px em cartões grandes travava o scroll em Android médio. */
-    backdrop-filter: blur(var(--glass-card-blur,14px)) saturate(160%);
-    -webkit-backdrop-filter: blur(var(--glass-card-blur,14px)) saturate(160%);
+    backdrop-filter: blur(var(--glass-card-blur,8px)) saturate(155%);
+    -webkit-backdrop-filter: blur(var(--glass-card-blur,8px)) saturate(155%);
     border: none;
     border-radius: 28px;
     box-shadow: 0 18px 44px oklch(0 0 0 / 8%), inset 0 -14px 24px -18px oklch(0 0 0 / 18%);
@@ -206,8 +207,8 @@
        qualidade máxima — blur/saturação plenos, luz de borda e
        espessura interior como a biblioteca, sem instância WebGL. */
     background: linear-gradient(160deg, oklch(1 0 0 / 78%), oklch(1 0 0 / 52%));
-    backdrop-filter: blur(var(--glass-pill-blur,18px)) saturate(175%);
-    -webkit-backdrop-filter: blur(var(--glass-pill-blur,18px)) saturate(175%);
+    backdrop-filter: blur(var(--glass-pill-blur,8px)) saturate(165%);
+    -webkit-backdrop-filter: blur(var(--glass-pill-blur,8px)) saturate(165%);
     border: none;
     border-radius: 999px;
     box-shadow: inset 0 -10px 16px -12px oklch(0 0 0 / 22%), 0 6px 18px oklch(0 0 0 / 7%);
@@ -261,20 +262,21 @@
   position: relative;
   transform-origin: center;
   opacity: .38;
-  transform: scale(1.14);
+  transform: translate3d(0, 0, 0) scale3d(1.1, 1.1, 1);
+  backface-visibility: hidden;
   /* Tempo real: --card-dur vem da velocidade do scroll
      (scroll-card-life.ts): rápido 130ms, lento 300ms. */
-  transition: transform var(--card-dur, .3s) cubic-bezier(.22, 1.15, .36, 1), opacity calc(var(--card-dur, .3s) * .7) ease-out;
+  transition: transform var(--card-dur, .26s) cubic-bezier(.22, 1.12, .36, 1), opacity calc(var(--card-dur, .26s) * .7) ease-out;
 }
 .search-card-in.is-in, .scroll-card-in.is-in {
   opacity: 1;
-  transform: scale(1);
+  transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   /* A rolar, stagger a zero: nenhum card espera pela sua vez. */
   transition-delay: calc(var(--card-delay, 0ms) * var(--card-stagger-scale, 1));
   z-index: 1;
 }
-.search-card-in.is-out-top, .scroll-card-in.is-out-top { opacity: .38; transform: scale(.92); }
-.search-card-in.is-out-bottom, .scroll-card-in.is-out-bottom { opacity: .38; transform: scale(1.14); }
+.search-card-in.is-out-top, .scroll-card-in.is-out-top { opacity: .38; transform: translate3d(0, 0, 0) scale3d(.94, .94, 1); }
+.search-card-in.is-out-bottom, .scroll-card-in.is-out-bottom { opacity: .38; transform: translate3d(0, 0, 0) scale3d(1.1, 1.1, 1); }
 @media (prefers-reduced-motion: reduce) {
   .search-card-in, .scroll-card-in { transition: none; opacity: 1; transform: none; }
 }
@@ -306,7 +308,7 @@
   content-visibility: auto;
 }
 @media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
+  html[data-smooth-scroll] { scroll-behavior: smooth; }
 }
 
 /* Modal líquido contínuo (GlassGrowModal): o líquido da biblioteca É o
@@ -335,27 +337,40 @@
 }
 /* Conteúdo renderiza por baixo durante a abertura; só anima a aparecer
    dentro do líquido já aberto, secção a secção. */
-.glass-grow-inner { will-change: transform, opacity; }
+.glass-grow-inner {
+  backface-visibility: hidden;
+}
 .glass-grow-inner[data-phase="open"] {
-  animation: glass-grow-paper .22s cubic-bezier(.32,.72,0,1) both;
+  will-change: transform, opacity;
+  animation: glass-grow-paper .22s cubic-bezier(.22, 1, .36, 1) both;
 }
 .glass-grow-inner[data-phase="closing"] {
-  animation: glass-grow-paper-out .2s cubic-bezier(.32,.72,0,1) both;
+  will-change: transform, opacity;
+  animation: glass-grow-paper-out .18s cubic-bezier(.32, .72, 0, 1) both;
 }
 @keyframes glass-grow-paper {
-  /* Papel colado ao líquido: nasce sobre o card (embaixo) e sobe com ele. */
-  from { opacity: .55; transform: translateY(calc(var(--glass-grow-from-y, 60px) * .45)) scale(.93); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  /* Abre por cima do card clicado e expande para a frente como um vidro físico. */
+  from { opacity: .72; transform: translate3d(0, 0, 0) scale3d(.9, .9, 1); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
 }
 @keyframes glass-grow-paper-out {
-  from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: .55; transform: translateY(calc(var(--glass-grow-from-y, 60px) * .45)) scale(.93); }
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+  to { opacity: .65; transform: translate3d(0, 0, 0) scale3d(.9, .9, 1); }
 }
 /* Notificação: véu desfocado por baixo/ao redor da faixa superior,
-   só enquanto há toast — texto da página não compete com a bolha. */
-.sar-toast-veil:has(> *)::before {
-  content: ""; position: fixed; inset: 0 0 auto 0; height: 150px;
-  pointer-events: none; z-index: -1;
+   SÓ enquanto existe um toast real ([data-glass-toast]). Antes usava
+   :has(> *), que casava sempre com o <ol> vazio do ToastRegion e deixava
+   um blur de 150px preso por cima do topo de TODAS as páginas. */
+.sar-toast-veil:has([data-glass-toast])::before {
+  content: "";
+  position: fixed;
+  top: calc(-1 * (env(safe-area-inset-top, 0px) + 10px));
+  left: 50%;
+  width: 100vw;
+  height: 150px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: -1;
   backdrop-filter: blur(10px) saturate(150%);
   -webkit-backdrop-filter: blur(10px) saturate(150%);
   mask-image: linear-gradient(to bottom, black 55%, transparent 100%);
@@ -376,11 +391,15 @@
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
 }
-.suggestion-shine { animation: suggestion-shine 3.8s ease-in-out infinite; }
+.suggestion-shine {
+  animation: suggestion-shine 3.8s ease-in-out infinite;
+  will-change: transform, opacity;
+  contain: layout style;
+}
 @keyframes suggestion-shine {
-  0%, 55% { transform: translateX(0) skewX(-12deg); opacity: 0; }
+  0%, 55% { transform: translate3d(0, 0, 0) skewX(-12deg); opacity: 0; }
   15% { opacity: 1; }
-  45%, 100% { transform: translateX(420%) skewX(-12deg); opacity: 0; }
+  45%, 100% { transform: translate3d(420%, 0, 0) skewX(-12deg); opacity: 0; }
 }
 .liquid-tag {
   /* Gémeo CSS da tag Liquid (nível fraco): mesma qualidade visual do
@@ -391,12 +410,93 @@
   border: none;
   box-shadow: inset 0 -10px 16px -10px oklch(0 0 0 / 40%), 0 4px 14px oklch(0 0 0 / 12%);
 }
+/* Dentro de .glass-card o fundo já está desfocado; duplo blur sobre tag 88% opaca só trava a GPU. */
+.glass-card .liquid-tag {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.scroll-card-in:not(.is-in) .suggestion-marquee,
+.scroll-card-in:not(.is-in) .suggestion-shine {
+  animation-play-state: paused;
+}
 @media (prefers-reduced-motion: reduce) {
   .suggestion-marquee, .suggestion-shine { animation: none; }
 }
 
-/* App oculta: loops infinitos pausados (sem gastar frames em background). */
+/* Fora do ecrã não se pinta nem recalcula layout vizinho: listas longas fluidas. */
+.content-auto, .content-auto-item, .content-auto-card, .content-auto-msg {
+  content-visibility: auto;
+  contain: layout style;
+}
+
+/* Animações do avatar Sar IA (declaradas 1 só vez para evitar <style> duplicados
+   em cada mensagem do chat e manter 60/120fps constantes). */
+@keyframes sarEyeBlink {
+  0%, 88%, 94%, 100% { transform: scaleY(1); }
+  91% { transform: scaleY(0.08); }
+}
+@keyframes sarEyeGaze {
+  0%, 100% { transform: translate3d(0px, 0px, 0); }
+  25% { transform: translate3d(1.8px, -0.4px, 0); }
+  50% { transform: translate3d(0px, 0.4px, 0); }
+  75% { transform: translate3d(-1.8px, -0.4px, 0); }
+}
+@keyframes sarHaloBreath {
+  0%, 100% { opacity: 0.65; transform: scale3d(1, 1, 1); }
+  50% { opacity: 0.95; transform: scale3d(1.04, 1.04, 1); }
+}
+@keyframes sarSynapsePulse {
+  0%, 100% { stroke-dashoffset: 0; opacity: 0.4; }
+  50% { stroke-dashoffset: 20; opacity: 0.95; }
+}
+@keyframes sarThinkOrbit {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+.sar-eye-anim {
+  transform-box: view-box;
+  transform-origin: 50% 41.5%;
+  animation: sarEyeBlink 3.8s ease-in-out infinite;
+  will-change: transform;
+}
+.sar-gaze-anim {
+  animation: sarEyeGaze 6s ease-in-out infinite;
+  will-change: transform;
+}
+.sar-halo-anim {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: sarHaloBreath 4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.sar-synapse-anim {
+  stroke-dasharray: 4 6;
+  animation: sarSynapsePulse 2.8s linear infinite;
+}
+.sar-think-orbit {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: sarThinkOrbit 2s linear infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sar-eye-anim, .sar-gaze-anim, .sar-halo-anim, .sar-synapse-anim, .sar-think-orbit {
+    animation: none;
+  }
+}
+
+/* App oculta: loops infinitos pausados (sem gastar frames/bateria em background). */
 html[data-doc-hidden] .suggestion-marquee,
 html[data-doc-hidden] .suggestion-shine,
 html[data-doc-hidden] .skeleton-shimmer,
-html[data-doc-hidden] .skeleton-pulse { animation-play-state: paused !important; }
+html[data-doc-hidden] .skeleton-pulse,
+html[data-doc-hidden] .sar-eye-anim,
+html[data-doc-hidden] .sar-gaze-anim,
+html[data-doc-hidden] .sar-halo-anim,
+html[data-doc-hidden] .sar-synapse-anim,
+html[data-doc-hidden] .sar-think-orbit,
+html[data-doc-hidden] .animate-pulse,
+html[data-doc-hidden] .animate-ping,
+html[data-doc-hidden] .animate-bounce,
+html[data-doc-hidden] .animate-spin { animation-play-state: paused !important; }
+

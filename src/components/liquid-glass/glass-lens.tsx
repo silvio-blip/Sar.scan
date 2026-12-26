@@ -700,7 +700,7 @@ export function GlassLens({ value, orientation, disabled = false, surface: ownSu
     const onScroll = (e: Event) => {
       if (e.target instanceof Element) looked = ''
       clearTimeout(looking)
-      looking = window.setTimeout(look, 120)
+      looking = window.setTimeout(look, 250)
     }
     addEventListener('scroll', onScroll, { passive: true, capture: true })
     const io = new IntersectionObserver(([entry]) => {

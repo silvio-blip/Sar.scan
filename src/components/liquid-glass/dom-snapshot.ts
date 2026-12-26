@@ -593,27 +593,37 @@ function blurBackdrop(ctx: CanvasRenderingContext2D, box: Box, radius: Radius, b
   const w = Math.min(ctx.canvas.width, Math.ceil((box.x + box.w) * scale + matrix.e)) - left
   const h = Math.min(ctx.canvas.height, Math.ceil((box.y + box.h) * scaleY + matrix.f)) - top
   if (w < 1 || h < 1) return
-  const pad = Math.ceil(blurPx * scale * 3)
+  const devBlur = blurPx * scale
+  if (devBlur < 0.35) return
+  // Downscale proportional to blur radius: Gaussian blur removes high frequencies,
+  // so 1/2–1/4 resolution looks indistinguishable while running 16x–30x faster on CPU.
+  const down = devBlur >= 6 ? 4 : devBlur >= 2.5 ? 2 : 1
+  const sw = Math.max(1, Math.round(w / down))
+  const sh = Math.max(1, Math.round(h / down))
+  const sBlur = devBlur / down
+  const pad = Math.max(1, Math.ceil(sBlur * 2.5))
   scratch ??= document.createElement('canvas')
-  scratch.width = w + 2 * pad
-  scratch.height = h + 2 * pad
+  scratch.width = sw + 2 * pad
+  scratch.height = sh + 2 * pad
   const copy = scratch.getContext('2d')
   if (!copy) return
-  copy.imageSmoothingEnabled = false
-  copy.drawImage(ctx.canvas, left, top, w, h, pad, pad, w, h)
-  copy.drawImage(scratch, pad, pad, 1, h, 0, pad, pad, h)
-  copy.drawImage(scratch, pad + w - 1, pad, 1, h, pad + w, pad, pad, h)
-  copy.drawImage(scratch, 0, pad, w + 2 * pad, 1, 0, 0, w + 2 * pad, pad)
-  copy.drawImage(scratch, 0, pad + h - 1, w + 2 * pad, 1, 0, pad + h, w + 2 * pad, pad)
+  copy.imageSmoothingEnabled = down > 1
+  copy.drawImage(ctx.canvas, left, top, w, h, pad, pad, sw, sh)
+  copy.drawImage(scratch, pad, pad, 1, sh, 0, pad, pad, sh)
+  copy.drawImage(scratch, pad + sw - 1, pad, 1, sh, pad + sw, pad, pad, sh)
+  copy.drawImage(scratch, 0, pad, sw + 2 * pad, 1, 0, 0, sw + 2 * pad, pad)
+  copy.drawImage(scratch, 0, pad + sh - 1, sw + 2 * pad, 1, 0, pad + sh, sw + 2 * pad, pad)
   ctx.save()
   ctx.beginPath()
   ctx.roundRect(box.x, box.y, box.w, box.h, radius)
   ctx.clip()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.globalAlpha = 1
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
   ctx.clearRect(left, top, w, h)
-  ctx.filter = `blur(${blurPx * scale}px)`
-  ctx.drawImage(scratch, left - pad, top - pad)
+  ctx.filter = `blur(${sBlur}px)`
+  ctx.drawImage(scratch, pad, pad, sw, sh, left, top, w, h)
   ctx.restore()
 }
 
@@ -841,6 +851,25 @@ export type DomSnapshotOptions = {
 
 /** Elements a walk has met: their boxes and their styles. */
 export type Seen = Map<Element, { rect: DOMRect; style?: CSSStyleDeclaration }>
+
+let activeSeen: Seen | null = null
+let activeDepth = 0
+
+export function beginDomFrame() {
+  if (activeDepth++ === 0) activeSeen = new Map()
+}
+
+export function resetDomFrame() {
+  if (activeSeen && activeSeen.size > 0) activeSeen.clear()
+}
+
+export function endDomFrame() {
+  if (activeDepth > 0 && --activeDepth === 0) activeSeen = null
+}
+
+export function getFrameSeen(): Seen | undefined {
+  return activeSeen ?? undefined
+}
 
 /**
  * Paints `root` and everything inside it into `ctx`. The context must already be

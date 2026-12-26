@@ -11,8 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { GlassButton } from "@/components/liquid-glass/glass-button";
-import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
+import { GlassButton, type GlassButtonProps } from "@/components/liquid-glass/glass-button";
+import { GlassGrowModal, useGlassGrowSettled, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { FoodImage } from "@/components/food-image";
 import type { NutritionFood } from "@/components/nutrition-modal";
 import { uploadFoodPhoto } from "@/lib/upload-food-photo";
@@ -24,6 +24,57 @@ import { useTranslation } from "@/lib/strings";
 
 /** Retângulo do card clicado: o detalhe nasce dele em vidro líquido. */
 export type GlassDetailOrigin = GlassGrowOrigin;
+
+const MODAL_BTN_SIZES: Record<NonNullable<GlassButtonProps["size"]>, string> = {
+  sm: "h-8 gap-1.5 px-4 text-[13px] [&_svg]:size-3.5",
+  md: "h-10 gap-2 px-5 text-sm [&_svg]:size-4",
+  lg: "h-12 gap-2 px-6 text-[15px] [&_svg]:size-[18px]",
+  xl: "h-16 gap-2.5 px-8 text-lg [&_svg]:size-5",
+};
+
+/**
+ * Renders an identical CSS frosted twin during the ~270ms opening grow spring so
+ * zero extra WebGL layers / DOM walks compete with the modal's opening frame,
+ * then upgrades seamlessly to full live WebGL Liquid Glass once settled.
+ */
+function DeferredGlassButton(props: GlassButtonProps) {
+  const settled = useGlassGrowSettled();
+  if (settled) return <GlassButton {...props} />;
+  const {
+    children,
+    material = "clear",
+    size = "md",
+    icon,
+    iconPosition = "end",
+    className = "",
+    type = "button",
+    style,
+    disabled,
+    onClick,
+    title,
+    "aria-label": ariaLabel,
+  } = props;
+  const corners = /(^|\s)!?rounded-/.test(className) ? "" : "rounded-full";
+  const surfaceCls =
+    material === "tinted"
+      ? "shadow-[0_6px_18px_rgba(0,0,0,0.14)]"
+      : "border border-white/40 bg-white/60 text-neutral-900 shadow-sm backdrop-blur-md";
+  return (
+    <button
+      type={type}
+      disabled={disabled}
+      onClick={onClick as React.MouseEventHandler<HTMLButtonElement>}
+      title={title}
+      aria-label={ariaLabel}
+      style={style}
+      className={`inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:shrink-0 ${MODAL_BTN_SIZES[size]} ${surfaceCls} ${className}`}
+    >
+      {icon && iconPosition === "start" && icon}
+      {children}
+      {icon && iconPosition === "end" && icon}
+    </button>
+  );
+}
 
 type Props = {
   food: NutritionFood | null;
@@ -266,7 +317,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
 
             <div className="absolute inset-x-3 bottom-3 z-20 flex items-center justify-end gap-2">
               {photoUrl && (
-                <GlassButton
+                <DeferredGlassButton
                   pull={false}
                   aria-label={t("common.remove")}
                   title={t("common.remove")}
@@ -276,9 +327,9 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
                   style={{ width: 36, height: 36, padding: 0 }}
                 >
                   <X className="size-4" />
-                </GlassButton>
+                </DeferredGlassButton>
               )}
-              <GlassButton
+              <DeferredGlassButton
                 pull={false}
                 size="sm"
                 onClick={handleTakeLivePhoto}
@@ -289,8 +340,8 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
                 className="text-black"
               >
                 {t("scanner.takePhoto")}
-              </GlassButton>
-              <GlassButton
+              </DeferredGlassButton>
+              <DeferredGlassButton
                 pull={false}
                 size="sm"
                 onClick={handleSelectGalleryPhoto}
@@ -301,7 +352,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
                 className="text-black"
               >
                 {t("scanner.gallery")}
-              </GlassButton>
+              </DeferredGlassButton>
             </div>
 
             <input
@@ -333,7 +384,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
             </div>
 
             <div className="flex items-center justify-between border-y border-black/[0.08] py-3">
-              <GlassButton
+              <DeferredGlassButton
                 pull={false}
                 aria-label="-"
                 onClick={() => setPorcoes(Math.max(0.5, porcoes - 0.5))}
@@ -341,7 +392,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
                 style={{ width: 48, height: 48, padding: 0 }}
               >
                 <Minus className="size-5" />
-              </GlassButton>
+              </DeferredGlassButton>
               <div className="px-4 text-center">
                 <div className="text-2xl font-black tabular-nums tracking-tighter text-black">
                   {porcoes}×
@@ -350,7 +401,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
                   {t("scanner.portion")}
                 </div>
               </div>
-              <GlassButton
+              <DeferredGlassButton
                 pull={false}
                 aria-label="+"
                 onClick={() => setPorcoes(porcoes + 0.5)}
@@ -358,7 +409,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
                 style={{ width: 48, height: 48, padding: 0 }}
               >
                 <Plus className="size-5" />
-              </GlassButton>
+              </DeferredGlassButton>
             </div>
 
             <div className="grid grid-cols-4 divide-x divide-black/[0.08]">
@@ -380,7 +431,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
             </div>
 
             <div className="grid grid-cols-2 gap-3 pt-1">
-              <GlassButton
+              <DeferredGlassButton
                 pull={false}
                 size="lg"
                 onClick={requestClose}
@@ -388,8 +439,8 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
                 className="w-full text-black"
               >
                 {t("common.cancel")}
-              </GlassButton>
-              <GlassButton
+              </DeferredGlassButton>
+              <DeferredGlassButton
                 pull={false}
                 material="tinted"
                 size="lg"
@@ -398,7 +449,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
                 className="w-full bg-primary text-white"
               >
                 {busy ? t("common.loading") : t("scanner.adjust")}
-              </GlassButton>
+              </DeferredGlassButton>
             </div>
           </div>
         </div>

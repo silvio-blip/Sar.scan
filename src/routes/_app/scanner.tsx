@@ -53,7 +53,6 @@ import { useTranslation } from "@/lib/strings";
 
 import { flushSync } from "react-dom";
 import { CreditDisplay } from "@/components/credit-display";
-import { GlassBadge } from "@/components/liquid-glass/glass-badge";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { useScrollCardLife } from "@/components/scroll-card-life";
 import { sweepPage } from "@/components/liquid-glass/glass-sweep";
@@ -100,9 +99,11 @@ export function ScannerPage() {
   useSubscriptionRealtime(user?.id);
   useRewardsRealtime(user?.id);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraBoxRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
+  const [isCameraVisible, setIsCameraVisible] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [detected, setDetected] = useState<ScannedFood[] | null>(null);
   const [scanPhoto, setScanPhoto] = useState<string | null>(null);
@@ -120,42 +121,55 @@ export function ScannerPage() {
     setHandCalibration(getSavedHandCalibration());
   }, []);
 
-  // Detecção inteligente e leve de alimentos na câmera (100% no cliente sem sobrecarga)
+  // Observa se a câmara está visível no ecrã (pausa deteção e linha de scan ao fazer scroll para baixo)
   useEffect(() => {
+    const el = cameraBoxRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      ([entry]) => setIsCameraVisible(entry.isIntersecting),
+      { threshold: 0.05 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  // Detecção inteligente e leve de alimentos na câmera (só corre com câmara ativa, visível e sem scroll ativo)
+  useEffect(() => {
+    if (!streamOn || !isCameraVisible || scanning || detected || picked) return;
     let active = true;
-    let frameId: number;
-    let lastScanTime = 0;
+    let busy = false;
+    let lastScrollAt = 0;
 
-    const loop = async (timestamp: number) => {
-      if (!active) return;
+    const onScroll = () => {
+      lastScrollAt = performance.now();
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
 
-      // Executa checagem periódica a cada 650ms para economia total de bateria e fluidez máxima de 60fps
-      if (timestamp - lastScanTime >= 650) {
-        lastScanTime = timestamp;
-        if (videoRef.current && streamOn && !scanning && !detected && !picked) {
-          try {
-            const status = await detectFoodStatus(videoRef.current);
-            if (active) {
-              setFoodStatus((prev) => (prev?.hasFood === status.hasFood ? prev : status));
-            }
-          } catch {
-            // Silencioso em caso de frame transitório
-          }
+    const tick = async () => {
+      if (!active || busy || document.hidden || !videoRef.current) return;
+      if (performance.now() - lastScrollAt < 220) return;
+      busy = true;
+      try {
+        const status = await detectFoodStatus(videoRef.current);
+        if (active) {
+          setFoodStatus((prev) => (prev?.hasFood === status.hasFood ? prev : status));
         }
-      }
-
-      if (active) {
-        frameId = requestAnimationFrame(loop);
+      } catch {
+        // Silencioso em caso de frame transitório
+      } finally {
+        busy = false;
       }
     };
 
-    frameId = requestAnimationFrame(loop);
+    const timer = window.setInterval(tick, 1100);
+    void tick();
 
     return () => {
       active = false;
-      cancelAnimationFrame(frameId);
+      window.clearInterval(timer);
+      window.removeEventListener("scroll", onScroll);
     };
-  }, [streamOn, scanning, detected, picked]);
+  }, [streamOn, isCameraVisible, scanning, detected, picked]);
 
   useEffect(() => {
     startCamera("environment", { silent: true });
@@ -885,7 +899,7 @@ export function ScannerPage() {
         </motion.div>
 
         {/* Camera/Results View Area */}
-        <motion.div {...rise(0.2)} className="relative min-h-[360px] w-full">
+        <motion.div {...rise(0.2)} ref={cameraBoxRef} className="relative min-h-[360px] w-full">
           <div className="group relative aspect-square w-full overflow-hidden rounded-[38px] bg-black shadow-[0_24px_60px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(255,255,255,0.14)]">
             {/* Camera View */}
             <video
@@ -911,7 +925,7 @@ export function ScannerPage() {
                 type="button"
                 onClick={toggleCamera}
                 disabled={isSwitching}
-                className="group/btn absolute top-4 right-4 z-30 flex size-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white shadow-lg backdrop-blur-xl transition-transform duration-200 active:scale-90 disabled:cursor-wait disabled:opacity-75"
+                className="group/btn absolute top-4 right-4 z-30 flex size-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white shadow-lg backdrop-blur-md transition-transform duration-200 active:scale-90 disabled:cursor-wait disabled:opacity-75"
                 title={isSwitching ? "Virando câmera..." : "Alternar câmera frontal/traseira"}
               >
                 <RefreshCw
@@ -943,11 +957,11 @@ export function ScannerPage() {
               <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-white/85 rounded-bl-[20px]" />
               <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-white/85 rounded-br-[20px]" />
 
-              {/* Scanning Green Line (GPU accelerated transform) */}
+              {/* Scanning Green Line (GPU accelerated transform; pauses when scrolled off-screen) */}
               <motion.div
-                animate={{ y: scanning ? [10, 260, 10] : [70, 180, 70] }}
-                transition={{ duration: scanning ? 1.5 : 4, repeat: Infinity, ease: "easeInOut" }}
-                className={`absolute top-0 left-4 right-4 h-[2px] will-change-transform gpu-fast transition-all duration-500 ${scanning ? "bg-primary shadow-[0_0_15px_var(--color-primary)] opacity-100" : "bg-primary opacity-20"} blur-[0.5px]`}
+                animate={isCameraVisible ? { y: scanning ? [10, 260, 10] : [70, 180, 70] } : undefined}
+                transition={{ duration: scanning ? 1.5 : 4, repeat: isCameraVisible ? Infinity : 0, ease: "easeInOut" }}
+                className={`absolute top-0 left-4 right-4 h-[2px] will-change-transform gpu-fast transition-opacity duration-500 ${scanning ? "bg-primary shadow-[0_0_14px_var(--color-primary)] opacity-100" : "bg-primary opacity-25"}`}
               />
             </div>
 
@@ -987,7 +1001,7 @@ export function ScannerPage() {
         </motion.div>
 
         {/* Capture Buttons — laterais Liquid Glass reais (pequenos), obturador CSS */}
-        {!detected && !picked && (
+        {!detected && (
           <motion.div {...rise(0.26)} className="mt-1 flex items-center justify-center gap-9">
             <GlassButton
               size="md"
@@ -1072,7 +1086,7 @@ export function ScannerPage() {
       />
 
       {/* Motivação + desconto Premium + feedback */}
-      <section className="scroll-card-in glass-card w-full p-5">
+      <section className="scroll-card-in glass-card w-full p-5" style={{ contain: "layout style" }}>
         <p className="text-[11px] font-bold tracking-[0.14em] text-primary uppercase">Continua assim</p>
         <h2 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-black">
           {(consumption ?? 0) >= (profile?.meta_calorias ?? 2000)
@@ -1121,7 +1135,7 @@ export function ScannerPage() {
                   <button
                     key={`${f.nome}-${i}`}
                     type="button"
-                    style={{ ["--card-delay" as string]: `${Math.min(i, 6) * 12}ms` }}
+                    style={{ ["--card-delay" as string]: `${Math.min(i, 6) * 12}ms`, contain: "layout paint style" }}
                     onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPickedOrigin({ left: r.left, top: r.top, width: r.width, height: r.height }); setPicked(f); }}
                     className="scroll-card-in glass-card group relative flex aspect-[4/5] w-full flex-col overflow-hidden rounded-[26px]! p-3 text-left active:scale-[.97]"
                   >
@@ -1140,14 +1154,20 @@ export function ScannerPage() {
                       <span className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-black">
                         {displayName}
                       </span>
-                      {/* Única tag do card: Liquid Glass com kcal/macros a passar */}
-                      <GlassBadge
-                        speed={0.25}
-                        tint={0.55}
-                        className="mt-2 h-6! w-full! max-w-full bg-primary! text-[11px] font-semibold whitespace-nowrap text-white"
-                      >
-                        {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g`}
-                      </GlassBadge>
+                      {/* Única tag do card: gémeo CSS Liquid com marquee GPU (0 WebGL em repouso) */}
+                      {(() => {
+                        const macroText = `${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g`;
+                        return (
+                          <span className="liquid-tag mt-2 flex h-6 w-full max-w-full items-center overflow-hidden rounded-full text-[11px] font-semibold whitespace-nowrap text-white [mask-image:linear-gradient(to_right,transparent,#000_12%,#000_88%,transparent)]">
+                            <span className="suggestion-marquee items-center">
+                              <span className="px-2">{macroText}</span>
+                              <span className="size-1 shrink-0 rounded-full bg-white/80" aria-hidden />
+                              <span className="px-2" aria-hidden>{macroText}</span>
+                              <span className="size-1 shrink-0 rounded-full bg-white/80" aria-hidden />
+                            </span>
+                          </span>
+                        );
+                      })()}
                     </span>
                   </button>
                 );
@@ -1156,7 +1176,7 @@ export function ScannerPage() {
       </section>
 
       {/* Abaixo das sugestões: dica do dia + atalhos rápidos */}
-      <section className="scroll-card-in glass-card w-full p-5">
+      <section className="scroll-card-in glass-card w-full p-5" style={{ contain: "layout style" }}>
         <p className="text-[11px] font-bold tracking-[0.14em] text-primary uppercase">Dica do dia</p>
         <h2 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-black">
           Proteína em cada refeição mantém-te saciado por mais tempo.

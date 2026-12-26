@@ -16,6 +16,8 @@
 // COPY THIS FILE VERBATIM. Do not rewrite or "simplify" the shader: the look comes
 // from the exact constants below. MIT — https://github.com/bilalgursen/liquid-glass
 
+import { beginDomFrame, endDomFrame, resetDomFrame } from './dom-snapshot'
+
 export type Rgb = [number, number, number]
 export type Rgba = [number, number, number, number]
 
@@ -2388,7 +2390,7 @@ void main() {
 
 function createEngine(): GlassEngine | null {
   const glCanvas = document.createElement('canvas')
-  const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
+  const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' })
   if (!gl) return null
   const compile = (type: number, src: string) => {
     const s = gl.createShader(type)
@@ -2708,7 +2710,7 @@ function createEngine(): GlassEngine | null {
     gl.generateMipmap(gl.TEXTURE_2D)
   }
   /** It is taken again this often, at most (ms). */
-  const AROUND_EVERY = 400
+  const AROUND_EVERY = 800
   /**
    * While something on the page moves or is lit, a picture already taken is kept, at most this long
    * (ms), and taken again once all is still: taken half way, it would keep a neighbour lit by a
@@ -2732,7 +2734,7 @@ function createEngine(): GlassEngine | null {
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 1, 1, 3)
   gl.activeTexture(gl.TEXTURE0)
   /** The page behind a still lens is read again this often while only the light moves (ms). */
-  const REPAINT_EVERY = 120
+  const REPAINT_EVERY = 600
   /**
    * While only the light moves, that is for what the pointer changes on the page (a hover under it,
    * and the hover it leaves behind): glass the pointer is not near reads nothing new, so it keeps the
@@ -2995,7 +2997,7 @@ function createEngine(): GlassEngine | null {
   const holding = () => [...early.keys()].some((v) => v.visible)
   let held = false
   /** Something on the page moves by itself (CSS, Web Animations). */
-  const animated = () => !!document.getAnimations?.().some((a) => a.playState === 'running' && a.playbackRate !== 0)
+  const animated = () => !!document.getAnimations?.().some((a) => a.playState === 'running' && a.playbackRate !== 0 && a.effect?.getComputedTiming?.().iterations !== Infinity)
   /** The program to be warmed next, and since when it could have been; when the first of all could have been. */
   let next: Program | undefined
   let since = 0
@@ -3237,8 +3239,19 @@ function createEngine(): GlassEngine | null {
     for (const { v, x, y, w, h, only } of placed) {
       delete (v.canvas as GlassCanvas).settle
       changed(v)
-      v.ctx.clearRect(0, 0, w, h)
-      for (const o of only) v.ctx.drawImage(glCanvas, x + o.x, glCanvas.height - y - h + o.y, o.w, o.h, o.x, o.y, o.w, o.h)
+      const ctx = v.ctx
+      const prevSmooth = ctx.imageSmoothingEnabled
+      ctx.imageSmoothingEnabled = false
+      if (only.length === 1 && only[0].x === 0 && only[0].y === 0 && only[0].w === w && only[0].h === h) {
+        const prevOp = ctx.globalCompositeOperation
+        ctx.globalCompositeOperation = 'copy'
+        ctx.drawImage(glCanvas, x, glCanvas.height - y - h, w, h, 0, 0, w, h)
+        ctx.globalCompositeOperation = prevOp
+      } else {
+        ctx.clearRect(0, 0, w, h)
+        for (const o of only) ctx.drawImage(glCanvas, x + o.x, glCanvas.height - y - h + o.y, o.w, o.h, o.x, o.y, o.w, o.h)
+      }
+      ctx.imageSmoothingEnabled = prevSmooth
     }
     placed.length = 0
     sheet.x = sheet.y = sheet.row = 0
@@ -3831,6 +3844,7 @@ function createEngine(): GlassEngine | null {
     const changed = new Set<GlassView>()
     const regrouped = new Set<GlassView>()
     const melted = new Set<GlassView>()
+    let startedCohere = false
     for (const a of pool) {
       const found: { b: Melt; gap: number; k: number; join: number }[] = []
       for (const b of pool) {
@@ -3860,7 +3874,7 @@ function createEngine(): GlassEngine | null {
       const e = found.length ? early.get(a.v) : undefined
       if (e) {
         e.need = needOf(a.m, true, passOf(a.m, Math.min(window.devicePixelRatio || 1, (globalThis as { __sarDprCap?: number }).__sarDprCap ?? 2)) > 0)
-        if (!awaited(e.need) && start(e.need)) gl.flush()
+        if (!awaited(e.need) && start(e.need)) startedCohere = true
       }
       const values: number[] = []
       const hosts: Element[] = []
@@ -3880,6 +3894,7 @@ function createEngine(): GlassEngine | null {
         regrouped.add(a.v)
       }
     }
+    if (startedCohere) gl.flush()
     // A button that has left the screen (or the page) melts into nothing any more.
     for (const v of [...nears.keys()]) {
       if (melted.has(v)) continue
@@ -4668,69 +4683,75 @@ function createEngine(): GlassEngine | null {
     let waiting = false
     let regroup = meltsChanged
     meltsChanged = false
-    for (const v of views) {
-      if (early.size && waits(v, now)) {
-        if (v.visible) waiting = true
-        continue
-      }
-      const stepped = v.step(dt, still)
-      // After the view's own springs: its `grow` is this frame's.
-      const pulled = stepPull(v, dt, still)
-      const moving = stepped || pulled
-      // (Both lights of a press: what a surface takes, and a button's flash.)
-      const lit = stepLight(v, dt, still)
-      const flashing = stepFlash(v, dt, still)
-      const glowing = lit || flashing
-      if (moving || glowing) running = busy = true
-      const melts = melting && v.button === true
-      if (melts && v.visible !== shownButtons.has(v)) regroup = true
-      // Its picture of the surroundings is on its way to the next (MIRROR.fade): it is drawn on
-      // this frame too, and puts itself back for as long as that lasts. (Glass out of sight is
-      // not drawn: its fade is over by the time it is seen again.)
-      let fading = turning.delete(v)
-      if (!v.visible) continue
-      const again = v.repaint === true
-      // What surrounds it has changed (`around`): its picture of that is due, and the glass is
-      // drawn for it as for a fade, with the layers it has. Glass that mirrors nothing has none.
-      // One such picture a frame: each is a walk of the page around the glass, and the glasses
-      // told on one frame (the buttons beside one list) take theirs a frame apart, which in a
-      // fade of MIRROR.fade does not show; all on one frame made that frame late.
-      if (v.around === 'changed') {
-        const a = mirrored.get(v)
-        if (a && walked) waiting = true
-        else {
-          v.around = undefined
-          if (a) walked = fading = a.due = true
+    beginDomFrame()
+    try {
+      for (const v of views) {
+        if (early.size && waits(v, now)) {
+          if (v.visible) waiting = true
+          continue
+        }
+        const stepped = v.step(dt, still)
+        // After the view's own springs: its `grow` is this frame's.
+        const pulled = stepPull(v, dt, still)
+        const moving = stepped || pulled
+        // (Both lights of a press: what a surface takes, and a button's flash.)
+        const lit = stepLight(v, dt, still)
+        const flashing = stepFlash(v, dt, still)
+        const glowing = lit || flashing
+        if (moving || glowing) running = busy = true
+        if (moving) resetDomFrame()
+        const melts = melting && v.button === true
+        if (melts && v.visible !== shownButtons.has(v)) regroup = true
+        // Its picture of the surroundings is on its way to the next (MIRROR.fade): it is drawn on
+        // this frame too, and puts itself back for as long as that lasts. (Glass out of sight is
+        // not drawn: its fade is over by the time it is seen again.)
+        let fading = turning.delete(v)
+        if (!v.visible) continue
+        const again = v.repaint === true
+        // What surrounds it has changed (`around`): its picture of that is due, and the glass is
+        // drawn for it as for a fade, with the layers it has. Glass that mirrors nothing has none.
+        // One such picture a frame: each is a walk of the page around the glass, and the glasses
+        // told on one frame (the buttons beside one list) take theirs a frame apart, which in a
+        // fade of MIRROR.fade does not show; all on one frame made that frame late.
+        if (v.around === 'changed') {
+          const a = mirrored.get(v)
+          if (a && walked) waiting = true
+          else {
+            v.around = undefined
+            if (a) walked = fading = a.due = true
+          }
+        }
+        const spared = slid && !relight && untouched(v)
+        const light = relight || (slid && !spared)
+        // (A button is measured against the others all the same: one of them may have been moved.)
+        if (spared && melts) regroup = true
+        if (moving || glowing || v.dirty || again || light || fading) {
+          // Nothing but that fade: the page's picture is not read again for it.
+          const kept = !(moving || glowing || v.dirty || again || light)
+          const refresh = v.dirty
+          v.dirty = false
+          v.repaint = false
+          // Only the light moved: the layers are as they were, so they are not painted again.
+          const lightOnly = !(moving || glowing || refresh || again)
+          if (melts) due.push({ v, refresh, repaint: moving || refresh || again, kept, lightOnly })
+          else draw(v, refresh, moving || refresh || again, undefined, kept, lightOnly)
+          // (No program could be made: the engine has given up, and every host has its plain look back.)
+          if (dead) return
         }
       }
-      const spared = slid && !relight && untouched(v)
-      const light = relight || (slid && !spared)
-      // (A button is measured against the others all the same: one of them may have been moved.)
-      if (spared && melts) regroup = true
-      if (moving || glowing || v.dirty || again || light || fading) {
-        // Nothing but that fade: the page's picture is not read again for it.
-        const kept = !(moving || glowing || v.dirty || again || light)
-        const refresh = v.dirty
-        v.dirty = false
-        v.repaint = false
-        // Only the light moved: the layers are as they were, so they are not painted again.
-        const lightOnly = !(moving || glowing || refresh || again)
-        if (melts) due.push({ v, refresh, repaint: moving || refresh || again, kept, lightOnly })
-        else draw(v, refresh, moving || refresh || again, undefined, kept, lightOnly)
-        // (No program could be made: the engine has given up, and every host has its plain look back.)
-        if (dead) return
+      if (melting && (due.length || regroup)) {
+        const lensOf = new Map<GlassView, GlassLens | null>()
+        for (const d of due) lensOf.set(d.v, d.v.lens(d.refresh))
+        const { changed, regrouped } = cohere(lensOf)
+        // A button whose neighbours moved is drawn again too; one that melts into other glass now (or
+        // no longer) paints what lies behind it again, leaving that glass out (or taking it back in).
+        for (const d of due) draw(d.v, d.refresh, d.repaint || regrouped.has(d.v), lensOf.get(d.v), d.kept, d.lightOnly && !changed.has(d.v) && !regrouped.has(d.v))
+        for (const v of changed) if (v.visible && !early.has(v) && !due.some((d) => d.v === v)) draw(v, false, regrouped.has(v), lensOf.get(v))
       }
+      endSheet(running)
+    } finally {
+      endDomFrame()
     }
-    if (melting && (due.length || regroup)) {
-      const lensOf = new Map<GlassView, GlassLens | null>()
-      for (const d of due) lensOf.set(d.v, d.v.lens(d.refresh))
-      const { changed, regrouped } = cohere(lensOf)
-      // A button whose neighbours moved is drawn again too; one that melts into other glass now (or
-      // no longer) paints what lies behind it again, leaving that glass out (or taking it back in).
-      for (const d of due) draw(d.v, d.refresh, d.repaint || regrouped.has(d.v), lensOf.get(d.v), d.kept, d.lightOnly && !changed.has(d.v) && !regrouped.has(d.v))
-      for (const v of changed) if (v.visible && !early.has(v) && !due.some((d) => d.v === v)) draw(v, false, regrouped.has(v), lensOf.get(v))
-    }
-    endSheet(running)
     // A view may have woken the engine during this frame (a popup that has just gone back in
     // does): the next frame is then already asked for, and asking again would start a second
     // loop beside this one, for as long as anything on the page moves.
@@ -4769,9 +4790,16 @@ function createEngine(): GlassEngine | null {
   const wake = () => {
     if (!raf && !dead) raf = requestAnimationFrame(frame)
   }
+  let invalidating = false
   const invalidateAll = () => {
-    for (const v of views) v.dirty = true
-    wake()
+    if (invalidating || dead) return
+    invalidating = true
+    queueMicrotask(() => {
+      invalidating = false
+      if (dead) return
+      for (const v of views) v.dirty = true
+      wake()
+    })
   }
 
   // A box that scrolls within a rim's reach changes what that rim mirrors, under the glass or

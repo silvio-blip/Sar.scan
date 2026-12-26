@@ -480,6 +480,18 @@ const CATEGORY_KEYWORDS: Record<Exclude<FoodCategory, "all">, string[]> = {
   ],
 };
 
+const COMPILED_CATEGORY_KEYWORDS = (
+  Object.keys(CATEGORY_KEYWORDS) as Array<Exclude<FoodCategory, "all">>
+).map((cat) => ({
+  cat,
+  items: CATEGORY_KEYWORDS[cat].map((kw) => ({
+    kw,
+    re: new RegExp(`(^|\\s)${kw}(\\s|$)`, "i"),
+    wordScore: kw.length * 2,
+    subScore: kw.length,
+  })),
+}));
+
 /**
  * Categoriza um alimento de forma determinística
  */
@@ -497,27 +509,22 @@ export function categorizeFood(name: string): Exclude<FoodCategory, "all"> {
   }
 
   // 2. Busca pelas listas de palavras-chave com pontuação de relevância
-  const categories = Object.keys(CATEGORY_KEYWORDS) as Array<Exclude<FoodCategory, "all">>;
   let bestCategory: Exclude<FoodCategory, "all"> | null = null;
   let bestScore = 0;
 
-  for (const cat of categories) {
-    const keywords = CATEGORY_KEYWORDS[cat];
-    for (const kw of keywords) {
+  for (const { cat, items } of COMPILED_CATEGORY_KEYWORDS) {
+    for (const { kw, re, wordScore, subScore } of items) {
       if (normalized === kw) {
         return cat; // match exato
       }
-      const regex = new RegExp(`(^|\\s)${kw}(\\s|$)`, "i");
-      if (regex.test(normalized)) {
-        const score = kw.length * 2;
-        if (score > bestScore) {
-          bestScore = score;
+      if (re.test(normalized)) {
+        if (wordScore > bestScore) {
+          bestScore = wordScore;
           bestCategory = cat;
         }
       } else if (normalized.includes(kw)) {
-        const score = kw.length;
-        if (score > bestScore) {
-          bestScore = score;
+        if (subScore > bestScore) {
+          bestScore = subScore;
           bestCategory = cat;
         }
       }

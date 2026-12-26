@@ -39,7 +39,7 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 import { useEffect, useRef, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
 
-import { drawAround, drawDom } from './dom-snapshot'
+import { drawAround, drawDom, getFrameSeen } from './dom-snapshot'
 import { getGlassEngine, rgbCss, settled, surfaceColorOf, type GlassView, type Rgb } from './engine'
 import { GlassLayer, stretchGlass, type GlassOptics } from './glass-layer'
 import { paintOptions } from './glass-lens'
@@ -129,7 +129,7 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
     let lost = false
 
     // What the lens shows: the page behind the bar and the tabs, each pictured once a press.
-    const page = { canvas: document.createElement('canvas'), stale: true }
+    const page = { canvas: document.createElement('canvas'), stale: true, at: 0, sy: -1 }
     /** (`shown`: they have been handed to the engine since they were taken.) */
     const labels = { canvas: document.createElement('canvas'), stale: true, shown: false }
     let surface: Rgb = [1, 1, 1]
@@ -150,6 +150,8 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
     }
     const takePage = () => {
       page.stale = false
+      page.at = performance.now()
+      page.sy = scrollY
       const s = engine.resolveColor(surfaceColorOf(host.parentElement))
       surface = [s[0], s[1], s[2]]
       const x = PAD.x + ROOM
@@ -166,6 +168,7 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
           page.stale = true
           again()
         },
+        seen: getFrameSeen(),
       })
     }
     const takeLabels = () => {
@@ -400,7 +403,8 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
         motion.rest(Math.max(0, chosen()))
       }
       rest = restAt()
-      page.stale = labels.stale = true
+      if (!page.canvas.width || performance.now() - page.at > 800 || page.sy !== scrollY) page.stale = true
+      if (!labels.canvas.width) labels.stale = true
       if (!motion.press(local(e))) return
       finger = e.pointerId
       addEventListener('pointermove', onMove)

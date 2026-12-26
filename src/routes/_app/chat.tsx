@@ -739,7 +739,7 @@ export function ChatPage() {
         style={{
           paddingTop: "max(0.75rem, env(safe-area-inset-top, 24px))",
         }}
-        className="relative px-4 pb-3 flex items-center justify-between shrink-0 z-20 gap-2"
+        className="relative isolate px-4 pb-3 flex items-center justify-between shrink-0 z-20 gap-2"
       >
         {/* Blur a cobrir o topo quase todo, igual ao de trás da barra de
             navegação: sem cor/linha, mascarado em gradiente a esvanecer
@@ -747,9 +747,10 @@ export function ChatPage() {
             mensagens desfocam ao passar por baixo dessa faixa. */}
         <div
           aria-hidden="true"
-          className="top-blur-veil pointer-events-none absolute -inset-x-4 top-0 -bottom-16 -z-10 transform-gpu"
+          data-glass-skip=""
+          className="top-blur-veil pointer-events-none absolute -inset-x-4 top-0 -bottom-16 z-0 transform-gpu"
         />
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="relative z-10 flex items-center gap-3 min-w-0">
           <GlassButton
             size="md"
             onClick={handleGoBack}
@@ -775,7 +776,7 @@ export function ChatPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="relative z-10 flex items-center gap-2 shrink-0">
           {!usageInfo ? (
             <div
               aria-busy="true"
@@ -978,6 +979,7 @@ export function ChatPage() {
               nem trava o scroll da lista. */}
           <div
             aria-hidden="true"
+            data-glass-skip=""
             style={{ height: `calc(104px + ${composerClearance})` }}
             className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] transform-gpu backdrop-blur-[2.5px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)]"
           />
