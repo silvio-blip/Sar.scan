@@ -10,7 +10,7 @@ import type { MediaConnection } from "peerjs";
 import { toast } from "@/lib/toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Mic, MicOff, Phone, PhoneOff, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Volume2, VolumeX, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 interface CallStatus {
@@ -74,6 +74,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [showVoicePermissionDialog, setShowVoicePermissionDialog] = useState(false);
   const [muted, setMuted] = useState(false);
   const [speaker, setSpeaker] = useState(true);
+  const [minimized, setMinimized] = useState(false);
   const [showBrowserCallBlockDialog, setShowBrowserCallBlockDialog] = useState(false);
   const activeNotificationRef = useRef<Notification | null>(null);
 
@@ -168,6 +169,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setOtherUser(null);
     setMuted(false);
     setSpeaker(true);
+    setMinimized(false);
   }, [stopVibration, user?.id]);
 
   const [peerId, setPeerId] = useState<string | null>(null);
@@ -825,6 +827,26 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [status.type]);
 
+  // Chamada em segundo plano: wake lock (web) + foreground service nativo
+  // (APK, plugin CallService injetado pelo compilar-sar-scan.py) com
+  // notificação persistente. Fechar o separador do navegador mata a
+  // chamada — limite honesto do browser; no APK o serviço mantém-na.
+  useEffect(() => {
+    const inCall = status.type === "calling" || status.type === "ringing" || status.type === "connected";
+    const plugin = (window as unknown as { Capacitor?: { Plugins?: Record<string, { start?: (o: object) => Promise<unknown>; stop?: () => Promise<unknown> }> } })
+      .Capacitor?.Plugins?.CallService;
+    let wake: { release: () => Promise<void> } | null = null;
+    if (inCall) {
+      void plugin?.start?.({ title: otherUser?.nome || "Chamada Sar Scan", ringing: status.type === "ringing" }).catch(() => undefined);
+      void (navigator as Navigator & { wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> } })
+        .wakeLock?.request("screen").then((w) => { wake = w; }).catch(() => undefined);
+    } else {
+      void plugin?.stop?.().catch(() => undefined);
+    }
+    return () => { void wake?.release().catch(() => undefined); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status.type]);
+
   const isCalling = status.type !== "idle";
 
   const value: CallContextType = {
@@ -853,7 +875,18 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           no topo em tempo real atender/recusar; app fechada = push FCM
           acorda o telemóvel e ao abrir cai aqui. Em chamada: desligar,
           mutar voz, alto-falante e infos (quem, estado, duração). */}
-      {status.type !== "idle" && (
+      {status.type !== "idle" && minimized && status.type !== "ringing" ? (
+        <button
+          onClick={() => setMinimized(false)}
+          aria-label="Reabrir chamada"
+          className="fixed inset-x-0 top-0 z-[120] flex items-center justify-center gap-2 bg-[#14532d] px-4 py-2.5 text-sm font-bold text-white shadow-lg"
+          style={{ paddingTop: "max(10px, var(--safe-top, 10px))" }}
+        >
+          <Phone className="size-4" strokeWidth={1.8} />
+          {otherUser?.nome || "Chamada"} · {status.type === "connected" ? formatTime(callDuration) : "a chamar…"}
+          {muted ? " · mutado" : ""} — toca para voltar
+        </button>
+      ) : status.type !== "idle" && (
         <motion.div
           initial={{ y: -90, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
@@ -881,6 +914,15 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
               </p>
             </div>
             <span className={`size-2.5 shrink-0 rounded-full ${status.type === "connected" ? "bg-[#4ade80]" : "animate-pulse bg-[#4ade80]"}`} />
+            {status.type !== "ringing" && (
+              <button
+                aria-label="Minimizar chamada"
+                onClick={() => setMinimized(true)}
+                className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-white/12 text-white"
+              >
+                <ChevronDown className="size-5" strokeWidth={1.7} />
+              </button>
+            )}
           </div>
           <div className="mt-3 flex items-center justify-center gap-3">
             {status.type === "ringing" ? (
