@@ -23,6 +23,7 @@ import { Route as AppScannerRouteImport } from './routes/_app/scanner'
 import { Route as AppScanRouteImport } from './routes/_app/scan'
 import { Route as AppPremiumRouteImport } from './routes/_app/premium'
 import { Route as AppDiarioRouteImport } from './routes/_app/diario'
+import { Route as AppComunidadeRouteImport } from './routes/_app/comunidade'
 import { Route as AppChatRouteImport } from './routes/_app/chat'
 import { Route as AppBuscarRouteImport } from './routes/_app/buscar'
 import { Route as AppPerfilIndexRouteImport } from './routes/_app/perfil/index'
@@ -105,6 +106,11 @@ const AppDiarioRoute = AppDiarioRouteImport.update({
   path: '/diario',
   getParentRoute: () => AppRoute,
 } as any)
+const AppComunidadeRoute = AppComunidadeRouteImport.update({
+  id: '/comunidade',
+  path: '/comunidade',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppChatRoute = AppChatRouteImport.update({
   id: '/chat',
   path: '/chat',
@@ -178,6 +184,7 @@ export interface FileRoutesByFullPath {
   '/termos': typeof TermosRoute
   '/buscar': typeof AppBuscarRoute
   '/chat': typeof AppChatRoute
+  '/comunidade': typeof AppComunidadeRoute
   '/diario': typeof AppDiarioRoute
   '/premium': typeof AppPremiumRoute
   '/scan': typeof AppScanRoute
@@ -205,6 +212,7 @@ export interface FileRoutesByTo {
   '/termos': typeof TermosRoute
   '/buscar': typeof AppBuscarRoute
   '/chat': typeof AppChatRoute
+  '/comunidade': typeof AppComunidadeRoute
   '/diario': typeof AppDiarioRoute
   '/premium': typeof AppPremiumRoute
   '/scan': typeof AppScanRoute
@@ -234,6 +242,7 @@ export interface FileRoutesById {
   '/termos': typeof TermosRoute
   '/_app/buscar': typeof AppBuscarRoute
   '/_app/chat': typeof AppChatRoute
+  '/_app/comunidade': typeof AppComunidadeRoute
   '/_app/diario': typeof AppDiarioRoute
   '/_app/premium': typeof AppPremiumRoute
   '/_app/scan': typeof AppScanRoute
@@ -263,6 +272,7 @@ export interface FileRouteTypes {
     | '/termos'
     | '/buscar'
     | '/chat'
+    | '/comunidade'
     | '/diario'
     | '/premium'
     | '/scan'
@@ -290,6 +300,7 @@ export interface FileRouteTypes {
     | '/termos'
     | '/buscar'
     | '/chat'
+    | '/comunidade'
     | '/diario'
     | '/premium'
     | '/scan'
@@ -318,6 +329,7 @@ export interface FileRouteTypes {
     | '/termos'
     | '/_app/buscar'
     | '/_app/chat'
+    | '/_app/comunidade'
     | '/_app/diario'
     | '/_app/premium'
     | '/_app/scan'
@@ -447,6 +459,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDiarioRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/comunidade': {
+      id: '/_app/comunidade'
+      path: '/comunidade'
+      fullPath: '/comunidade'
+      preLoaderRoute: typeof AppComunidadeRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/chat': {
       id: '/_app/chat'
       path: '/chat'
@@ -537,6 +556,7 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppBuscarRoute: typeof AppBuscarRoute
   AppChatRoute: typeof AppChatRoute
+  AppComunidadeRoute: typeof AppComunidadeRoute
   AppDiarioRoute: typeof AppDiarioRoute
   AppPremiumRoute: typeof AppPremiumRoute
   AppScanRoute: typeof AppScanRoute
@@ -556,6 +576,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppBuscarRoute: AppBuscarRoute,
   AppChatRoute: AppChatRoute,
+  AppComunidadeRoute: AppComunidadeRoute,
   AppDiarioRoute: AppDiarioRoute,
   AppPremiumRoute: AppPremiumRoute,
   AppScanRoute: AppScanRoute,

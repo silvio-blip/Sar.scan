@@ -11,6 +11,7 @@ import {
   Shield,
   Gift,
   Crown,
+  ShoppingBag,
   Target,
   Activity,
   Lock,
@@ -109,6 +110,7 @@ export function PerfilPage() {
 
       {/* Assinatura, recompensas e histórico — detalhe só nas respetivas páginas */}
       <Section title={t("profile.sectionSubscription")}>
+        <Row to="/premium" Icon={ShoppingBag} label={t("nav.shop")} />
         <Row to="/perfil/assinatura" Icon={Crown} label={t("profile.subscriptions")} />
         <Row
           to="/perfil/recompensas"

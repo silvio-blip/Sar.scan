@@ -1,9 +1,11 @@
 // Envio push Firebase (FCM HTTP v1) — a API legacy fcm/send foi
-// desligada pela Google. Credencial: FIREBASE_SERVICE_ACCOUNT_JSON
-// (JSON da service account do projeto sar-scan-new) no servidor/Vercel,
-// nunca no cliente. Prioridade alta + canal urgente = acorda o
-// telemóvel com a app fechada, como uma chamada.
+// desligada pela Google. Credencial: FIREBASE_SERVICE_ACCOUNT_JSON guardada
+// SÓ na BD Supabase privada (private.server_secrets), lida no servidor via
+// RPC service-role. NENHUMA chave no projeto Vercel (regra Zerox), nunca
+// no cliente. Prioridade alta + canal urgente = acorda o telemóvel com a
+// app fechada, como uma chamada.
 import { JWT } from "google-auth-library";
+import { getServerSecret } from "./server-secrets.server.js";
 
 export type PushType = "water" | "call" | "scan" | "flame" | "bell";
 
@@ -17,10 +19,9 @@ const ICONS: Record<PushType, string> = {
 
 let cached: { client: JWT; projectId: string } | null = null;
 
-function serviceAccount(): { client: JWT; projectId: string } | null {
+async function serviceAccount(): Promise<{ client: JWT; projectId: string } | null> {
   if (cached) return cached;
-  const raw =
-    process.env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.FCM_SERVICE_ACCOUNT_JSON;
+  const raw = await getServerSecret("FIREBASE_SERVICE_ACCOUNT_JSON");
   if (!raw) return null;
   try {
     const sa = JSON.parse(raw);
@@ -35,7 +36,7 @@ function serviceAccount(): { client: JWT; projectId: string } | null {
     };
     return cached;
   } catch {
-    console.warn("[Push] FIREBASE_SERVICE_ACCOUNT_JSON inválido.");
+    console.warn("[Push] FIREBASE_SERVICE_ACCOUNT_JSON inválido na BD privada.");
     return null;
   }
 }
@@ -48,8 +49,8 @@ export async function sendFcmPush(opts: {
   url?: string;
   data?: Record<string, string>;
 }): Promise<{ success: boolean; configured: boolean; error?: string }> {
-  const sa = serviceAccount();
-  if (!sa) return { success: false, configured: false, error: "FIREBASE_SERVICE_ACCOUNT_JSON em falta" };
+  const sa = await serviceAccount();
+  if (!sa) return { success: false, configured: false, error: "FIREBASE_SERVICE_ACCOUNT_JSON em falta na BD privada (private.server_secrets)" };
   const type = opts.type ?? "bell";
   const origin = process.env.PUBLIC_APP_URL || "https://sar-scan.vercel.app";
   const icon = `${origin}${ICONS[type]}`;

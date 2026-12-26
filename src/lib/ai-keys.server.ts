@@ -58,5 +58,5 @@ async function loadDbKeys(): Promise<Record<string, string>> {
 
 export async function getAiKey(name: AiKeyName): Promise<string | null> {
   const db = await loadDbKeys();
-  return clean(db[name]) ?? clean(process.env[name]);
+  return clean(db[name]); // regra Zerox: nenhuma chave em env/Vercel, só BD privada
 }

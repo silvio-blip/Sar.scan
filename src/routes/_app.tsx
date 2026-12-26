@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/lib/toast";
-import { Camera, Search, User, Sparkles, ShoppingBag, } from "lucide-react";
+import { Camera, Search, User, Sparkles, Users, } from "lucide-react";
 import { motion } from "motion/react";
 import { PageElastic } from "@/components/page-elastic";
 import { RoutePageSkeleton } from "@/components/page-skeleton";
@@ -59,6 +59,8 @@ const ROOT_ALLOWED_PATHS = new Set([
   "/perfil/",
   "/premium",
   "/premium/",
+  "/comunidade",
+  "/comunidade/",
 ]);
 
 // Skeleton (regra Zerox): estrutura conhecida a carregar = skeleton com a
@@ -95,7 +97,7 @@ function AppLayout() {
   // Scanner ao centro, ícone normal como os outros; a ordem visual é também a do swipe.
   const tabs = [
     { to: "/buscar", label: t("nav.search"), Icon: Search },
-    { to: "/premium", label: t("nav.shop"), Icon: ShoppingBag },
+    { to: "/comunidade", label: t("nav.community"), Icon: Users },
     { to: "/scanner", label: t("nav.scanner"), Icon: Camera },
     { to: "/perfil", label: t("nav.profile"), Icon: User },
     { to: "/chat", label: t("nav.chat"), Icon: Sparkles },
@@ -365,7 +367,7 @@ function AppLayout() {
     const conn = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
     if (conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? "")) return;
     let cancelled = false;
-    const routes = ["/buscar", "/scanner", "/chat", "/diario", "/perfil", "/premium"] as const;
+    const routes = ["/buscar", "/scanner", "/chat", "/diario", "/perfil", "/comunidade", "/premium"] as const;
     const ric = (window as any).requestIdleCallback as ((cb: () => void, o?: object) => number) | undefined;
     const idle = (fn: () => void) => (ric ? ric(fn, { timeout: 2500 }) : window.setTimeout(fn, 600));
     let i = 0;

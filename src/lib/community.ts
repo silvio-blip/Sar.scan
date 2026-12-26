@@ -1,0 +1,2025 @@
+// Motor cliente da Comunidade Sar Scan (social, mensagens E2E, presença,
+// corridas, apostas em Scans e sinalização de chamadas).
+//
+// Regras de privacidade de localização (obrigatórias, aplicadas aqui):
+// - Sem `tracking_consent` explícito NUNCA se publica presença nem se pede
+//   GPS em loop. Consentimento e privacidade vivem em community_profiles.
+// - Perfil privado (default): só amigos/autorizados veem. Público: qualquer
+//   pessoa, mas só durante atividade `running`.
+// - Desligar consentimento/visibilidade apaga a presença imediatamente.
+// - Nada de rastreio contínuo/background: o heartbeat só publica com a
+//   app/mapa aberto (pausa escondido, para ao sair) e a presença expira
+//   em 60s no servidor.
+// - Zonas seguras (casa/trabalho) em safe_zones (RLS só-próprio) + cache
+//   local; dentro delas não se publica nada. Sem histórico público.
+// - Estranhos veem localização aproximada (~500m); exata só para
+//   amigos/autorizados/grupo — o corte final é do servidor (RPC/RLS),
+//   aqui nunca se guarda exata quando o modo é aproximado.
+//
+// Mensagens: E2E (community-crypto), histórico só local
+// (community-local), servidor guarda ciphertext temporário no relay até
+// ack. Ver esses ficheiros para o modelo completo.
+
+import type { RealtimeChannel, SupabaseClient, User } from "@supabase/supabase-js";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  decryptGroupText,
+  decryptText,
+  encryptGroupText,
+  encryptText,
+  ensureDeviceKeys,
+  isGroupEnvelope,
+} from "./community-crypto";
+import {
+  getLocalMessage,
+  listLocalConversations,
+  listLocalSafeZones,
+  markLocalDeleted,
+  saveLocalMessage,
+  saveLocalSafeZones,
+  setLocalUnread,
+  upsertLocalConversation,
+  type LocalConversationMeta,
+  type LocalMessage,
+  type SafeZone,
+} from "./community-local";
+
+export type { LocalConversationMeta, LocalMessage, SafeZone };
+
+// As tabelas da Comunidade ainda não estão nos tipos gerados da BD;
+// cliente sem genéricos + mapeamento manual das linhas.
+const db = supabase as unknown as SupabaseClient;
+type Row = Record<string, any>;
+
+// ---------- tipos ----------
+
+export type CommunityVisibility = "invisible" | "friends" | "nearby" | "running";
+export type LocationMode = "exact" | "approx";
+export type ProfilePrivacy = "public" | "private";
+export type PresenceStatus = "idle" | "running";
+export type ConversationKind = "direct" | "group" | "run";
+
+export type CommunityProfile = {
+  userId: string;
+  username: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  bio: string | null;
+  visibility: CommunityVisibility;
+  locationMode: LocationMode;
+  trackingConsent: boolean;
+  profilePrivacy: ProfilePrivacy;
+};
+
+export type FriendEntry = {
+  friendshipId: string;
+  profile: CommunityProfile;
+  status: "pending" | "accepted";
+  requestedByMe: boolean;
+  createdAt: string | null;
+};
+
+export type FriendsResult = {
+  friends: FriendEntry[];
+  incoming: FriendEntry[];
+  outgoing: FriendEntry[];
+};
+
+export type ConversationSummary = {
+  id: string;
+  kind: ConversationKind;
+  title: string | null;
+  createdBy: string | null;
+  runId: string | null;
+  memberIds: string[];
+  lastSeq: number;
+  lastMessageAt: string | null;
+  lastMessagePreview: string | null;
+  unread: number;
+};
+
+export type SendMessageResult = {
+  seq: number;
+  deliveredTo: string[];
+  /** Destinatários sem chave de dispositivo: ainda não ativaram mensagens seguras. */
+  noKeyFor: string[];
+};
+
+export type PresenceInput = {
+  lat: number;
+  lng: number;
+  heading?: number | null;
+  speedMps?: number | null;
+  paceSecKm?: number | null;
+  status: PresenceStatus;
+  visibility: CommunityVisibility;
+  locationMode?: LocationMode;
+};
+
+export type NearbyPerson = {
+  userId: string;
+  username: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  lat: number;
+  lng: number;
+  heading: number | null;
+  speedMps: number | null;
+  paceSecKm: number | null;
+  status: PresenceStatus;
+  visibility: CommunityVisibility;
+  /** true quando as coordenadas são aproximadas (~500m). */
+  approx: boolean;
+  distanceM: number | null;
+  updatedAt: string | null;
+};
+
+export type Run = {
+  id: string;
+  creatorId: string;
+  title: string;
+  startsAt: string | null;
+  distanceKm: number | null;
+  paceSecKm: number | null;
+  meetLat: number | null;
+  meetLng: number | null;
+  visibility: string | null;
+  status: string | null;
+};
+
+export type RunParticipant = {
+  runId: string;
+  userId: string;
+  status: string;
+  distanceKm: number | null;
+  durationSec: number | null;
+  avgPaceSecKm: number | null;
+  gpsVerified: boolean;
+  profile: CommunityProfile | null;
+};
+
+export type Wallet = { userId: string; balance: number; held: number };
+
+export type Bet = {
+  id: string;
+  runId: string | null;
+  creatorId: string;
+  opponentId: string | null;
+  stakeScans: number;
+  condition: string | null;
+  status: string | null;
+  winnerId: string | null;
+};
+
+export type MealShare = {
+  id: string;
+  runId: string | null;
+  userId: string;
+  foodName: string;
+  calories: number | null;
+  photoUrl: string | null;
+};
+
+export type CallSignalType =
+  | "CALL_REQUEST"
+  | "CALL_RESPONSE"
+  | "REJECTED"
+  | "ENDED";
+
+export type CallSignal = {
+  type: CallSignalType;
+  from: string;
+  peerId?: string;
+  [key: string]: unknown;
+};
+
+// ---------- erros ----------
+
+export class CommunityError extends Error {
+  readonly notReady: boolean;
+  constructor(message: string, opts?: { notReady?: boolean }) {
+    super(message);
+    this.name = "CommunityError";
+    this.notReady = opts?.notReady ?? false;
+  }
+}
+
+const NOT_READY_MESSAGE =
+  "Comunidade ainda a ser ativada no servidor. Tenta novamente daqui a pouco.";
+
+/** Tabela/RPC da Comunidade ainda não aplicada na BD live. */
+export function isCommunityNotReady(error: unknown): boolean {
+  if (error instanceof CommunityError) return error.notReady;
+  const e = error as { code?: string; message?: string } | null;
+  if (!e) return false;
+  if (["42P01", "42883", "PGRST202", "PGRST205"].includes(e.code ?? "")) return true;
+  const msg = (e.message ?? "").toLowerCase();
+  return (
+    msg.includes("schema cache") ||
+    (msg.includes("does not exist") && msg.includes("relation")) ||
+    msg.includes("could not find the function") ||
+    msg.includes("could not find the table")
+  );
+}
+
+function friendly(error: unknown, fallback: string): CommunityError {
+  if (error instanceof CommunityError) return error;
+  if (isCommunityNotReady(error)) {
+    return new CommunityError(NOT_READY_MESSAGE, { notReady: true });
+  }
+  const msg = (error as { message?: string } | null)?.message;
+  return new CommunityError(msg ? `${fallback} (${msg})` : fallback);
+}
+
+function assertNoError(error: unknown, fallback: string): void {
+  if (error) throw friendly(error, fallback);
+}
+
+// ---------- helpers ----------
+
+const num = (v: unknown): number | null =>
+  v === null || v === undefined || v === "" ? null : Number(v);
+const str = (v: unknown): string | null =>
+  v === null || v === undefined ? null : String(v);
+
+function mapProfile(row: Row): CommunityProfile {
+  return {
+    userId: String(row.user_id),
+    username: String(row.username ?? ""),
+    displayName: str(row.display_name),
+    avatarUrl: str(row.avatar_url),
+    bio: str(row.bio),
+    visibility: (row.visibility ?? "friends") as CommunityVisibility,
+    locationMode: (row.location_mode ?? "approx") as LocationMode,
+    trackingConsent: row.tracking_consent === true,
+    profilePrivacy: (row.profile_privacy ?? "private") as ProfilePrivacy,
+  };
+}
+
+async function fetchProfiles(userIds: string[]): Promise<Map<string, CommunityProfile>> {
+  const unique = [...new Set(userIds.filter(Boolean))];
+  const map = new Map<string, CommunityProfile>();
+  if (unique.length === 0) return map;
+  const { data, error } = await db
+    .from("community_profiles")
+    .select("*")
+    .in("user_id", unique);
+  assertNoError(error, "Não foi possível carregar perfis.");
+  for (const row of (data ?? []) as Row[]) {
+    const profile = mapProfile(row);
+    map.set(profile.userId, profile);
+  }
+  return map;
+}
+
+function placeholderProfile(userId: string): CommunityProfile {
+  return {
+    userId,
+    username: "",
+    displayName: null,
+    avatarUrl: null,
+    bio: null,
+    visibility: "friends",
+    locationMode: "approx",
+    trackingConsent: false,
+    profilePrivacy: "private",
+  };
+}
+
+export function haversineMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+/** Arredonda para uma grelha de ~500m (localização aproximada). */
+export function approxCoord(lat: number, lng: number): { lat: number; lng: number } {
+  const latStep = 0.0045; // ≈ 500m
+  const lngStep = latStep / Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+  return {
+    lat: Math.round(lat / latStep) * latStep,
+    lng: Math.round(lng / lngStep) * lngStep,
+  };
+}
+
+// ---------- consentimento/privacidade (cache para o heartbeat) ----------
+
+type PrivacyState = { trackingConsent: boolean; profilePrivacy: ProfilePrivacy };
+const privacyCache = new Map<string, PrivacyState>();
+
+function cachePrivacy(profile: CommunityProfile): void {
+  privacyCache.set(profile.userId, {
+    trackingConsent: profile.trackingConsent,
+    profilePrivacy: profile.profilePrivacy,
+  });
+}
+
+async function getPrivacyState(myId: string): Promise<PrivacyState> {
+  const cached = privacyCache.get(myId);
+  if (cached) return cached;
+  const profile = await getCommunityProfile(myId);
+  // Sem perfil = sem consentimento. Nunca assumir consentimento.
+  const state: PrivacyState = profile
+    ? { trackingConsent: profile.trackingConsent, profilePrivacy: profile.profilePrivacy }
+    : { trackingConsent: false, profilePrivacy: "private" };
+  privacyCache.set(myId, state);
+  return state;
+}
+
+// ---------- perfil ----------
+
+function sanitizeUsername(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9_]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 24);
+  return cleaned.length >= 3 ? cleaned : `corredor_${cleaned}`.slice(0, 24);
+}
+
+export async function getCommunityProfile(
+  userId: string,
+): Promise<CommunityProfile | null> {
+  const { data, error } = await db
+    .from("community_profiles")
+    .select("*")
+    .eq("user_id", userId)
+    .maybeSingle();
+  assertNoError(error, "Não foi possível carregar o perfil da Comunidade.");
+  if (!data) return null;
+  const profile = mapProfile(data as Row);
+  cachePrivacy(profile);
+  return profile;
+}
+
+export type CommunityProfilePatch = Partial<{
+  username: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  bio: string | null;
+  visibility: CommunityVisibility;
+  locationMode: LocationMode;
+  trackingConsent: boolean;
+  profilePrivacy: ProfilePrivacy;
+}>;
+
+function profilePatchToRow(patch: CommunityProfilePatch): Row {
+  const row: Row = {};
+  if (patch.username !== undefined) row.username = sanitizeUsername(patch.username);
+  if (patch.displayName !== undefined) row.display_name = patch.displayName;
+  if (patch.avatarUrl !== undefined) row.avatar_url = patch.avatarUrl;
+  if (patch.bio !== undefined) row.bio = patch.bio;
+  if (patch.visibility !== undefined) row.visibility = patch.visibility;
+  if (patch.locationMode !== undefined) row.location_mode = patch.locationMode;
+  if (patch.trackingConsent !== undefined) row.tracking_consent = patch.trackingConsent;
+  if (patch.profilePrivacy !== undefined) row.profile_privacy = patch.profilePrivacy;
+  return row;
+}
+
+/**
+ * Garante perfil da Comunidade (cria com defaults privados: consentimento
+ * de rastreio OFF, perfil privado, localização aproximada) e publica a
+ * chave pública deste dispositivo para mensagens E2E.
+ */
+export async function ensureCommunityProfile(
+  user: Pick<User, "id" | "email" | "user_metadata"> | string,
+  profile?: CommunityProfilePatch,
+): Promise<CommunityProfile> {
+  const userId = typeof user === "string" ? user : user.id;
+  const existing = await getCommunityProfile(userId);
+
+  let result: CommunityProfile;
+  if (existing && !profile) {
+    result = existing;
+  } else if (existing && profile) {
+    result = await updateCommunityProfile(userId, profile);
+  } else {
+    const meta = typeof user === "string" ? {} : (user.user_metadata ?? {});
+    const emailPrefix =
+      typeof user === "string" ? "" : (user.email?.split("@")[0] ?? "");
+    const baseUsername = sanitizeUsername(
+      profile?.username ??
+        (typeof meta.username === "string" ? meta.username : "") ??
+        emailPrefix,
+    );
+    const displayName =
+      profile?.displayName ??
+      (typeof meta.full_name === "string" ? meta.full_name : null) ??
+      (typeof meta.name === "string" ? meta.name : null);
+
+    let created: CommunityProfile | null = null;
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < 4 && !created; attempt++) {
+      const username =
+        attempt === 0
+          ? baseUsername
+          : `${baseUsername.slice(0, 19)}_${Math.random().toString(36).slice(2, 6)}`;
+      const { data, error } = await db
+        .from("community_profiles")
+        .insert({
+          user_id: userId,
+          username,
+          display_name: displayName,
+          avatar_url:
+            profile?.avatarUrl ??
+            (typeof meta.avatar_url === "string" ? meta.avatar_url : null),
+          bio: profile?.bio ?? null,
+          visibility: profile?.visibility ?? "friends",
+          location_mode: profile?.locationMode ?? "approx",
+          tracking_consent: profile?.trackingConsent ?? false,
+          profile_privacy: profile?.profilePrivacy ?? "private",
+        })
+        .select("*")
+        .single();
+      if (!error && data) {
+        created = mapProfile(data as Row);
+      } else if ((error as { code?: string } | null)?.code === "23505") {
+        // username ocupado (ou perfil criado em paralelo): reler/retry.
+        const raced = await getCommunityProfile(userId);
+        if (raced) created = raced;
+        lastError = error;
+      } else {
+        throw friendly(error, "Não foi possível criar o perfil da Comunidade.");
+      }
+    }
+    if (!created) {
+      throw friendly(lastError, "Não foi possível criar o perfil da Comunidade.");
+    }
+    result = created;
+  }
+
+  cachePrivacy(result);
+  // Chave E2E do dispositivo: sem isto ninguém consegue enviar-nos
+  // mensagens. Falha aqui não bloqueia o perfil.
+  await publishDeviceKey(userId).catch((err) =>
+    console.warn("[Comunidade] publicar chave do dispositivo falhou:", err),
+  );
+  return result;
+}
+
+export async function updateCommunityProfile(
+  userId: string,
+  patch: CommunityProfilePatch,
+): Promise<CommunityProfile> {
+  const { data, error } = await db
+    .from("community_profiles")
+    .update(profilePatchToRow(patch))
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+  assertNoError(error, "Não foi possível guardar o perfil.");
+  const profile = mapProfile(data as Row);
+  cachePrivacy(profile);
+  // Desligar visibilidade/consentimento sai do mapa já.
+  if (patch.trackingConsent === false || patch.visibility === "invisible") {
+    await stopPresence(userId).catch(() => undefined);
+  }
+  return profile;
+}
+
+/** Consentimento explícito de rastreio. Desligar apaga a presença já. */
+export async function setTrackingConsent(
+  myId: string,
+  consent: boolean,
+): Promise<CommunityProfile> {
+  const profile = await updateCommunityProfile(myId, { trackingConsent: consent });
+  if (!consent) {
+    stopPresenceHeartbeat();
+    await stopPresence(myId).catch(() => undefined);
+  }
+  return profile;
+}
+
+/** Perfil público/privado. Privado (default): só amigos/autorizados. */
+export async function setProfilePrivacy(
+  myId: string,
+  privacy: ProfilePrivacy,
+): Promise<CommunityProfile> {
+  return updateCommunityProfile(myId, { profilePrivacy: privacy });
+}
+
+export async function searchPeople(
+  query: string,
+  limit = 20,
+): Promise<CommunityProfile[]> {
+  const q = query.trim().replace(/[%_,()\\]/g, "");
+  if (q.length < 2) return [];
+  const { data, error } = await db
+    .from("community_profiles")
+    .select("*")
+    .or(`username.ilike.%${q}%,display_name.ilike.%${q}%`)
+    .neq("visibility", "invisible")
+    .limit(limit);
+  assertNoError(error, "Não foi possível pesquisar pessoas.");
+  return ((data ?? []) as Row[]).map(mapProfile);
+}
+
+// ---------- amigos / bloqueios / denúncias ----------
+
+export async function listFriends(myId: string): Promise<FriendsResult> {
+  const { data, error } = await db
+    .from("friendships")
+    .select("*")
+    .or(`requester_id.eq.${myId},addressee_id.eq.${myId}`);
+  assertNoError(error, "Não foi possível carregar os amigos.");
+  const rows = ((data ?? []) as Row[]).filter((r) => r.status !== "blocked");
+  const peerIds = rows.map((r) =>
+    r.requester_id === myId ? String(r.addressee_id) : String(r.requester_id),
+  );
+  const profiles = await fetchProfiles(peerIds);
+
+  const result: FriendsResult = { friends: [], incoming: [], outgoing: [] };
+  for (const row of rows) {
+    const requestedByMe = row.requester_id === myId;
+    const peerId = requestedByMe ? String(row.addressee_id) : String(row.requester_id);
+    const entry: FriendEntry = {
+      friendshipId: String(row.id),
+      profile: profiles.get(peerId) ?? placeholderProfile(peerId),
+      status: row.status === "accepted" ? "accepted" : "pending",
+      requestedByMe,
+      createdAt: str(row.created_at),
+    };
+    if (entry.status === "accepted") result.friends.push(entry);
+    else if (requestedByMe) result.outgoing.push(entry);
+    else result.incoming.push(entry);
+  }
+  return result;
+}
+
+async function findFriendship(myId: string, peerId: string): Promise<Row | null> {
+  const { data, error } = await db
+    .from("friendships")
+    .select("*")
+    .or(
+      `and(requester_id.eq.${myId},addressee_id.eq.${peerId}),and(requester_id.eq.${peerId},addressee_id.eq.${myId})`,
+    )
+    .maybeSingle();
+  assertNoError(error, "Não foi possível verificar a amizade.");
+  return (data as Row | null) ?? null;
+}
+
+export async function sendFriendRequest(myId: string, peerId: string): Promise<void> {
+  if (myId === peerId) throw new CommunityError("Não podes adicionar-te a ti próprio.");
+  const existing = await findFriendship(myId, peerId);
+  if (existing) {
+    if (existing.status === "accepted") return;
+    if (existing.status === "blocked") {
+      throw new CommunityError("Não é possível enviar pedido a esta pessoa.");
+    }
+    // Pedido inverso pendente = aceitar.
+    if (existing.addressee_id === myId) {
+      await respondFriendRequest(String(existing.id), true);
+    }
+    return;
+  }
+  const { error } = await db
+    .from("friendships")
+    .insert({ requester_id: myId, addressee_id: peerId, status: "pending" });
+  assertNoError(error, "Não foi possível enviar o pedido de amizade.");
+}
+
+export async function respondFriendRequest(
+  friendshipId: string,
+  accept: boolean,
+): Promise<void> {
+  if (accept) {
+    const { error } = await db
+      .from("friendships")
+      .update({ status: "accepted" })
+      .eq("id", friendshipId);
+    assertNoError(error, "Não foi possível aceitar o pedido.");
+  } else {
+    const { error } = await db.from("friendships").delete().eq("id", friendshipId);
+    assertNoError(error, "Não foi possível recusar o pedido.");
+  }
+}
+
+export async function removeFriend(myId: string, peerId: string): Promise<void> {
+  const existing = await findFriendship(myId, peerId);
+  if (!existing) return;
+  const { error } = await db.from("friendships").delete().eq("id", existing.id);
+  assertNoError(error, "Não foi possível remover o amigo.");
+}
+
+/** Bloquear: regista bloqueio, desfaz amizade. Bloqueado não vê presença nem mensagens (servidor). */
+export async function blockUser(myId: string, peerId: string): Promise<void> {
+  const { error } = await db
+    .from("user_blocks")
+    .upsert(
+      { blocker_id: myId, blocked_id: peerId },
+      { onConflict: "blocker_id,blocked_id", ignoreDuplicates: true },
+    );
+  assertNoError(error, "Não foi possível bloquear esta pessoa.");
+  await removeFriend(myId, peerId).catch(() => undefined);
+}
+
+export async function unblockUser(myId: string, peerId: string): Promise<void> {
+  const { error } = await db
+    .from("user_blocks")
+    .delete()
+    .eq("blocker_id", myId)
+    .eq("blocked_id", peerId);
+  assertNoError(error, "Não foi possível desbloquear esta pessoa.");
+}
+
+export async function listBlocked(myId: string): Promise<CommunityProfile[]> {
+  const { data, error } = await db
+    .from("user_blocks")
+    .select("blocked_id")
+    .eq("blocker_id", myId);
+  assertNoError(error, "Não foi possível carregar os bloqueios.");
+  const ids = ((data ?? []) as Row[]).map((r) => String(r.blocked_id));
+  const profiles = await fetchProfiles(ids);
+  return ids.map((id) => profiles.get(id) ?? placeholderProfile(id));
+}
+
+export async function reportUser(
+  myId: string,
+  reportedId: string,
+  reason: string,
+  details?: string,
+): Promise<void> {
+  const { error } = await db.from("user_reports").insert({
+    reporter_id: myId,
+    reported_id: reportedId,
+    reason,
+    details: details ?? null,
+  });
+  assertNoError(error, "Não foi possível enviar a denúncia.");
+}
+
+// ---------- chaves de dispositivo (E2E) ----------
+
+/** Publica a chave pública deste dispositivo em device_keys. */
+export async function publishDeviceKey(myId: string): Promise<void> {
+  const { deviceId, publicKeyJwk } = await ensureDeviceKeys();
+  const { error } = await db.from("device_keys").upsert(
+    {
+      user_id: myId,
+      device_id: deviceId,
+      public_key_jwk: publicKeyJwk,
+      last_seen_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id,device_id" },
+  );
+  assertNoError(error, "Não foi possível ativar as mensagens seguras.");
+}
+
+const peerKeyCache = new Map<string, { jwk: JsonWebKey | null; at: number }>();
+const PEER_KEY_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Chave pública do destinatário. O relay é uma linha por destinatário,
+ * por isso usa-se um dispositivo dele (o primeiro registado devolvido);
+ * multi-dispositivo do destinatário fica para evolução do schema.
+ */
+export async function fetchPeerPublicKey(userId: string): Promise<JsonWebKey | null> {
+  const cached = peerKeyCache.get(userId);
+  if (cached && Date.now() - cached.at < PEER_KEY_TTL_MS) return cached.jwk;
+  const { data, error } = await db
+    .from("device_keys")
+    .select("public_key_jwk")
+    .eq("user_id", userId)
+    .order("last_seen_at", { ascending: false })
+    .limit(1);
+  assertNoError(error, "Não foi possível obter a chave segura do destinatário.");
+  const jwk = ((data ?? []) as Row[])[0]?.public_key_jwk as JsonWebKey | undefined;
+  const result = jwk?.x && jwk?.y ? jwk : null;
+  peerKeyCache.set(userId, { jwk: result, at: Date.now() });
+  return result;
+}
+
+// ---------- conversas ----------
+
+async function addConversationMembers(
+  conversationId: string,
+  members: { userId: string; role: string }[],
+): Promise<void> {
+  if (members.length === 0) return;
+  const { error } = await db.from("conversation_members").upsert(
+    members.map((m) => ({
+      conversation_id: conversationId,
+      user_id: m.userId,
+      role: m.role,
+    })),
+    { onConflict: "conversation_id,user_id", ignoreDuplicates: true },
+  );
+  assertNoError(error, "Não foi possível adicionar membros à conversa.");
+}
+
+export async function getConversationMembers(
+  conversationId: string,
+): Promise<string[]> {
+  const { data, error } = await db
+    .from("conversation_members")
+    .select("user_id")
+    .eq("conversation_id", conversationId);
+  assertNoError(error, "Não foi possível carregar os membros da conversa.");
+  return ((data ?? []) as Row[]).map((r) => String(r.user_id));
+}
+
+export async function getOrCreateDirectConversation(
+  myId: string,
+  peerId: string,
+): Promise<string> {
+  const [mine, theirs] = await Promise.all([
+    db.from("conversation_members").select("conversation_id").eq("user_id", myId),
+    db.from("conversation_members").select("conversation_id").eq("user_id", peerId),
+  ]);
+  assertNoError(mine.error, "Não foi possível procurar a conversa.");
+  assertNoError(theirs.error, "Não foi possível procurar a conversa.");
+  const myIds = new Set(((mine.data ?? []) as Row[]).map((r) => String(r.conversation_id)));
+  const common = ((theirs.data ?? []) as Row[])
+    .map((r) => String(r.conversation_id))
+    .filter((id) => myIds.has(id));
+
+  if (common.length > 0) {
+    const { data, error } = await db
+      .from("conversations")
+      .select("id")
+      .eq("kind", "direct")
+      .in("id", common)
+      .limit(1);
+    assertNoError(error, "Não foi possível procurar a conversa.");
+    const found = ((data ?? []) as Row[])[0];
+    if (found) {
+      await upsertLocalConversation({
+        conversationId: String(found.id),
+        kind: "direct",
+        peerId,
+        memberIds: [myId, peerId],
+      });
+      return String(found.id);
+    }
+  }
+
+  const { data, error } = await db
+    .from("conversations")
+    .insert({ kind: "direct", created_by: myId })
+    .select("id")
+    .single();
+  assertNoError(error, "Não foi possível criar a conversa.");
+  const conversationId = String((data as Row).id);
+  await addConversationMembers(conversationId, [
+    { userId: myId, role: "admin" },
+    { userId: peerId, role: "member" },
+  ]);
+  await upsertLocalConversation({
+    conversationId,
+    kind: "direct",
+    peerId,
+    memberIds: [myId, peerId],
+  });
+  return conversationId;
+}
+
+export async function createGroupConversation(
+  myId: string,
+  title: string,
+  memberIds: string[],
+): Promise<string> {
+  const { data, error } = await db
+    .from("conversations")
+    .insert({ kind: "group", title, created_by: myId })
+    .select("id")
+    .single();
+  assertNoError(error, "Não foi possível criar o grupo.");
+  const conversationId = String((data as Row).id);
+  const members = [...new Set([myId, ...memberIds])];
+  await addConversationMembers(
+    conversationId,
+    members.map((userId) => ({
+      userId,
+      role: userId === myId ? "admin" : "member",
+    })),
+  );
+  await upsertLocalConversation({
+    conversationId,
+    kind: "group",
+    title,
+    memberIds: members,
+  });
+  return conversationId;
+}
+
+export async function listMyConversations(
+  myId: string,
+): Promise<ConversationSummary[]> {
+  const { data: memberships, error } = await db
+    .from("conversation_members")
+    .select("conversation_id,last_read_seq")
+    .eq("user_id", myId);
+  assertNoError(error, "Não foi possível carregar as conversas.");
+  const membershipRows = (memberships ?? []) as Row[];
+  const ids = membershipRows.map((r) => String(r.conversation_id));
+  if (ids.length === 0) return [];
+
+  const [conversations, allMembers, localMetas] = await Promise.all([
+    db.from("conversations").select("*").in("id", ids),
+    db.from("conversation_members").select("conversation_id,user_id").in("conversation_id", ids),
+    listLocalConversations(),
+  ]);
+  assertNoError(conversations.error, "Não foi possível carregar as conversas.");
+  assertNoError(allMembers.error, "Não foi possível carregar as conversas.");
+
+  const membersByConversation = new Map<string, string[]>();
+  for (const row of (allMembers.data ?? []) as Row[]) {
+    const list = membersByConversation.get(String(row.conversation_id)) ?? [];
+    list.push(String(row.user_id));
+    membersByConversation.set(String(row.conversation_id), list);
+  }
+  const localById = new Map(localMetas.map((m) => [m.conversationId, m]));
+  const readSeqById = new Map(
+    membershipRows.map((r) => [String(r.conversation_id), num(r.last_read_seq) ?? 0]),
+  );
+
+  const summaries: ConversationSummary[] = ((conversations.data ?? []) as Row[]).map(
+    (row) => {
+      const id = String(row.id);
+      const local = localById.get(id);
+      const lastSeq = Math.max(num(row.last_seq) ?? 0, local?.lastSeq ?? 0);
+      const unreadFromSeq = Math.max(0, lastSeq - (readSeqById.get(id) ?? 0));
+      return {
+        id,
+        kind: (row.kind ?? "direct") as ConversationKind,
+        title: str(row.title),
+        createdBy: str(row.created_by),
+        runId: str(row.run_id),
+        memberIds: membersByConversation.get(id) ?? local?.memberIds ?? [],
+        lastSeq,
+        lastMessageAt: local?.lastMessageAt ?? null,
+        lastMessagePreview: local?.lastMessagePreview ?? null,
+        unread: local?.unread ?? unreadFromSeq,
+      };
+    },
+  );
+  return summaries.sort((a, b) =>
+    (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? ""),
+  );
+}
+
+export async function markConversationRead(
+  myId: string,
+  conversationId: string,
+  seq: number,
+): Promise<void> {
+  await setLocalUnread(conversationId, 0);
+  const { error } = await db
+    .from("conversation_members")
+    .update({ last_read_seq: seq })
+    .eq("conversation_id", conversationId)
+    .eq("user_id", myId);
+  assertNoError(error, "Não foi possível marcar a conversa como lida.");
+}
+
+// ---------- mensagens E2E ----------
+
+/**
+ * Envia mensagem encriptada: seq do servidor (RPC), cópia local imediata e
+ * uma linha de relay encriptada por destinatário (expira em 7 dias se ele
+ * estiver offline; o servidor apaga após ack dele).
+ */
+export async function sendMessage(
+  myId: string,
+  conversationId: string,
+  memberIds: string[],
+  text: string,
+): Promise<SendMessageResult> {
+  const trimmed = text.trim();
+  if (!trimmed) throw new CommunityError("Mensagem vazia.");
+
+  const { data: seqData, error: seqError } = await db.rpc("next_message_seq", {
+    p_conversation_id: conversationId,
+  });
+  if (seqError) {
+    throw friendly(seqError, "Não foi possível enviar a mensagem.");
+  }
+  const seq = Number(seqData);
+  if (!Number.isFinite(seq)) {
+    throw new CommunityError("Não foi possível enviar a mensagem (sequência inválida).");
+  }
+
+  const { publicKeyJwk: myPublicKeyJwk } = await ensureDeviceKeys();
+  await saveLocalMessage({
+    conversationId,
+    seq,
+    senderId: myId,
+    text: trimmed,
+    createdAt: new Date().toISOString(),
+    mine: true,
+    deleted: false,
+  });
+
+  const recipients = [...new Set(memberIds)].filter((id) => id !== myId);
+  const deliveredTo: string[] = [];
+  const noKeyFor: string[] = [];
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  const withKeys: { userId: string; publicKeyJwk: JsonWebKey }[] = [];
+  for (const recipientId of recipients) {
+    const peerKey = await fetchPeerPublicKey(recipientId);
+    if (!peerKey) noKeyFor.push(recipientId);
+    else withKeys.push({ userId: recipientId, publicKeyJwk: peerKey });
+  }
+
+  if (withKeys.length === 1 && recipients.length === 1) {
+    // Direct: uma linha para o destinatário; ack dele apaga o ciphertext.
+    const { ciphertext, iv } = await encryptText(withKeys[0].publicKeyJwk, trimmed);
+    const { error } = await db.from("message_relay").insert({
+      conversation_id: conversationId,
+      seq,
+      sender_id: myId,
+      recipient_id: withKeys[0].userId,
+      ciphertext,
+      iv,
+      sender_public_key_jwk: myPublicKeyJwk,
+      expires_at: expiresAt,
+    });
+    if (error) {
+      throw friendly(error, "Mensagem guardada neste dispositivo, mas não foi entregue.");
+    }
+    deliveredTo.push(withKeys[0].userId);
+  } else if (withKeys.length > 0) {
+    // Grupo/corrida: UMA linha (recipient_id null, unique conversa+seq)
+    // com envelope E2E — chave de mensagem embrulhada por destinatário.
+    // Sem ack individual: sai por expiração (7d) ou apagar-para-todos.
+    const { ciphertext, iv } = await encryptGroupText(withKeys, trimmed);
+    const { error } = await db.from("message_relay").insert({
+      conversation_id: conversationId,
+      seq,
+      sender_id: myId,
+      recipient_id: null,
+      ciphertext,
+      iv,
+      sender_public_key_jwk: myPublicKeyJwk,
+      expires_at: expiresAt,
+    });
+    if (error) {
+      throw friendly(error, "Mensagem guardada neste dispositivo, mas não foi entregue.");
+    }
+    deliveredTo.push(...withKeys.map((r) => r.userId));
+  }
+  return { seq, deliveredTo, noKeyFor };
+}
+
+async function processRelayRow(
+  myId: string,
+  row: Row,
+  onMessage: (message: LocalMessage) => void,
+  onError?: (error: Error) => void,
+): Promise<void> {
+  if (String(row.sender_id) === myId) return; // as minhas já estão locais
+  if (!row.ciphertext) return; // já confirmada/apagada no servidor
+  const conversationId = String(row.conversation_id);
+  const seq = Number(row.seq);
+  const isForMe = row.recipient_id === myId;
+  const ack = async () => {
+    // Ack individual só em direct; em grupo apagaria para todos.
+    if (!isForMe) return;
+    const { error } = await db.rpc("ack_message_relay", { p_id: row.id });
+    if (error) console.warn("[Comunidade] ack do relay falhou:", error);
+  };
+
+  const existing = await getLocalMessage(conversationId, seq);
+  if (existing && !existing.deleted) {
+    await ack(); // duplicado (realtime + pendentes): só confirmar
+    return;
+  }
+
+  let text: string;
+  try {
+    text = isGroupEnvelope(String(row.ciphertext))
+      ? await decryptGroupText(
+          myId,
+          row.sender_public_key_jwk as JsonWebKey,
+          String(row.ciphertext),
+          String(row.iv),
+        )
+      : await decryptText(
+          row.sender_public_key_jwk as JsonWebKey,
+          String(row.ciphertext),
+          String(row.iv),
+        );
+  } catch (err) {
+    // Ciphertext ilegível neste dispositivo (ex.: chave de outro
+    // dispositivo): confirmar na mesma para não ficar preso no relay
+    // a falhar em loop até expirar.
+    console.warn("[Comunidade] mensagem ilegível neste dispositivo:", err);
+    onError?.(
+      new CommunityError("Recebeste uma mensagem que este dispositivo não consegue ler."),
+    );
+    await ack();
+    return;
+  }
+
+  const message: LocalMessage = {
+    conversationId,
+    seq,
+    senderId: String(row.sender_id),
+    text,
+    createdAt: str(row.created_at) ?? new Date().toISOString(),
+    mine: String(row.sender_id) === myId,
+    deleted: false,
+  };
+  const saved = await saveLocalMessage(message);
+  // Guardado localmente: o servidor pode apagar o ciphertext.
+  await ack();
+  if (!saved.deleted) {
+    const metas = await listLocalConversations();
+    const meta = metas.find((m) => m.conversationId === conversationId);
+    if (!message.mine) {
+      await setLocalUnread(conversationId, (meta?.unread ?? 0) + 1);
+    }
+    onMessage(saved);
+  }
+}
+
+/**
+ * Caixa de entrada: entrega pendentes do relay + realtime. Cada mensagem
+ * é desencriptada, guardada local e confirmada (servidor apaga o
+ * ciphertext). Devolve função para cancelar a subscrição.
+ */
+export function subscribeInbox(
+  myId: string,
+  onMessage: (message: LocalMessage) => void,
+  onError?: (error: Error) => void,
+): () => void {
+  let cancelled = false;
+  const channel: RealtimeChannel = db
+    .channel(`community-inbox-${myId}-${Math.random().toString(36).slice(2, 8)}`)
+    .on(
+      "postgres_changes",
+      {
+        // Sem filtro: direct tem recipient_id=eu, grupo tem null.
+        // A RLS só entrega linhas de conversas de que sou membro.
+        event: "INSERT",
+        schema: "public",
+        table: "message_relay",
+      },
+      (payload) => {
+        if (cancelled) return;
+        void processRelayRow(myId, payload.new as Row, onMessage, onError).catch(
+          (err) => onError?.(friendly(err, "Erro a receber mensagem.")),
+        );
+      },
+    )
+    .subscribe();
+
+  void (async () => {
+    const { data, error } = await db
+      .from("message_relay")
+      .select("*")
+      .or(`recipient_id.eq.${myId},recipient_id.is.null`)
+      .neq("sender_id", myId)
+      .neq("ciphertext", "")
+      .order("created_at", { ascending: true });
+    if (cancelled) return;
+    if (error) {
+      onError?.(friendly(error, "Não foi possível carregar mensagens pendentes."));
+      return;
+    }
+    for (const row of (data ?? []) as Row[]) {
+      if (cancelled) return;
+      await processRelayRow(myId, row, onMessage, onError).catch((err) =>
+        onError?.(friendly(err, "Erro a receber mensagem.")),
+      );
+    }
+  })();
+
+  return () => {
+    cancelled = true;
+    void db.removeChannel(channel);
+  };
+}
+
+/** Apagamentos para todos (tombstones) em realtime. */
+export function subscribeTombstones(
+  onDelete: (event: {
+    conversationId: string;
+    seq: number;
+    senderId: string;
+  }) => void,
+  onError?: (error: Error) => void,
+): () => void {
+  const channel: RealtimeChannel = db
+    .channel(`community-tombstones-${Math.random().toString(36).slice(2, 8)}`)
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "message_tombstones" },
+      (payload) => {
+        const row = payload.new as Row;
+        const event = {
+          conversationId: String(row.conversation_id),
+          seq: Number(row.seq),
+          senderId: String(row.sender_id),
+        };
+        void markLocalDeleted(event.conversationId, event.seq, {
+          forEveryone: row.deleted_for_everyone !== false,
+        })
+          .then(() => onDelete(event))
+          .catch((err) => onError?.(friendly(err, "Erro a apagar mensagem.")));
+      },
+    )
+    .subscribe();
+  return () => {
+    void db.removeChannel(channel);
+  };
+}
+
+/** Apagar só para mim (local; os outros continuam a ver). */
+export async function deleteMessageMine(
+  conversationId: string,
+  seq: number,
+): Promise<void> {
+  await markLocalDeleted(conversationId, seq, { forEveryone: false });
+}
+
+/** Apagar para todos: tombstone no servidor + apagar local já. */
+export async function deleteMessageEveryone(
+  conversationId: string,
+  seq: number,
+): Promise<void> {
+  await markLocalDeleted(conversationId, seq, { forEveryone: true });
+  const { error } = await db.rpc("delete_message_for_everyone", {
+    p_conversation_id: conversationId,
+    p_seq: seq,
+  });
+  if (error) {
+    throw friendly(
+      error,
+      "Mensagem apagada neste dispositivo, mas não foi possível apagar para todos.",
+    );
+  }
+}
+
+// ---------- zonas seguras (só no dispositivo) ----------
+
+function mapSafeZone(row: Row): SafeZone {
+  return {
+    id: String(row.id),
+    label: String(row.label ?? "Zona segura"),
+    lat: Number(row.lat),
+    lng: Number(row.lng),
+    radiusM: num(row.radius_m) ?? 300,
+  };
+}
+
+/**
+ * Zonas seguras vivem no servidor (safe_zones, RLS só-próprio) porque é lá
+ * que publish_presence as impõe; o cache local serve o check instantâneo
+ * no cliente. Sem servidor ainda, funciona só local.
+ */
+export async function listSafeZones(myId: string): Promise<SafeZone[]> {
+  const { data, error } = await db
+    .from("safe_zones")
+    .select("*")
+    .eq("user_id", myId);
+  if (error) {
+    if (isCommunityNotReady(error)) return listLocalSafeZones();
+    throw friendly(error, "Não foi possível carregar as zonas seguras.");
+  }
+  const zones = ((data ?? []) as Row[]).map(mapSafeZone);
+  await saveLocalSafeZones(zones);
+  return zones;
+}
+
+export async function addSafeZone(
+  myId: string,
+  zone: { label: string; lat: number; lng: number; radiusM?: number },
+): Promise<SafeZone> {
+  const radiusM = Math.min(5000, Math.max(50, Math.round(zone.radiusM ?? 300)));
+  const { data, error } = await db
+    .from("safe_zones")
+    .insert({
+      user_id: myId,
+      label: zone.label.trim().slice(0, 60) || "casa",
+      lat: zone.lat,
+      lng: zone.lng,
+      radius_m: radiusM,
+    })
+    .select("*")
+    .single();
+  if (error && !isCommunityNotReady(error)) {
+    throw friendly(error, "Não foi possível guardar a zona segura.");
+  }
+  const created: SafeZone =
+    !error && data
+      ? mapSafeZone(data as Row)
+      : {
+          id:
+            typeof crypto !== "undefined" && "randomUUID" in crypto
+              ? crypto.randomUUID()
+              : `zone-${Date.now().toString(36)}`,
+          label: zone.label.trim() || "Zona segura",
+          lat: zone.lat,
+          lng: zone.lng,
+          radiusM,
+        };
+  const zones = await listLocalSafeZones();
+  await saveLocalSafeZones([...zones.filter((z) => z.id !== created.id), created]);
+  // Entrar numa zona nova sai do mapa já, se lá estiver.
+  await stopPresence(myId).catch(() => undefined);
+  return created;
+}
+
+export async function removeSafeZone(myId: string, zoneId: string): Promise<void> {
+  const { error } = await db
+    .from("safe_zones")
+    .delete()
+    .eq("id", zoneId)
+    .eq("user_id", myId);
+  if (error && !isCommunityNotReady(error)) {
+    throw friendly(error, "Não foi possível remover a zona segura.");
+  }
+  const zones = await listLocalSafeZones();
+  await saveLocalSafeZones(zones.filter((z) => z.id !== zoneId));
+}
+
+export async function isInSafeZone(lat: number, lng: number): Promise<boolean> {
+  const zones = await listLocalSafeZones();
+  return zones.some(
+    (zone) => haversineMeters(lat, lng, zone.lat, zone.lng) <= zone.radiusM,
+  );
+}
+
+// ---------- presença (localização) ----------
+
+/**
+ * Publica presença SE houver consentimento explícito e fora de zonas
+ * seguras. Devolve false quando não publicou (sem consentimento,
+ * invisível ou dentro de zona segura — nesses casos apaga qualquer
+ * presença anterior). Nunca pede GPS: as coordenadas vêm da UI, que só
+ * deve obtê-las após consentimento e com mapa/atividade aberto.
+ */
+export async function publishPresence(
+  myId: string,
+  input: PresenceInput,
+): Promise<boolean> {
+  const privacy = await getPrivacyState(myId);
+  if (!privacy.trackingConsent || input.visibility === "invisible") {
+    await stopPresence(myId).catch(() => undefined);
+    return false;
+  }
+  // Parar atividade = sair do mapa (o servidor faz o mesmo com idle).
+  if (input.status !== "running") {
+    await stopPresence(myId).catch(() => undefined);
+    return false;
+  }
+  if (await isInSafeZone(input.lat, input.lng)) {
+    await stopPresence(myId).catch(() => undefined);
+    return false;
+  }
+
+  // Perfil privado: só amigos/autorizados. Público: qualquer pessoa só
+  // durante atividade running (aqui já garantido acima).
+  let effectiveVisibility = input.visibility;
+  if (privacy.profilePrivacy === "private" && effectiveVisibility !== "friends") {
+    effectiveVisibility = "friends";
+  }
+
+  // Modo aproximado: a exata nunca chega ao servidor. Modo exato: o
+  // servidor guarda exata mas só a mostra a amigos autorizados/grupo;
+  // estranhos veem sempre aproximada (get_nearby_presence).
+  const coords =
+    (input.locationMode ?? "approx") === "exact"
+      ? { lat: input.lat, lng: input.lng }
+      : approxCoord(input.lat, input.lng);
+
+  const { data, error } = await db.rpc("publish_presence", {
+    p_lat: coords.lat,
+    p_lng: coords.lng,
+    p_status: input.status,
+    p_visibility: effectiveVisibility,
+    p_heading: input.heading ?? null,
+    p_speed_mps: input.speedMps ?? null,
+    p_pace_sec_km:
+      input.paceSecKm != null ? Math.round(input.paceSecKm) : null,
+  });
+  if (error) {
+    if (isCommunityNotReady(error)) {
+      throw new CommunityError(NOT_READY_MESSAGE, { notReady: true });
+    }
+    throw friendly(error, "Não foi possível publicar a presença.");
+  }
+  // false = servidor ocultou (sem consentimento/zona segura/invisível).
+  return data === true;
+}
+
+/** Sai do mapa já (RPC stop_presence; fallback apagar a linha). */
+export async function stopPresence(myId: string): Promise<void> {
+  const { error } = await db.rpc("stop_presence");
+  if (!error) return;
+  if (isCommunityNotReady(error)) {
+    const { error: deleteError } = await db
+      .from("presence")
+      .delete()
+      .eq("user_id", myId);
+    if (deleteError && !isCommunityNotReady(deleteError)) {
+      throw friendly(deleteError, "Não foi possível sair do mapa.");
+    }
+    return;
+  }
+  throw friendly(error, "Não foi possível sair do mapa.");
+}
+
+let activeHeartbeatStop: (() => void) | null = null;
+
+export function stopPresenceHeartbeat(): void {
+  activeHeartbeatStop?.();
+}
+
+/**
+ * Heartbeat de presença (5s) só enquanto a atividade/mapa está aberto:
+ * pausa com a app escondida (sem rastreio em background), retoma ao
+ * voltar, para quando getState devolve null (atividade terminada) e
+ * apaga a presença ao parar/sair da página. Sem consentimento, nem
+ * arranca o loop. Devolve função para parar manualmente.
+ */
+export function startPresenceHeartbeat(
+  myId: string,
+  getState: () => PresenceInput | null,
+  opts?: { intervalMs?: number; onError?: (error: Error) => void },
+): () => void {
+  stopPresenceHeartbeat();
+  let stopped = false;
+  let timer: ReturnType<typeof setInterval> | null = null;
+
+  const tick = async () => {
+    if (stopped) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    const state = getState();
+    if (!state) {
+      stop();
+      return;
+    }
+    try {
+      await publishPresence(myId, state);
+    } catch (err) {
+      opts?.onError?.(friendly(err, "Erro a publicar presença."));
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (typeof document !== "undefined" && !document.hidden) void tick();
+  };
+  const onPageHide = () => {
+    void stopPresence(myId).catch(() => undefined);
+  };
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    if (timer) clearInterval(timer);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pagehide", onPageHide);
+    }
+    if (activeHeartbeatStop === stop) activeHeartbeatStop = null;
+    // Parar atividade = sair do mapa.
+    void stopPresence(myId).catch(() => undefined);
+  };
+
+  void (async () => {
+    const privacy = await getPrivacyState(myId).catch(() => ({
+      trackingConsent: false,
+      profilePrivacy: "private" as ProfilePrivacy,
+    }));
+    if (stopped) return;
+    if (!privacy.trackingConsent) {
+      opts?.onError?.(
+        new CommunityError(
+          "Rastreio desligado. Ativa a permissão de localização da Comunidade para apareceres no mapa.",
+        ),
+      );
+      stopped = true;
+      if (activeHeartbeatStop === stop) activeHeartbeatStop = null;
+      return;
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", onPageHide);
+    }
+    await tick();
+    if (!stopped) timer = setInterval(() => void tick(), opts?.intervalMs ?? 5000);
+  })();
+
+  activeHeartbeatStop = stop;
+  return stop;
+}
+
+function mapNearbyRow(row: Row, fromLat: number, fromLng: number): NearbyPerson | null {
+  const lat = num(row.lat);
+  const lng = num(row.lng);
+  if (lat === null || lng === null) return null;
+  return {
+    userId: String(row.user_id),
+    username: str(row.username),
+    displayName: str(row.display_name),
+    avatarUrl: str(row.avatar_url),
+    lat,
+    lng,
+    heading: num(row.heading),
+    speedMps: num(row.speed_mps),
+    paceSecKm: num(row.pace_sec_km),
+    status: row.status === "running" ? "running" : "idle",
+    visibility: (row.visibility ?? "nearby") as CommunityVisibility,
+    approx: row.is_exact !== true,
+    distanceM: num(row.distance_m) ?? haversineMeters(fromLat, fromLng, lat, lng),
+    updatedAt: str(row.updated_at),
+  };
+}
+
+/**
+ * Pessoas perto. Via RPC get_nearby_presence (servidor decide exata vs
+ * aproximada, amigos vs estranhos, bloqueios e perfil privado/público).
+ * Fallback sem RPC: só presença pública em atividade, coordenadas
+ * aproximadas.
+ */
+export async function fetchNearby(
+  myId: string | null,
+  lat: number,
+  lng: number,
+  radiusM = 5000,
+): Promise<NearbyPerson[]> {
+  const { data, error } = await db.rpc("get_nearby_presence", {
+    p_lat: lat,
+    p_lng: lng,
+    p_radius_km: radiusM / 1000,
+  });
+  if (!error) {
+    return ((data ?? []) as Row[])
+      .map((row) => mapNearbyRow(row, lat, lng))
+      .filter((p): p is NearbyPerson => p !== null && p.userId !== myId)
+      .sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0));
+  }
+  if (!isCommunityNotReady(error)) {
+    throw friendly(error, "Não foi possível carregar pessoas perto de ti.");
+  }
+
+  const { data: rows, error: selectError } = await db
+    .from("presence")
+    .select("*")
+    .in("visibility", ["nearby", "running"])
+    .eq("status", "running")
+    .gt("expires_at", new Date().toISOString());
+  assertNoError(selectError, "Não foi possível carregar pessoas perto de ti.");
+  const people: NearbyPerson[] = [];
+  for (const row of (rows ?? []) as Row[]) {
+    if (myId && String(row.user_id) === myId) continue;
+    // Fallback nunca expõe exata: só aproximada.
+    const approxLat = num(row.approx_lat) ?? num(row.lat);
+    const approxLng = num(row.approx_lng) ?? num(row.lng);
+    if (approxLat === null || approxLng === null) continue;
+    const distanceM = haversineMeters(lat, lng, approxLat, approxLng);
+    if (distanceM > radiusM) continue;
+    people.push({
+      userId: String(row.user_id),
+      username: null,
+      displayName: null,
+      avatarUrl: null,
+      lat: approxLat,
+      lng: approxLng,
+      heading: num(row.heading),
+      speedMps: num(row.speed_mps),
+      paceSecKm: num(row.pace_sec_km),
+      status: "running",
+      visibility: (row.visibility ?? "nearby") as CommunityVisibility,
+      approx: true,
+      distanceM,
+      updatedAt: str(row.updated_at),
+    });
+  }
+  const profiles = await fetchProfiles(people.map((p) => p.userId)).catch(
+    () => new Map<string, CommunityProfile>(),
+  );
+  for (const person of people) {
+    const profile = profiles.get(person.userId);
+    if (profile) {
+      person.displayName = profile.displayName;
+      person.avatarUrl = profile.avatarUrl;
+    }
+  }
+  return people.sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0));
+}
+
+/** Mudanças de presença em realtime (a UI refaz fetchNearby). */
+export function subscribePresence(
+  onChange: (event: { userId: string; type: "INSERT" | "UPDATE" | "DELETE" }) => void,
+): () => void {
+  const channel: RealtimeChannel = db
+    .channel(`community-presence-${Math.random().toString(36).slice(2, 8)}`)
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "presence" },
+      (payload) => {
+        const row = (payload.new ?? payload.old) as Row;
+        if (row?.user_id) {
+          onChange({
+            userId: String(row.user_id),
+            type: payload.eventType as "INSERT" | "UPDATE" | "DELETE",
+          });
+        }
+      },
+    )
+    .subscribe();
+  return () => {
+    void db.removeChannel(channel);
+  };
+}
+
+// ---------- corridas ----------
+
+function mapRun(row: Row): Run {
+  return {
+    id: String(row.id),
+    creatorId: String(row.creator_id),
+    title: String(row.title ?? ""),
+    startsAt: str(row.starts_at),
+    distanceKm: num(row.distance_km),
+    paceSecKm: num(row.pace_sec_km),
+    meetLat: num(row.meet_lat),
+    meetLng: num(row.meet_lng),
+    visibility: str(row.visibility),
+    status: str(row.status),
+  };
+}
+
+export async function listRuns(opts?: {
+  status?: string;
+  limit?: number;
+}): Promise<Run[]> {
+  let query = db.from("runs").select("*").order("starts_at", { ascending: true });
+  if (opts?.status) query = query.eq("status", opts.status);
+  const { data, error } = await query.limit(opts?.limit ?? 50);
+  assertNoError(error, "Não foi possível carregar as corridas.");
+  return ((data ?? []) as Row[]).map(mapRun);
+}
+
+async function getOrCreateRunConversation(
+  myId: string,
+  runId: string,
+  title?: string,
+): Promise<string> {
+  const { data, error } = await db
+    .from("conversations")
+    .select("id")
+    .eq("run_id", runId)
+    .eq("kind", "run")
+    .limit(1);
+  assertNoError(error, "Não foi possível abrir a conversa da corrida.");
+  const found = ((data ?? []) as Row[])[0];
+  if (found) return String(found.id);
+
+  const { data: created, error: createError } = await db
+    .from("conversations")
+    .insert({ kind: "run", title: title ?? null, created_by: myId, run_id: runId })
+    .select("id")
+    .single();
+  assertNoError(createError, "Não foi possível criar a conversa da corrida.");
+  const conversationId = String((created as Row).id);
+  await addConversationMembers(conversationId, [{ userId: myId, role: "admin" }]);
+  await upsertLocalConversation({
+    conversationId,
+    kind: "run",
+    title: title ?? null,
+    runId,
+  });
+  return conversationId;
+}
+
+export async function createRun(
+  myId: string,
+  input: {
+    title: string;
+    startsAt?: string | null;
+    distanceKm?: number | null;
+    paceSecKm?: number | null;
+    meetLat?: number | null;
+    meetLng?: number | null;
+    visibility?: string;
+  },
+): Promise<{ run: Run; conversationId: string }> {
+  const { data, error } = await db
+    .from("runs")
+    .insert({
+      creator_id: myId,
+      title: input.title,
+      starts_at: input.startsAt ?? new Date().toISOString(),
+      distance_km: input.distanceKm ?? null,
+      pace_sec_km: input.paceSecKm ?? null,
+      meet_lat: input.meetLat ?? null,
+      meet_lng: input.meetLng ?? null,
+      visibility: input.visibility ?? "friends",
+      status: "scheduled",
+    })
+    .select("*")
+    .single();
+  assertNoError(error, "Não foi possível criar a corrida.");
+  const run = mapRun(data as Row);
+  const { error: participantError } = await db.from("run_participants").upsert(
+    { run_id: run.id, user_id: myId, status: "joined" },
+    { onConflict: "run_id,user_id" },
+  );
+  assertNoError(participantError, "Corrida criada, mas falhou a inscrição.");
+  const conversationId = await getOrCreateRunConversation(myId, run.id, run.title);
+  return { run, conversationId };
+}
+
+export async function joinRun(myId: string, runId: string): Promise<string> {
+  const { error } = await db.from("run_participants").upsert(
+    { run_id: runId, user_id: myId, status: "joined" },
+    { onConflict: "run_id,user_id" },
+  );
+  assertNoError(error, "Não foi possível entrar na corrida.");
+  const conversationId = await getOrCreateRunConversation(myId, runId);
+  await addConversationMembers(conversationId, [{ userId: myId, role: "member" }]);
+  return conversationId;
+}
+
+/** Convida pessoas: participante `invited` + membros da conversa da corrida. */
+export async function inviteToRun(
+  myId: string,
+  runId: string,
+  userIds: string[],
+): Promise<string> {
+  const invitees = [...new Set(userIds)].filter((id) => id !== myId);
+  if (invitees.length > 0) {
+    const { error } = await db.from("run_participants").upsert(
+      invitees.map((userId) => ({ run_id: runId, user_id: userId, status: "invited" })),
+      { onConflict: "run_id,user_id", ignoreDuplicates: true },
+    );
+    assertNoError(error, "Não foi possível convidar para a corrida.");
+  }
+  const conversationId = await getOrCreateRunConversation(myId, runId);
+  await addConversationMembers(
+    conversationId,
+    invitees.map((userId) => ({ userId, role: "member" })),
+  );
+  return conversationId;
+}
+
+export async function respondRunInvite(
+  myId: string,
+  runId: string,
+  accept: boolean,
+): Promise<void> {
+  const { error } = await db
+    .from("run_participants")
+    .update({ status: accept ? "joined" : "declined" })
+    .eq("run_id", runId)
+    .eq("user_id", myId);
+  assertNoError(error, "Não foi possível responder ao convite.");
+}
+
+/** Termina a minha participação (e sai do mapa de presença). */
+export async function finishRun(
+  myId: string,
+  runId: string,
+  stats: {
+    distanceKm: number;
+    durationSec: number;
+    avgPaceSecKm?: number | null;
+    gpsVerified?: boolean;
+  },
+): Promise<void> {
+  const avgPaceSecKm =
+    stats.avgPaceSecKm ??
+    (stats.distanceKm > 0 ? Math.round(stats.durationSec / stats.distanceKm) : null);
+  const { error } = await db
+    .from("run_participants")
+    .update({
+      status: "finished",
+      distance_km: stats.distanceKm,
+      duration_sec: Math.round(stats.durationSec),
+      avg_pace_sec_km: avgPaceSecKm,
+      gps_verified: stats.gpsVerified ?? false,
+    })
+    .eq("run_id", runId)
+    .eq("user_id", myId);
+  assertNoError(error, "Não foi possível terminar a corrida.");
+  stopPresenceHeartbeat();
+  await stopPresence(myId).catch(() => undefined);
+}
+
+export async function listRunParticipants(runId: string): Promise<RunParticipant[]> {
+  const { data, error } = await db
+    .from("run_participants")
+    .select("*")
+    .eq("run_id", runId);
+  assertNoError(error, "Não foi possível carregar os participantes.");
+  const rows = (data ?? []) as Row[];
+  const profiles = await fetchProfiles(rows.map((r) => String(r.user_id)));
+  return rows.map((row) => ({
+    runId: String(row.run_id),
+    userId: String(row.user_id),
+    status: String(row.status ?? ""),
+    distanceKm: num(row.distance_km),
+    durationSec: num(row.duration_sec),
+    avgPaceSecKm: num(row.avg_pace_sec_km),
+    gpsVerified: row.gps_verified === true,
+    profile: profiles.get(String(row.user_id)) ?? null,
+  }));
+}
+
+// ---------- refeições partilhadas ----------
+
+export async function shareMeal(
+  myId: string,
+  input: {
+    runId?: string | null;
+    foodName: string;
+    calories?: number | null;
+    photoUrl?: string | null;
+  },
+): Promise<MealShare> {
+  const { data, error } = await db
+    .from("meal_shares")
+    .insert({
+      run_id: input.runId ?? null,
+      user_id: myId,
+      food_name: input.foodName,
+      calories: input.calories ?? null,
+      photo_url: input.photoUrl ?? null,
+    })
+    .select("*")
+    .single();
+  assertNoError(error, "Não foi possível partilhar a refeição.");
+  const row = data as Row;
+  return {
+    id: String(row.id),
+    runId: str(row.run_id),
+    userId: String(row.user_id),
+    foodName: String(row.food_name ?? ""),
+    calories: num(row.calories),
+    photoUrl: str(row.photo_url),
+  };
+}
+
+export async function listMealShares(runId: string): Promise<MealShare[]> {
+  const { data, error } = await db
+    .from("meal_shares")
+    .select("*")
+    .eq("run_id", runId);
+  assertNoError(error, "Não foi possível carregar as refeições partilhadas.");
+  return ((data ?? []) as Row[]).map((row) => ({
+    id: String(row.id),
+    runId: str(row.run_id),
+    userId: String(row.user_id),
+    foodName: String(row.food_name ?? ""),
+    calories: num(row.calories),
+    photoUrl: str(row.photo_url),
+  }));
+}
+
+// ---------- carteira + apostas (Scans) ----------
+
+export async function getWallet(myId: string): Promise<Wallet> {
+  const { data, error } = await db
+    .from("scan_wallets")
+    .select("*")
+    .eq("user_id", myId)
+    .maybeSingle();
+  assertNoError(error, "Não foi possível carregar a carteira.");
+  if (!data) return { userId: myId, balance: 0, held: 0 };
+  const row = data as Row;
+  return {
+    userId: myId,
+    balance: num(row.balance) ?? 0,
+    held: num(row.held) ?? 0,
+  };
+}
+
+function mapBet(row: Row): Bet {
+  return {
+    id: String(row.id),
+    runId: str(row.run_id),
+    creatorId: String(row.creator_id),
+    opponentId: str(row.opponent_id),
+    stakeScans: num(row.stake_scans) ?? 0,
+    condition: str(row.condition),
+    status: str(row.status),
+    winnerId: str(row.winner_id),
+  };
+}
+
+export async function listBets(opts?: {
+  runId?: string;
+  userId?: string;
+}): Promise<Bet[]> {
+  let query = db.from("bets").select("*");
+  if (opts?.runId) query = query.eq("run_id", opts.runId);
+  if (opts?.userId) {
+    query = query.or(`creator_id.eq.${opts.userId},opponent_id.eq.${opts.userId}`);
+  }
+  const { data, error } = await query;
+  assertNoError(error, "Não foi possível carregar as apostas.");
+  return ((data ?? []) as Row[]).map(mapBet);
+}
+
+/** Aposta Scans numa corrida (débito/held tratados no servidor via RPC). */
+export async function placeBet(
+  runId: string,
+  stakeScans: number,
+  condition: string,
+): Promise<string> {
+  if (!Number.isInteger(stakeScans) || stakeScans <= 0) {
+    throw new CommunityError("Valor da aposta inválido.");
+  }
+  const { data, error } = await db.rpc("place_bet", {
+    p_run_id: runId,
+    p_stake_scans: stakeScans,
+    p_condition: condition,
+  });
+  if (error) throw friendly(error, "Não foi possível fazer a aposta.");
+  return String(data);
+}
+
+export async function acceptBet(betId: string): Promise<void> {
+  const { error } = await db.rpc("accept_bet", { p_bet_id: betId });
+  if (error) throw friendly(error, "Não foi possível aceitar a aposta.");
+}
+
+export async function cancelBet(betId: string): Promise<void> {
+  const { error } = await db.rpc("cancel_bet", { p_bet_id: betId });
+  if (error) throw friendly(error, "Não foi possível cancelar a aposta.");
+}
+
+// ---------- chamadas (sinalização) ----------
+//
+// Reutiliza o padrão existente do CallContext: broadcast realtime no canal
+// `call_signals_<userId>` (evento "call-signal") + tabela `active_calls`
+// (caller_id/receiver_id/status), e grava também em `call_signals`
+// (kind ringing/accepted/declined/ended, expira em 2 min no servidor)
+// para o sinal sobreviver a app fechada/reaberta.
+
+const CALL_SIGNAL_KIND: Record<CallSignalType, string> = {
+  CALL_REQUEST: "ringing",
+  CALL_RESPONSE: "accepted",
+  REJECTED: "declined",
+  ENDED: "ended",
+};
+const CALL_SIGNAL_TYPE: Record<string, CallSignalType> = {
+  ringing: "CALL_REQUEST",
+  accepted: "CALL_RESPONSE",
+  declined: "REJECTED",
+  ended: "ENDED",
+};
+
+export async function startCallSignal(
+  myId: string,
+  targetId: string,
+  type: CallSignalType,
+  payload?: Record<string, unknown>,
+): Promise<void> {
+  const callId =
+    typeof payload?.callId === "string"
+      ? payload.callId
+      : typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : undefined;
+  if (callId) {
+    const { error } = await db.from("call_signals").insert({
+      call_id: callId,
+      from_user: myId,
+      to_user: targetId,
+      kind: CALL_SIGNAL_KIND[type],
+      payload: { ...payload, callId },
+    });
+    if (error && !isCommunityNotReady(error)) {
+      console.warn("[Comunidade] gravar call_signals falhou:", error);
+    }
+  }
+  if (type === "CALL_REQUEST") {
+    const { error } = await db.from("active_calls").insert({
+      caller_id: myId,
+      receiver_id: targetId,
+      status: "ringing",
+    });
+    if (error && !isCommunityNotReady(error)) {
+      console.warn("[Comunidade] registar active_calls falhou:", error);
+    }
+  } else if (type === "ENDED" || type === "REJECTED") {
+    await db
+      .from("active_calls")
+      .delete()
+      .or(
+        `and(caller_id.eq.${myId},receiver_id.eq.${targetId}),and(caller_id.eq.${targetId},receiver_id.eq.${myId})`,
+      )
+      .then(
+        () => undefined,
+        () => undefined,
+      );
+  }
+
+  const channel = db.channel(`call_signals_${targetId}`);
+  await new Promise<void>((resolve) => {
+    void channel.subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        void channel
+          .send({
+            type: "broadcast",
+            event: "call-signal",
+            payload: { type, from: myId, callId, ...payload },
+          })
+          .then(() => {
+            setTimeout(() => void db.removeChannel(channel), 1000);
+            resolve();
+          });
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        void db.removeChannel(channel);
+        resolve();
+      }
+    });
+  });
+}
+
+export function subscribeCallSignals(
+  myId: string,
+  onSignal: (signal: CallSignal) => void,
+): () => void {
+  const broadcastChannel = db
+    .channel(`call_signals_${myId}`)
+    .on("broadcast", { event: "call-signal" }, ({ payload }) => {
+      const signal = payload as CallSignal;
+      if (signal?.type && signal?.from) onSignal(signal);
+    })
+    .subscribe();
+
+  const activeCallsChannel = db
+    .channel(`community-active-calls-${myId}-${Math.random().toString(36).slice(2, 8)}`)
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "active_calls" },
+      (payload) => {
+        if (payload.eventType === "INSERT") {
+          const row = payload.new as Row;
+          if (row.receiver_id === myId) {
+            onSignal({ type: "CALL_REQUEST", from: String(row.caller_id) });
+          }
+        } else if (payload.eventType === "UPDATE") {
+          const row = payload.new as Row;
+          if (row.status === "connected" && row.caller_id === myId) {
+            onSignal({ type: "CALL_RESPONSE", from: String(row.receiver_id) });
+          }
+        } else if (payload.eventType === "DELETE") {
+          const row = payload.old as Row;
+          if (row.caller_id === myId || row.receiver_id === myId) {
+            const from = row.caller_id === myId ? row.receiver_id : row.caller_id;
+            onSignal({ type: "ENDED", from: String(from) });
+          }
+        }
+      },
+    )
+    .subscribe();
+
+  const signalsChannel = db
+    .channel(`community-call-signals-${myId}-${Math.random().toString(36).slice(2, 8)}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "call_signals",
+        filter: `to_user=eq.${myId}`,
+      },
+      (payload) => {
+        const row = payload.new as Row;
+        const type = CALL_SIGNAL_TYPE[String(row.kind)];
+        if (!type) return; // offer/answer/ice são do WebRTC, não daqui
+        const extra =
+          row.payload && typeof row.payload === "object"
+            ? (row.payload as Record<string, unknown>)
+            : {};
+        onSignal({
+          ...extra,
+          type,
+          from: String(row.from_user),
+          callId: String(row.call_id),
+        });
+      },
+    )
+    .subscribe();
+
+  return () => {
+    void db.removeChannel(broadcastChannel);
+    void db.removeChannel(activeCallsChannel);
+    void db.removeChannel(signalsChannel);
+  };
+}

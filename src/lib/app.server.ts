@@ -514,7 +514,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         ),
       });
       if (!sent.configured) {
-        return res.json({ success: false, message: "Push Firebase não configurado no servidor (FIREBASE_SERVICE_ACCOUNT_JSON)." });
+        return res.json({ success: false, message: "Push Firebase não configurado: falta FIREBASE_SERVICE_ACCOUNT_JSON na BD privada Supabase." });
       }
       const fcmResultLog = sent;
       res.json({ success: true, fcmResult: fcmResultLog });
@@ -525,11 +525,59 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     }
   });
 
+  // Push Comunidade: chamada/convite corrida/mensagem acorda o telemóvel
+  // (FCM prioridade alta, canal urgente). Só entre amigos aceites ou
+  // participantes da mesma corrida — nunca spam para estranhos.
+  app.post("/api/community/notify", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
+    try {
+      const { targetUserId, kind, title, body, url } = req.body || {};
+      if (!targetUserId || targetUserId === user.id)
+        return res.status(400).json({ error: "targetUserId inválido." });
+      const admin = supabaseAdmin as any;
+      if (!admin) return res.status(500).json({ error: "Supabase Admin não disponível." });
+      const { data: fr } = await admin.from("friendships").select("id")
+        .eq("status", "accepted")
+        .or(`and(requester_id.eq.${user.id},addressee_id.eq.${targetUserId}),and(requester_id.eq.${targetUserId},addressee_id.eq.${user.id})`)
+        .maybeSingle();
+      let allowed = !!fr;
+      if (!allowed) {
+        const { data: mine } = await admin.from("run_participants").select("run_id").eq("user_id", user.id);
+        const runIds = (mine ?? []).map((r: any) => r.run_id);
+        if (runIds.length) {
+          const { data: theirs } = await admin.from("run_participants").select("run_id")
+            .eq("user_id", targetUserId).in("run_id", runIds).maybeSingle();
+          allowed = !!theirs;
+        }
+      }
+      if (!allowed) return res.status(403).json({ error: "Só amigos ou participantes da mesma corrida." });
+      const { data: prof } = await admin.from("profiles").select("fcm_token,nome").eq("id", targetUserId).maybeSingle();
+      if (!prof?.fcm_token) return res.json({ success: false, message: "Sem token push registado." });
+      const type = kind === "call" ? "call" : kind === "run" ? "flame" : "bell";
+      const sent = await sendFcmPush({
+        token: prof.fcm_token,
+        title: String(title || "Sar Scan Comunidade").slice(0, 80),
+        body: String(body || "").slice(0, 180),
+        type: type as PushType,
+        url: typeof url === "string" && url.startsWith("/") ? url : "/comunidade",
+        data: { kind: String(kind || "community"), fromUserId: user.id },
+      });
+      if (!sent.configured)
+        return res.json({ success: false, message: "Push Firebase não configurado: falta FIREBASE_SERVICE_ACCOUNT_JSON na BD privada Supabase." });
+      res.json({ success: sent.success });
+    } catch (error: unknown) {
+      console.error("[Push] community/notify erro:", error);
+      res.status(500).json({ error: "community notify failed" });
+    }
+  });
+
   // Push automático de água (servidor, app fechada): cron Vercel a cada
   // 5 min; envia aos perfis com lembrete ativo cuja hora local cai na
   // janela, uma vez por slot (last_water_push_slot faz dedupe).
   app.get("/api/notifications/water-cron", async (req, res) => {
-    const secret = process.env.CRON_SECRET;
+    const { getServerSecret } = await import("./server-secrets.server.js");
+    const secret = await getServerSecret("CRON_SECRET");
     if (secret && req.headers.authorization !== `Bearer ${secret}`) {
       return res.status(401).json({ error: "Unauthorized" });
     }
