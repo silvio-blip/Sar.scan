@@ -173,7 +173,7 @@ function OnboardingPage() {
     const base = Math.round(tmb * 1.4);
     const cal = objetivo === "perder" ? base - 500 : objetivo === "ganhar" ? base + 300 : base;
     const [{ error: e1 }, { error: e2 }] = await Promise.all([
-      // Upsert: utilizador novo (Google/Microsoft/email) pode ainda não
+      // Upsert: utilizador novo (Google/email) pode ainda não
       // ter linha em profiles; update sozinho deixava-o preso no quiz.
       supabase.from("profiles").upsert({
         id: user.id,

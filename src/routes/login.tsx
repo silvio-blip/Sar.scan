@@ -2,7 +2,6 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import React, { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
-import { signInWithProvider, type SocialProvider } from "@/lib/oauth";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { Loader2, Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -38,22 +37,11 @@ function GoogleIcon() {
   );
 }
 
-function MicrosoftIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
-      <rect x="2" y="2" width="9.5" height="9.5" fill="#F25022" />
-      <rect x="12.5" y="2" width="9.5" height="9.5" fill="#7FBA00" />
-      <rect x="2" y="12.5" width="9.5" height="9.5" fill="#00A4EF" />
-      <rect x="12.5" y="12.5" width="9.5" height="9.5" fill="#FFB900" />
-    </svg>
-  );
-}
-
 // Página inicial/login (Zerox, 2026-12-25; adaptada da referência de
 // boas-vindas que ele enviou, sem copiar texto nem gráfico):
 // fundo preto com o planeta na metade superior e o meio livre; título
 // grande + subtítulo pequeno centrados no terço inferior; botões pill
-// de largura total empilhados (branco e-mail, escuros Google/Microsoft);
+// de largura total empilhados (branco e-mail, Google);
 // termos/privacidade em texto minúsculo no fundo. Página bem limpa.
 const ACTIONS_BOTTOM = "pb-[max(1.25rem,env(safe-area-inset-bottom))]";
 function LoginPage() {
@@ -65,7 +53,6 @@ function LoginPage() {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [socialLoading, setSocialLoading] = useState<SocialProvider | null>(null);
 
   useEffect(() => {
     if (!authLoading && user) nav({ to: "/" });
@@ -98,18 +85,6 @@ function LoginPage() {
     await signIn().catch(() => {});
   };
 
-  const onSocial = async (provider: SocialProvider) => {
-    setSocialLoading(provider);
-    try {
-      const result = await signInWithProvider(provider);
-      // Google web direto (GIS): sessão sem redirect, o efeito acima
-      // navega. Cancelado: fica na página. Redirect: a página sai.
-      if (result !== "redirect") setSocialLoading(null);
-    } catch (err: any) {
-      toast.error(err?.message || t("common.error"));
-      setSocialLoading(null);
-    }
-  };
 
   return (
     <AuthElastic pullRefresh={false}>
@@ -171,29 +146,13 @@ function LoginPage() {
           </motion.p>
         </header>
 
-        {/* Só dois botões principais: Google e Microsoft.
+        {/* Só botão principal: Google.
             "Continuar com e-mail" é apenas texto clicável, abaixo deles. */}
         <div className="flex w-full max-w-sm flex-col items-center">
           <motion.div initial={{ opacity: 0, y: 26 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.224, delay: 0.4, ease: [0.22, 1, 0.36, 1] }} className="w-full">
             <GoogleSignInButton label={t("auth.continueWithGoogle")} onError={(m) => toast.error(m)} />
           </motion.div>
 
-          <motion.button
-            type="button"
-            initial={{ opacity: 0, y: 26 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.224, delay: 0.44, ease: [0.22, 1, 0.36, 1] }}
-            onClick={() => onSocial("azure")}
-            disabled={socialLoading !== null}
-            className="mt-3 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-[#1c1c1e] text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-60"
-          >
-            {socialLoading === "azure" ? (
-              <Loader2 className="size-5 animate-spin" />
-            ) : (
-              <MicrosoftIcon />
-            )}
-            {t("auth.continueWithMicrosoft")}
-          </motion.button>
 
           <motion.button
             type="button"

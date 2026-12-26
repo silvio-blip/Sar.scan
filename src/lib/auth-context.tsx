@@ -372,7 +372,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Retorno OAuth na web: se o URL traz ?code= (PKCE) ou erro,
     // tratar explicitamente e só depois libertar o loading — senão a
     // página inicial pode mandar para /login antes da sessão existir
-    // (era o que acontecia no login Microsoft: voltava ao site mas
+    // (voltava ao site mas
     // não entrava na conta).
     const params = new URLSearchParams(window.location.search);
     const oauthCode = params.get("code");

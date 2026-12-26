@@ -1,5 +1,4 @@
 import { Capacitor } from "@capacitor/core";
-import { Browser } from "@capacitor/browser";
 import { supabase } from "@/integrations/supabase/client";
 
 // Google ZERO redirect (Zerox 2026-12-26): nunca sair da página/app.
@@ -11,10 +10,9 @@ import { supabase } from "@/integrations/supabase/client";
 // fallback OAuth/popup/redirect: se o prompt não aparecer/for
 // cancelado, erro na página e fica. APK: seletor nativo de contas
 // Android (Credential Manager via @capgo/capacitor-social-login)
-// dentro da app -> id_token. Microsoft mantém browser do sistema +
-// deep link (sem picker nativo).
+// dentro da app -> id_token.
 
-export type SocialProvider = "google" | "azure";
+export type SocialProvider = "google";
 export const OAUTH_DEEP_LINK = "com.sarscan.new://auth-callback";
 export type SocialSignInResult = "redirect" | "session" | "cancelled";
 
@@ -160,23 +158,9 @@ export function signInWithProvider(provider: SocialProvider): Promise<SocialSign
   return socialInFlight;
 }
 
-async function signInOnce(provider: SocialProvider): Promise<SocialSignInResult> {
-  const isNative = Capacitor.isNativePlatform();
-  if (provider === "google") {
-    // Web usa signInGoogleWebPrompt (modal FedCM na página). Aqui só
-    // APK; na web, sem redirect de fallback — erro fica na página.
-    if (isNative) return signInGoogleNative();
-    throw new Error("Google indisponível nesta página.");
-  }
-  const redirectTo = isNative ? OAUTH_DEEP_LINK : `${window.location.origin}/`;
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider,
-    options: { redirectTo, skipBrowserRedirect: isNative, scopes: "openid profile email" },
-  });
-  if (error) throw error;
-  if (isNative) {
-    if (!data?.url) throw new Error("Não foi possível iniciar o login social.");
-    await Browser.open({ url: data.url });
-  }
-  return "redirect";
+async function signInOnce(_provider: SocialProvider): Promise<SocialSignInResult> {
+  // Só Google: web usa signInGoogleWebPrompt (modal FedCM na página);
+  // aqui só APK, sem redirect de fallback — erro fica na página.
+  if (Capacitor.isNativePlatform()) return signInGoogleNative();
+  throw new Error("Google indisponível nesta página.");
 }

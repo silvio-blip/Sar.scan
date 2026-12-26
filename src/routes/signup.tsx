@@ -2,7 +2,6 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import React, { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
-import { signInWithProvider, type SocialProvider } from "@/lib/oauth";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { Loader2, Mail, Lock, User, Eye, EyeOff } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -43,17 +42,6 @@ function GoogleIcon() {
   );
 }
 
-function MicrosoftIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-6" aria-hidden="true">
-      <rect x="2" y="2" width="9.5" height="9.5" fill="#F25022" />
-      <rect x="12.5" y="2" width="9.5" height="9.5" fill="#7FBA00" />
-      <rect x="2" y="12.5" width="9.5" height="9.5" fill="#00A4EF" />
-      <rect x="12.5" y="12.5" width="9.5" height="9.5" fill="#FFB900" />
-    </svg>
-  );
-}
-
 const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 function SignupPage() {
@@ -66,18 +54,7 @@ function SignupPage() {
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [socialLoading, setSocialLoading] = useState<SocialProvider | null>(null);
 
-  const onSocial = async (provider: SocialProvider) => {
-    setSocialLoading(provider);
-    try {
-      const result = await signInWithProvider(provider);
-      if (result !== "redirect") setSocialLoading(null);
-    } catch (err: any) {
-      toast.error(err?.message || t("common.error"));
-      setSocialLoading(null);
-    }
-  };
 
   const createAccount = async () => {
     if (!nome.trim() || !email.trim()) {
@@ -292,7 +269,7 @@ function SignupPage() {
             >
               <GlassSlideToConfirm
                 size="lg"
-                disabled={loading || socialLoading !== null}
+                disabled={loading}
                 onConfirm={createAccount}
                 pendingLabel={t("common.loading")}
                 successLabel={t("auth.accountCreated")}
@@ -320,15 +297,6 @@ function SignupPage() {
             className="mt-4 flex items-center justify-center gap-4"
           >
             <GoogleSignInButton iconOnly label={t("auth.continueWithGoogle")} onError={(m) => toast.error(m)} />
-            <button
-              type="button"
-              aria-label={t("auth.continueWithMicrosoft")}
-              onClick={() => onSocial("azure")}
-              disabled={socialLoading !== null}
-              className="flex size-14 items-center justify-center rounded-full bg-[#1c1c1e] transition active:scale-95 disabled:opacity-60"
-            >
-              {socialLoading === "azure" ? <Loader2 className="size-6 animate-spin text-white" /> : <MicrosoftIcon />}
-            </button>
           </motion.div>
 
           <motion.div
