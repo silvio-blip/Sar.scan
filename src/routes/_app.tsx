@@ -232,6 +232,12 @@ function AppLayout() {
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    // Comunidade: arrastar para o lado NUNCA muda de aba (Zerox) — os
+    // gestos são só do conteúdo (mapa, listas, mensagens). Abas só por toque.
+    if (loc.pathname.startsWith("/comunidade")) {
+      touchStartRef.current = null;
+      return;
+    }
     if (e.touches.length !== 1 || isChatRoute) return;
     if (document.querySelector("[role='dialog']")) {
       touchStartRef.current = null;
@@ -254,6 +260,10 @@ function AppLayout() {
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
+    if (loc.pathname.startsWith("/comunidade")) {
+      touchStartRef.current = null;
+      return;
+    }
     if (!touchStartRef.current || isChatRoute) return;
     const target = e.target as HTMLElement | null;
     if (

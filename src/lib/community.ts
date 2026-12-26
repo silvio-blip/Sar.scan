@@ -269,7 +269,28 @@ async function fetchProfiles(userIds: string[]): Promise<Map<string, CommunityPr
     const profile = mapProfile(row);
     map.set(profile.userId, profile);
   }
+  // RLS: perfil privado só é lido pelo próprio/amigos. Quem tem pedido
+  // pendente connosco (ou conversa/corrida partilhada) vem pela RPC
+  // mínima — sem isto, pedidos recebidos apareciam sem nome.
+  const missing = unique.filter((id) => !map.has(id));
+  if (missing.length > 0) {
+    const { data: minimal } = await db.rpc("community_profiles_minimal", {
+      p_user_ids: missing.slice(0, 100),
+    });
+    for (const row of (minimal ?? []) as Row[]) {
+      const profile = mapProfile(row);
+      map.set(profile.userId, profile);
+    }
+  }
   return map;
+}
+
+/** Perfis mínimos por id (amigos, pedidos, conversas, corridas). */
+export async function listPeopleByIds(
+  userIds: string[],
+): Promise<CommunityProfile[]> {
+  const map = await fetchProfiles(userIds);
+  return [...map.values()];
 }
 
 function placeholderProfile(userId: string): CommunityProfile {
@@ -402,17 +423,28 @@ export async function ensureCommunityProfile(
   const existing = await getCommunityProfile(userId);
 
   let result: CommunityProfile;
-  if (existing && !profile) {
-    result = existing;
-  } else if (existing && profile) {
-    result = await updateCommunityProfile(userId, profile);
+  if (existing) {
+    // Só preencher o que falta: patch com null (perfil ainda a carregar)
+    // nunca apaga nome/avatar já guardados.
+    const patch: CommunityProfilePatch = {};
+    if (profile?.displayName && !existing.displayName)
+      patch.displayName = profile.displayName;
+    if (profile?.avatarUrl && !existing.avatarUrl)
+      patch.avatarUrl = profile.avatarUrl;
+    result =
+      Object.keys(patch).length > 0
+        ? await updateCommunityProfile(userId, patch)
+        : existing;
   } else {
     const meta = typeof user === "string" ? {} : (user.user_metadata ?? {});
     const emailPrefix =
       typeof user === "string" ? "" : (user.email?.split("@")[0] ?? "");
     const baseUsername = sanitizeUsername(
-      profile?.username ??
-        (typeof meta.username === "string" ? meta.username : "") ??
+      profile?.username ||
+        (typeof meta.username === "string" ? meta.username : "") ||
+        profile?.displayName ||
+        (typeof meta.full_name === "string" ? meta.full_name : "") ||
+        (typeof meta.name === "string" ? meta.name : "") ||
         emailPrefix,
     );
     const displayName =
@@ -515,16 +547,17 @@ export async function searchPeople(
   query: string,
   limit = 20,
 ): Promise<CommunityProfile[]> {
-  const q = query.trim().replace(/[%_,()\\]/g, "");
+  // RPC de descoberta mínima: encontra quem tem conta mesmo com perfil
+  // privado e mesmo sem nunca ter aberto a Comunidade (backfill +
+  // trigger criam community_profiles no signup). Ler a tabela direto
+  // não serve: a RLS esconde perfis privados de quem não é amigo.
+  const q = query.trim().replace(/^@+/, "");
   if (q.length < 2) return [];
-  const { data, error } = await db
-    .from("community_profiles")
-    .select("*")
-    .or(`username.ilike.%${q}%,display_name.ilike.%${q}%`)
-    .neq("visibility", "invisible")
-    .limit(limit);
+  const { data, error } = await db.rpc("search_community_profiles", {
+    p_query: q,
+  });
   assertNoError(error, "Não foi possível pesquisar pessoas.");
-  return ((data ?? []) as Row[]).map(mapProfile);
+  return ((data ?? []) as Row[]).slice(0, limit).map(mapProfile);
 }
 
 // ---------- amigos / bloqueios / denúncias ----------
@@ -1716,6 +1749,21 @@ export async function finishRun(
   assertNoError(error, "Não foi possível terminar a corrida.");
   stopPresenceHeartbeat();
   await stopPresence(myId).catch(() => undefined);
+}
+
+/** As minhas participações (para ver convites recebidos e o meu estado). */
+export async function listMyRunParticipations(
+  myId: string,
+): Promise<{ runId: string; status: string }[]> {
+  const { data, error } = await db
+    .from("run_participants")
+    .select("run_id,status")
+    .eq("user_id", myId);
+  assertNoError(error, "Não foi possível carregar os teus convites de corrida.");
+  return ((data ?? []) as Row[]).map((r) => ({
+    runId: String(r.run_id),
+    status: String(r.status ?? ""),
+  }));
 }
 
 export async function listRunParticipants(runId: string): Promise<RunParticipant[]> {

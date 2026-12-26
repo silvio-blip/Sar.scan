@@ -1,14 +1,20 @@
-// Mapa 3D da Comunidade Sar Scan — 100% personalizado, sem dependência nova.
-// Tiles raster OSM com estilo próprio (duotone verde/preto/branco + grelha +
-// gradiente), plano inclinado com perspective/rotateX(52deg) e rotateZ
-// suave em tempo real a seguir o rumo. Marcadores e rota são projetados
-// lat/lng -> ecrã com a mesma matemática do plano (rotação + foreshortening
-// + perspetiva), por isso ficam colados ao chão do mapa.
+// Mapa 3D real da Comunidade Sar Scan — MapLibre GL (open source) + tiles
+// vetoriais OpenStreetMap gratuitos da OpenFreeMap (sem chave, sem custo).
+// Edifícios 3D verdadeiros (fill-extrusion com render_height do OSM),
+// pitch ~60°, câmara a rodar com o rumo de quem anda, cores próprias Sar
+// Scan (branco/preto/verde menta) aplicadas sobre o estilo base.
+//
+// Gestos (regra do Zerox): o dedo no mapa é SÓ do mapa. touch-action:none,
+// overscroll contido, touchmove não-passivo com preventDefault e propagação
+// cortada — nunca muda de aba, nunca faz scroll/pull-refresh da página.
+// Pinch = zoom/rotação do mapa; botões +/- e tela cheia também.
 //
 // Privacidade (regra do Zerox): o GPS NUNCA é pedido antes do consentimento
 // explícito (settings.trackingConsent). Sem consentimento/sem permissão, o
 // mapa mostra Lisboa aproximada e uma explicação clara. Dentro de uma zona
 // segura, a presença nunca é publicada. Parar a atividade sai do mapa na hora.
+// Rastro: linha própria conforme anda; dos outros, só de amigos autorizados
+// com posição exata (estranhos aproximados nunca ganham rastro preciso).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -16,6 +22,8 @@ import {
   EyeOff,
   LocateFixed,
   MapPin,
+  Maximize,
+  Minimize,
   Minus,
   Navigation,
   Play,
@@ -28,6 +36,8 @@ import {
   Footprints,
   X,
 } from "lucide-react";
+import type { GeoJSONSource, Map as MLMap, Marker as MLMarker } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 import { toast } from "@/lib/toast";
 import {
   publishPresence,
@@ -94,21 +104,12 @@ interface CommunityMapProps {
 }
 
 const LISBON = { lat: 38.7223, lng: -9.1393 };
-const TILT_DEG = 52;
-const COS_TILT = Math.cos((TILT_DEG * Math.PI) / 180);
-const SIN_TILT = Math.sin((TILT_DEG * Math.PI) / 180);
-const PERSPECTIVE = 950;
-const PLANE = 1700; // lado do plano inclinado (px, espaço do mapa)
 const MINT = "#4ade80";
+const PITCH = 60;
+/** Estilo vetorial gratuito, sem chave (OpenFreeMap / OpenStreetMap). */
+const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 
 // ---------- geo helpers ----------
-function worldPx(lat: number, lng: number, zoom: number) {
-  const scale = 256 * 2 ** zoom;
-  const x = ((lng + 180) / 360) * scale;
-  const sin = Math.sin((lat * Math.PI) / 180);
-  const y = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale;
-  return { x, y };
-}
 function haversineM(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371000;
   const dLat = ((b.lat - a.lat) * Math.PI) / 180;
@@ -140,12 +141,14 @@ function fmtPace(speedMps: number | null) {
   return `${min}:${String(sec).padStart(2, "0")} /km`;
 }
 function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("") || "?";
+  return (
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]!.toUpperCase())
+      .join("") || "?"
+  );
 }
 
 /** NearbyPerson da lib -> marcador. Estranhos: aproximada sempre. */
@@ -154,9 +157,10 @@ function toMapPerson(raw: NearbyPerson, friendIds: Set<string>): MapPerson | nul
   const isFriend = friendIds.has(raw.userId);
   const approx = raw.approx || !isFriend;
   // Mesmo que o servidor mande exata a um estranho, a UI aproxima (~150 m).
-  const shown = approx && !raw.approx
-    ? { lat: Math.round(raw.lat / 0.00135) * 0.00135, lng: Math.round(raw.lng / 0.0018) * 0.0018 }
-    : { lat: raw.lat, lng: raw.lng };
+  const shown =
+    approx && !raw.approx
+      ? { lat: Math.round(raw.lat / 0.00135) * 0.00135, lng: Math.round(raw.lng / 0.0018) * 0.0018 }
+      : { lat: raw.lat, lng: raw.lng };
   return {
     id: raw.userId,
     name: raw.displayName || "Atleta Sar Scan",
@@ -172,17 +176,282 @@ function toMapPerson(raw: NearbyPerson, friendIds: Set<string>): MapPerson | nul
   };
 }
 
+// ---------- estilo Sar Scan sobre o OpenFreeMap ----------
+/**
+ * Recolore o estilo base para a paleta Sar Scan (branco/preto/verde),
+ * troca os edifícios planos/extrudidos do tema pelos nossos edifícios 3D
+ * e cria as fontes/camadas de rastro (minha linha + autorizados).
+ * Idempotente: pode correr outra vez após um setStyle de recuperação.
+ */
+function applySarStyle(map: MLMap) {
+  const style = map.getStyle();
+  if (!style?.layers) return;
+  let buildingSource = "openmaptiles";
+  let firstSymbolId: string | undefined;
+
+  for (const layer of style.layers) {
+    const id = layer.id.toLowerCase();
+    if (layer.type === "symbol" && !firstSymbolId) firstSymbolId = layer.id;
+    const sourceLayer = "source-layer" in layer ? layer["source-layer"] : undefined;
+    if (sourceLayer === "building" && "source" in layer && typeof layer.source === "string") {
+      buildingSource = layer.source;
+    }
+    try {
+      if (layer.type === "background") {
+        map.setPaintProperty(layer.id, "background-color", "#e9f2ea");
+      } else if (layer.type === "fill-extrusion") {
+        map.removeLayer(layer.id); // substituído pelos edifícios Sar Scan
+      } else if (layer.type === "fill") {
+        if (sourceLayer === "building") {
+          map.setLayoutProperty(layer.id, "visibility", "none");
+        } else if (id.includes("water")) {
+          map.setPaintProperty(layer.id, "fill-color", "#a9dcc0");
+        } else if (/park|wood|grass|forest|meadow|landcover|green/.test(id)) {
+          map.setPaintProperty(layer.id, "fill-color", "#c8ecd4");
+        } else if (id.includes("sand") || id.includes("beach")) {
+          map.setPaintProperty(layer.id, "fill-color", "#f2ecd9");
+        } else {
+          map.setPaintProperty(layer.id, "fill-color", "#f4f6f1");
+        }
+      } else if (layer.type === "line") {
+        if (id.includes("water")) {
+          map.setPaintProperty(layer.id, "line-color", "#8fd0ae");
+        } else if (id.includes("boundary") || id.includes("admin")) {
+          map.setPaintProperty(layer.id, "line-color", "rgba(21,128,61,0.35)");
+        } else if (/casing|outline|border/.test(id)) {
+          map.setPaintProperty(layer.id, "line-color", "#d3dcd2");
+        } else if (/motorway|trunk|primary/.test(id)) {
+          map.setPaintProperty(layer.id, "line-color", "#e6f7ea");
+        } else if (/rail|transit/.test(id)) {
+          map.setPaintProperty(layer.id, "line-color", "#c9d2c9");
+        } else {
+          map.setPaintProperty(layer.id, "line-color", "#ffffff");
+        }
+      } else if (layer.type === "symbol") {
+        map.setPaintProperty(layer.id, "text-color", "#10231a");
+        map.setPaintProperty(layer.id, "text-halo-color", "#ffffff");
+        map.setPaintProperty(layer.id, "text-halo-width", 1.2);
+      }
+    } catch {
+      /* camada sem essa propriedade — fica como o tema a traz */
+    }
+  }
+
+  try {
+    map.setSky({
+      "sky-color": "#cdeed8",
+      "horizon-color": "#f4fbf5",
+      "fog-color": "#e9f2ea",
+      "sky-horizon-blend": 0.6,
+      "horizon-fog-blend": 0.5,
+      "fog-ground-blend": 0.4,
+      "atmosphere-blend": 0.5,
+    });
+  } catch {
+    /* céu é cosmético */
+  }
+
+  // Edifícios 3D verdadeiros: altura real do OSM (render_height).
+  if (!map.getLayer("sar-buildings-3d")) {
+    map.addLayer(
+      {
+        id: "sar-buildings-3d",
+        type: "fill-extrusion",
+        source: buildingSource,
+        "source-layer": "building",
+        minzoom: 14.5,
+        filter: ["!=", ["get", "hide_3d"], true],
+        paint: {
+          "fill-extrusion-color": [
+            "interpolate",
+            ["linear"],
+            ["coalesce", ["get", "render_height"], 8],
+            0,
+            "#ffffff",
+            15,
+            "#eef6ef",
+            40,
+            "#d9ecdd",
+            90,
+            "#a9d9ba",
+          ],
+          "fill-extrusion-height": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            14.5,
+            0,
+            15.5,
+            ["coalesce", ["get", "render_height"], 8],
+          ],
+          "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+          "fill-extrusion-opacity": 0.96,
+          "fill-extrusion-vertical-gradient": true,
+        },
+      },
+      firstSymbolId,
+    );
+  }
+
+  // Rastro: outros autorizados (tracejado escuro) por baixo da minha linha.
+  const emptyLine = lineCollection([]);
+  if (!map.getSource("sar-trails-other")) {
+    map.addSource("sar-trails-other", { type: "geojson", data: emptyLine });
+  }
+  if (!map.getSource("sar-route-me")) {
+    map.addSource("sar-route-me", { type: "geojson", data: emptyLine });
+  }
+  const lineLayers: Parameters<MLMap["addLayer"]>[0][] = [
+    {
+      id: "sar-trails-other-casing",
+      type: "line",
+      source: "sar-trails-other",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#ffffff", "line-width": 5, "line-opacity": 0.85 },
+    },
+    {
+      id: "sar-trails-other",
+      type: "line",
+      source: "sar-trails-other",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#14532d",
+        "line-width": 3,
+        "line-dasharray": [2, 1.4],
+        "line-opacity": 0.9,
+      },
+    },
+    {
+      id: "sar-route-me-casing",
+      type: "line",
+      source: "sar-route-me",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#052e16", "line-width": 8, "line-opacity": 0.55 },
+    },
+    {
+      id: "sar-route-me",
+      type: "line",
+      source: "sar-route-me",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": MINT, "line-width": 5 },
+    },
+  ];
+  for (const layer of lineLayers) {
+    if (!map.getLayer(layer.id)) map.addLayer(layer, firstSymbolId);
+  }
+}
+
+function lineCollection(lines: { lat: number; lng: number }[][]) {
+  return {
+    type: "FeatureCollection" as const,
+    features: lines
+      .filter((l) => l.length > 1)
+      .map((l) => ({
+        type: "Feature" as const,
+        properties: {},
+        geometry: {
+          type: "LineString" as const,
+          coordinates: l.map((p) => [p.lng, p.lat]),
+        },
+      })),
+  };
+}
+
+// ---------- marcadores DOM (avatar + nome, sem innerHTML) ----------
+interface MarkerEntry {
+  marker: MLMarker;
+  chip: HTMLSpanElement;
+  ring: HTMLSpanElement;
+}
+
+function avatarSpan(size: number, border: string): HTMLSpanElement {
+  const ring = document.createElement("span");
+  ring.style.cssText = [
+    "display:flex",
+    "align-items:center",
+    "justify-content:center",
+    `width:${size}px`,
+    `height:${size}px`,
+    "border-radius:9999px",
+    `border:3px solid ${border}`,
+    "background:#fff",
+    "color:#000",
+    "font-weight:800",
+    `font-size:${Math.round(size * 0.34)}px`,
+    "overflow:hidden",
+    "box-shadow:0 10px 24px rgba(0,0,0,0.35)",
+    "flex:none",
+  ].join(";");
+  return ring;
+}
+
+function setAvatar(ring: HTMLSpanElement, avatarUrl: string | null, name: string) {
+  const current = ring.dataset.avatar ?? "";
+  const next = avatarUrl ?? "";
+  if (current === next && ring.dataset.name === name) return;
+  ring.dataset.avatar = next;
+  ring.dataset.name = name;
+  ring.replaceChildren();
+  if (avatarUrl) {
+    const img = document.createElement("img");
+    img.src = avatarUrl;
+    img.alt = "";
+    img.draggable = false;
+    img.style.cssText = "width:100%;height:100%;object-fit:cover;pointer-events:none";
+    ring.appendChild(img);
+  } else {
+    ring.textContent = initials(name);
+  }
+}
+
+function createPersonMarkerEl(person: MapPerson, onClick: () => void): Omit<MarkerEntry, "marker"> & { el: HTMLButtonElement } {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.style.cssText =
+    "display:flex;flex-direction:column;align-items:center;background:none;border:0;padding:0;cursor:pointer;touch-action:none";
+  el.setAttribute("aria-label", person.name);
+  const chip = document.createElement("span");
+  chip.style.cssText =
+    "margin-bottom:4px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:9999px;background:rgba(0,0,0,0.88);color:#fff;padding:4px 10px;font-size:11px;font-weight:600;pointer-events:none";
+  const ring = avatarSpan(44, person.status === "running" ? MINT : "#ffffff");
+  const tip = document.createElement("span");
+  tip.style.cssText =
+    "width:10px;height:10px;background:#fff;transform:translateY(-5px) rotate(45deg);pointer-events:none";
+  const shadow = document.createElement("span");
+  shadow.style.cssText =
+    "width:20px;height:6px;border-radius:9999px;background:rgba(0,0,0,0.35);filter:blur(2px);pointer-events:none";
+  el.append(chip, ring, tip, shadow);
+  el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onClick();
+  });
+  return { el, chip, ring };
+}
+
+function updatePersonMarker(entry: MarkerEntry, person: MapPerson) {
+  const pace = fmtPace(person.speedMps);
+  entry.chip.textContent = `${person.name.split(" ")[0]}${pace ? ` · ${pace}` : ""} · ${fmtDistance(person.distanceM)}`;
+  entry.ring.style.borderColor = person.status === "running" ? MINT : "#ffffff";
+  setAvatar(entry.ring, person.avatarUrl, person.name);
+}
+
 export function CommunityMap(props: CommunityMapProps) {
   const { myId, privacy, onPrivacyChange } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 380, h: 520 });
-  const [zoom, setZoom] = useState(16);
+  const mapContainerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MLMap | null>(null);
+  const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [mapSlow, setMapSlow] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [cssFullscreen, setCssFullscreen] = useState(false);
+  const [bearing, setBearing] = useState(0);
+
   const [pos, setPos] = useState<{ lat: number; lng: number; speed: number | null } | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [activity, setActivity] = useState(false); // atividade a decorrer = visível
   const [running, setRunning] = useState(true); // estado a correr / parado
   const [follow, setFollow] = useState(true);
-  const [pan, setPan] = useState({ x: 0, y: 0 }); // deslocamento manual (px do mapa)
   const [people, setPeople] = useState<MapPerson[]>([]);
   const [selected, setSelected] = useState<MapPerson | null>(null);
   const [route, setRoute] = useState<{ lat: number; lng: number }[]>([]);
@@ -198,8 +467,13 @@ export function CommunityMap(props: CommunityMapProps) {
   const stateRef = useRef({ privacy, activity, running });
   stateRef.current = { privacy, activity, running };
   const publishedVisibleRef = useRef(false);
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  const peopleRef = useRef<MapPerson[]>([]);
+  const personMarkersRef = useRef(new Map<string, MarkerEntry>());
+  const meMarkerRef = useRef<MarkerEntry | null>(null);
+  const trailsRef = useRef(new Map<string, { lat: number; lng: number }[]>());
 
-  const center = pos ?? LISBON;
   const inSafeZone = useMemo(() => {
     if (!pos) return null;
     return privacy.safeZones.find((z) => haversineM(pos, z) <= z.radiusM) ?? null;
@@ -207,33 +481,139 @@ export function CommunityMap(props: CommunityMapProps) {
   const visibleNow =
     privacy.trackingConsent && activity && privacy.visibility !== "invisible" && !inSafeZone && !!pos;
 
-  // Tamanho do contentor
+  // ---------- mapa MapLibre (carregado só quando o mapa monta) ----------
+  useEffect(() => {
+    let cancelled = false;
+    let map: MLMap | null = null;
+    const slowTimer = setTimeout(() => {
+      if (!cancelled) setMapSlow(true);
+    }, 12000);
+
+    void (async () => {
+      const ml = await import("maplibre-gl");
+      if (cancelled || !mapContainerRef.current) return;
+      mlRef.current = ml;
+      const start = posRef.current ?? LISBON;
+      map = new ml.Map({
+        container: mapContainerRef.current,
+        style: STYLE_URL,
+        center: [start.lng, start.lat],
+        zoom: 16.5,
+        pitch: PITCH,
+        minPitch: 30,
+        maxPitch: 70,
+        bearing: headingRef.current,
+        minZoom: 13,
+        maxZoom: 19,
+        // Um dedo arrasta o mapa (nunca a página); pinch faz zoom/roda.
+        cooperativeGestures: false,
+        dragPan: true,
+        dragRotate: true,
+        touchZoomRotate: true,
+        touchPitch: true,
+        scrollZoom: true,
+        doubleClickZoom: true,
+        keyboard: false,
+        attributionControl: false,
+        fadeDuration: 120,
+      });
+      mapRef.current = map;
+      map.addControl(new ml.AttributionControl({ compact: true }), "bottom-left");
+
+      map.on("load", () => {
+        if (cancelled || !map) return;
+        applySarStyle(map);
+        clearTimeout(slowTimer);
+        setMapSlow(false);
+        setMapReady(true);
+        map.resize();
+      });
+      // Arrastar/rodar à mão desliga o seguir; pinch-zoom mantém o seguir.
+      const stopFollow = () => {
+        if (followRef.current) setFollow(false);
+      };
+      map.on("dragstart", stopFollow);
+      map.on("rotatestart", stopFollow);
+      map.on("pitchstart", stopFollow);
+      let bearingRaf = 0;
+      map.on("rotate", () => {
+        if (bearingRaf || !map) return;
+        bearingRaf = requestAnimationFrame(() => {
+          bearingRaf = 0;
+          if (map) setBearing(map.getBearing());
+        });
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(slowTimer);
+      for (const entry of personMarkersRef.current.values()) entry.marker.remove();
+      personMarkersRef.current.clear();
+      meMarkerRef.current?.marker.remove();
+      meMarkerRef.current = null;
+      map?.remove();
+      mapRef.current = null;
+      setMapReady(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const retryStyle = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    setMapSlow(false);
+    map.setStyle(STYLE_URL);
+    map.once("style.load", () => {
+      applySarStyle(map);
+      setMapReady(true);
+      map.resize();
+    });
+    setTimeout(() => {
+      if (!map.loaded()) setMapSlow(true);
+    }, 12000);
+  }, []);
+
+  // Trava total dos gestos: nada sai do mapa para a aba/scroll da página.
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const r = el.getBoundingClientRect();
-      setSize({ w: Math.max(280, r.width), h: Math.max(320, r.height) });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
+    const prevent = (e: Event) => e.preventDefault();
+    el.addEventListener("touchmove", prevent, { passive: false });
+    el.addEventListener("gesturestart", prevent, { passive: false });
+    el.addEventListener("gesturechange", prevent, { passive: false });
+    return () => {
+      el.removeEventListener("touchmove", prevent);
+      el.removeEventListener("gesturestart", prevent);
+      el.removeEventListener("gesturechange", prevent);
+    };
   }, []);
 
-  // Rumo suave em tempo real (lerp angular no rAF)
+  // Rumo: sincroniza o alvo (GPS/bússola) 2x/s; a câmara suaviza com easeTo.
   useEffect(() => {
-    let raf = 0;
-    const loop = () => {
-      const cur = headingRef.current;
-      let diff = ((targetHeadingRef.current - cur + 540) % 360) - 180;
-      if (Math.abs(diff) > 0.05) {
-        headingRef.current = (cur + diff * 0.08 + 360) % 360;
-        setHeading(headingRef.current);
+    const id = setInterval(() => {
+      const target = targetHeadingRef.current;
+      let diff = ((target - headingRef.current + 540) % 360) - 180;
+      if (Math.abs(diff) > 0.5) {
+        headingRef.current = target;
+        setHeading(target);
       }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    }, 500);
+    return () => clearInterval(id);
   }, []);
+
+  // Câmara a seguir-me: centro + rumo + pitch 60 (zoom do pinch fica).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !follow || !pos) return;
+    map.easeTo({
+      center: [pos.lng, pos.lat],
+      bearing: heading,
+      pitch: PITCH,
+      duration: 900,
+      essential: true,
+    });
+  }, [pos, heading, follow, mapReady]);
 
   // GPS — só depois do consentimento explícito. Desligar = parar de imediato.
   useEffect(() => {
@@ -257,11 +637,12 @@ export function CommunityMap(props: CommunityMapProps) {
         } else if (last && haversineM(last, next) > 6) {
           targetHeadingRef.current = bearingDeg(last, next);
         }
-        if (last && stateRef.current.activity && stateRef.current.running) {
+        // Rastro conforme anda durante a atividade (a correr ou a andar).
+        if (last && stateRef.current.activity) {
           const d = haversineM(last, next);
-          if (d >= 5 && d < 120) {
+          if (d >= 3 && d < 120) {
             setRouteM((m) => m + d);
-            setRoute((r) => [...r.slice(-600), { lat: next.lat, lng: next.lng }]);
+            setRoute((r) => [...r.slice(-800), { lat: next.lat, lng: next.lng }]);
           }
         }
         last = next;
@@ -372,6 +753,162 @@ export function CommunityMap(props: CommunityMapProps) {
     return () => clearInterval(id);
   }, [activity]);
 
+  // Marcadores tempo real das pessoas (criar/atualizar/remover sem recriar tudo)
+  useEffect(() => {
+    peopleRef.current = people;
+    const map = mapRef.current;
+    const ml = mlRef.current;
+    if (!map || !ml || !mapReady) return;
+    const seen = new Set<string>();
+    for (const person of people) {
+      seen.add(person.id);
+      let entry = personMarkersRef.current.get(person.id);
+      if (!entry) {
+        const id = person.id;
+        const built = createPersonMarkerEl(person, () => {
+          const current = peopleRef.current.find((p) => p.id === id);
+          if (current) setSelected(current);
+        });
+        const marker = new ml.Marker({ element: built.el, anchor: "bottom" })
+          .setLngLat([person.lng, person.lat])
+          .addTo(map);
+        entry = { marker, chip: built.chip, ring: built.ring };
+        personMarkersRef.current.set(person.id, entry);
+      } else {
+        entry.marker.setLngLat([person.lng, person.lat]);
+      }
+      updatePersonMarker(entry, person);
+    }
+    for (const [id, entry] of personMarkersRef.current) {
+      if (!seen.has(id)) {
+        entry.marker.remove();
+        personMarkersRef.current.delete(id);
+      }
+    }
+    // Cartão aberto acompanha a pessoa em tempo real.
+    setSelected((cur) => (cur ? (people.find((p) => p.id === cur.id) ?? null) : cur));
+  }, [people, mapReady]);
+
+  // Rastro dos outros: só amigos autorizados com posição exata.
+  useEffect(() => {
+    const trails = trailsRef.current;
+    const authorized = new Set<string>();
+    for (const person of people) {
+      if (!person.isFriend || person.approx) continue;
+      authorized.add(person.id);
+      const trail = trails.get(person.id) ?? [];
+      const lastPoint = trail[trail.length - 1];
+      if (!lastPoint || haversineM(lastPoint, person) >= 5) {
+        trails.set(person.id, [...trail.slice(-400), { lat: person.lat, lng: person.lng }]);
+      }
+    }
+    for (const id of trails.keys()) {
+      if (!authorized.has(id)) trails.delete(id);
+    }
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const source = map.getSource("sar-trails-other") as GeoJSONSource | undefined;
+    source?.setData(lineCollection([...trails.values()]));
+  }, [people, mapReady]);
+
+  // Minha linha de percurso conforme ando.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const source = map.getSource("sar-route-me") as GeoJSONSource | undefined;
+    source?.setData(lineCollection([route]));
+  }, [route, mapReady]);
+
+  // Meu marcador (avatar + cone de direção; o mapa roda com o rumo).
+  useEffect(() => {
+    const map = mapRef.current;
+    const ml = mlRef.current;
+    if (!map || !ml || !mapReady) return;
+    if (!pos) {
+      meMarkerRef.current?.marker.remove();
+      meMarkerRef.current = null;
+      return;
+    }
+    if (!meMarkerRef.current) {
+      const el = document.createElement("div");
+      el.style.cssText =
+        "display:flex;flex-direction:column;align-items:center;pointer-events:none;touch-action:none";
+      const cone = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      cone.setAttribute("width", "110");
+      cone.setAttribute("height", "110");
+      cone.setAttribute("viewBox", "0 0 120 120");
+      cone.style.cssText = "position:absolute;top:-64px;left:50%;transform:translateX(-50%)";
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "M60 112 L22 18 A62 62 0 0 1 98 18 Z");
+      path.setAttribute("fill", MINT);
+      path.setAttribute("fill-opacity", "0.28");
+      cone.appendChild(path);
+      const ring = avatarSpan(56, "#000000");
+      ring.style.borderWidth = "4px";
+      ring.style.position = "relative";
+      const chip = document.createElement("span");
+      chip.style.cssText =
+        "margin-top:4px;border-radius:9999px;background:#000;color:#fff;padding:2px 10px;font-size:11px;font-weight:700";
+      el.append(cone, ring, chip);
+      const marker = new ml.Marker({ element: el, anchor: "center" })
+        .setLngLat([pos.lng, pos.lat])
+        .addTo(map);
+      meMarkerRef.current = { marker, chip, ring };
+    }
+    meMarkerRef.current.marker.setLngLat([pos.lng, pos.lat]);
+    meMarkerRef.current.chip.textContent = visibleNow ? "Visível" : activity ? "Invisível" : "Tu";
+    setAvatar(meMarkerRef.current.ring, props.myAvatarUrl, props.myName);
+  }, [pos, visibleNow, activity, mapReady, props.myAvatarUrl, props.myName]);
+
+  // ---------- tela cheia (nativa; iPhone cai para cheia CSS) ----------
+  const fullscreenActive = isFullscreen || cssFullscreen;
+  useEffect(() => {
+    const onChange = () => {
+      setIsFullscreen(document.fullscreenElement === wrapRef.current);
+      requestAnimationFrame(() => mapRef.current?.resize());
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!cssFullscreen) return;
+    const prevOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCssFullscreen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    requestAnimationFrame(() => mapRef.current?.resize());
+    return () => {
+      document.documentElement.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+      requestAnimationFrame(() => mapRef.current?.resize());
+    };
+  }, [cssFullscreen]);
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = wrapRef.current;
+    if (!el) return;
+    if (cssFullscreen) {
+      setCssFullscreen(false);
+      return;
+    }
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    if (el.requestFullscreen) {
+      try {
+        await el.requestFullscreen();
+        return;
+      } catch {
+        /* sem fullscreen nativo (ex.: iPhone) — cheia CSS abaixo */
+      }
+    }
+    setCssFullscreen(true);
+  }, [cssFullscreen]);
+
   const startActivity = () => {
     if (!privacy.trackingConsent) {
       props.onOpenPrivacy();
@@ -383,7 +920,6 @@ export function CommunityMap(props: CommunityMapProps) {
     setRoute(pos ? [{ lat: pos.lat, lng: pos.lng }] : []);
     setRouteM(0);
     setFollow(true);
-    setPan({ x: 0, y: 0 });
   };
   const stopActivity = () => {
     setActivity(false);
@@ -396,77 +932,24 @@ export function CommunityMap(props: CommunityMapProps) {
     setActivity(true);
     setRunning(true);
     setStartedAt(Date.now());
+    setFollow(true);
   };
-
-  // ---------- projeção ----------
-  const centerWorld = worldPx(center.lat, center.lng, zoom);
-  const camX = centerWorld.x + (follow ? 0 : pan.x);
-  const camY = centerWorld.y + (follow ? 0 : pan.y);
-  const originX = size.w / 2;
-  const originY = size.h * 0.56;
-  const project = useCallback(
-    (lat: number, lng: number) => {
-      const w = worldPx(lat, lng, zoom);
-      const dx = w.x - camX;
-      const dy = w.y - camY;
-      const rad = (-heading * Math.PI) / 180;
-      const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
-      const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
-      const scale = PERSPECTIVE / (PERSPECTIVE - ry * SIN_TILT);
-      return {
-        x: originX + rx * scale,
-        y: originY + ry * COS_TILT * scale,
-        scale: Math.max(0.45, Math.min(1.25, scale)),
-        depth: ry,
-      };
-    },
-    [zoom, camX, camY, heading, originX, originY],
-  );
-
-  const tiles = useMemo(() => {
-    const n = 2 ** zoom;
-    const minTx = Math.floor((camX - PLANE / 2) / 256);
-    const maxTx = Math.floor((camX + PLANE / 2) / 256);
-    const minTy = Math.floor((camY - PLANE / 2) / 256);
-    const maxTy = Math.floor((camY + PLANE / 2) / 256);
-    const out: { key: string; url: string; left: number; top: number }[] = [];
-    for (let tx = minTx; tx <= maxTx; tx++) {
-      for (let ty = minTy; ty <= maxTy; ty++) {
-        if (ty < 0 || ty >= n) continue;
-        const wrapped = ((tx % n) + n) % n;
-        out.push({
-          key: `${zoom}/${tx}/${ty}`,
-          url: `https://tile.openstreetmap.org/${zoom}/${wrapped}/${ty}.png`,
-          left: tx * 256 - camX + PLANE / 2,
-          top: ty * 256 - camY + PLANE / 2,
-        });
-      }
-    }
-    return out;
-  }, [zoom, camX, camY]);
-
-  const me = pos ? project(pos.lat, pos.lng) : { x: originX, y: originY, scale: 1, depth: 0 };
-  const routePoints = route.map((p) => project(p.lat, p.lng));
-  const elapsed = startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
-  const avgPace = routeM > 50 && elapsed > 0 ? fmtPace(routeM / elapsed) : null;
-
-  // Arrastar para explorar (desliga o seguir)
-  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
-  const onPointerDown = (e: React.PointerEvent) => {
-    dragRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
-  };
-  const onPointerMove = (e: React.PointerEvent) => {
-    const d = dragRef.current;
-    if (!d) return;
-    const dx = e.clientX - d.x;
-    const dy = (e.clientY - d.y) / COS_TILT;
-    if (Math.abs(dx) + Math.abs(dy) > 6) setFollow(false);
-    const rad = (heading * Math.PI) / 180;
-    setPan({
-      x: d.panX - (dx * Math.cos(rad) - dy * Math.sin(rad)),
-      y: d.panY - (dx * Math.sin(rad) + dy * Math.cos(rad)),
+  const centerOnMe = () => {
+    setFollow(true);
+    const map = mapRef.current;
+    const target = posRef.current ?? LISBON;
+    map?.easeTo({
+      center: [target.lng, target.lat],
+      bearing: headingRef.current,
+      pitch: PITCH,
+      zoom: Math.max(map.getZoom(), 16.5),
+      duration: 700,
+      essential: true,
     });
   };
+
+  const elapsed = startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
+  const avgPace = routeM > 50 && elapsed > 0 ? fmtPace(routeM / elapsed) : null;
 
   const visibilityOptions: { id: VisibilityMode; label: string }[] = [
     { id: "invisible", label: "Invisível" },
@@ -479,153 +962,61 @@ export function CommunityMap(props: CommunityMapProps) {
     <div className="space-y-3">
       <div
         ref={wrapRef}
-        className="relative h-[54dvh] min-h-[420px] w-full overflow-hidden rounded-[28px] bg-[#0b1510] shadow-[0_18px_44px_rgba(0,0,0,0.18)] select-none touch-none"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={() => (dragRef.current = null)}
-        onPointerCancel={() => (dragRef.current = null)}
+        data-no-swipe
+        className={
+          cssFullscreen
+            ? "fixed inset-0 z-[90] h-[100dvh] w-full overflow-hidden bg-[#e9f2ea] select-none"
+            : "relative h-[54dvh] min-h-[420px] w-full overflow-hidden rounded-[28px] bg-[#e9f2ea] shadow-[0_18px_44px_rgba(0,0,0,0.18)] select-none"
+        }
+        style={{ touchAction: "none", overscrollBehavior: "none" }}
+        onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
       >
-        {/* Céu / horizonte Sar Scan */}
-        <div className="absolute inset-0 bg-[linear-gradient(180deg,#07130c_0%,#0e2417_34%,#123524_52%,#0b1510_100%)]" />
-        <div className="absolute inset-x-0 top-0 h-40 bg-[radial-gradient(60%_100%_at_50%_0%,rgba(74,222,128,0.28),transparent_70%)]" />
+        {/* Mapa 3D real (MapLibre + OpenFreeMap/OSM, sem chave) */}
+        <div
+          ref={mapContainerRef}
+          className="absolute inset-0"
+          style={{ touchAction: "none", overscrollBehavior: "none" }}
+          aria-label="Mapa 3D da comunidade"
+        />
 
-        {/* Plano 3D inclinado */}
-        <div className="absolute inset-0" style={{ perspective: `${PERSPECTIVE}px` }}>
-          <div
-            className="absolute"
-            style={{
-              width: PLANE,
-              height: PLANE,
-              left: originX - PLANE / 2,
-              top: originY - PLANE / 2,
-              transform: `rotateX(${TILT_DEG}deg) rotateZ(${-heading}deg)`,
-              transformStyle: "preserve-3d",
-              willChange: "transform",
-            }}
-          >
-            {tiles.map((t) => (
-              <img
-                key={t.key}
-                src={t.url}
-                alt=""
-                draggable={false}
-                className="absolute h-64 w-64"
-                style={{
-                  left: t.left,
-                  top: t.top,
-                  // Duotone próprio: verde/preto/branco sobre o raster OSM
-                  filter: "grayscale(1) contrast(1.12) brightness(1.08) sepia(0.55) hue-rotate(62deg) saturate(1.5)",
-                }}
-              />
-            ))}
-            {/* Grelha + véu verde sobre o plano */}
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  "linear-gradient(rgba(21,128,61,0.10),rgba(21,128,61,0.10)), repeating-linear-gradient(0deg,transparent 0 63px,rgba(255,255,255,0.14) 63px 64px), repeating-linear-gradient(90deg,transparent 0 63px,rgba(255,255,255,0.14) 63px 64px)",
-                mixBlendMode: "multiply",
-              }}
-            />
-            <div className="absolute inset-0 bg-[radial-gradient(55%_55%_at_50%_50%,transparent_55%,rgba(4,20,11,0.55)_100%)]" />
+        {!mapReady && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[linear-gradient(180deg,#dff3e4_0%,#eef6ef_55%,#e9f2ea_100%)]">
+            <span className="flex items-center gap-2 rounded-full bg-black px-4 py-2 text-sm font-semibold text-white">
+              <span className="size-2 animate-pulse rounded-full bg-[#4ade80]" />
+              A carregar mapa 3D…
+            </span>
           </div>
-        </div>
-
-        {/* Rota própria */}
-        {routePoints.length > 1 && (
-          <svg className="pointer-events-none absolute inset-0 h-full w-full">
-            <polyline
-              points={routePoints.map((p) => `${p.x},${p.y}`).join(" ")}
-              fill="none"
-              stroke="#052e16"
-              strokeWidth={7}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={0.45}
-            />
-            <polyline
-              points={routePoints.map((p) => `${p.x},${p.y}`).join(" ")}
-              fill="none"
-              stroke={MINT}
-              strokeWidth={4}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
         )}
-
-        {/* Marcadores de pessoas próximas */}
-        {people
-          .map((p) => ({ p, s: project(p.lat, p.lng) }))
-          .filter(({ s }) => s.x > -60 && s.x < size.w + 60 && s.y > 30 && s.y < size.h + 40)
-          .sort((a, b) => a.s.depth - b.s.depth)
-          .map(({ p, s }) => {
-            const pace = fmtPace(p.speedMps);
-            return (
-              <button
-                key={p.id}
-                onClick={() => setSelected(p)}
-                className="absolute z-10 flex -translate-x-1/2 -translate-y-full flex-col items-center"
-                style={{ left: s.x, top: s.y, transform: `translate(-50%,-100%) scale(${s.scale})` }}
-                aria-label={`${p.name}, ${fmtDistance(p.distanceM)}`}
-              >
-                <span className="mb-1 max-w-[110px] truncate rounded-full bg-black/85 px-2.5 py-1 text-[11px] font-semibold text-white">
-                  {p.name.split(" ")[0]}
-                  {pace ? ` · ${pace}` : ""} · {fmtDistance(p.distanceM)}
-                </span>
-                <span
-                  className={`flex size-11 items-center justify-center overflow-hidden rounded-full border-[3px] bg-white text-sm font-bold text-black shadow-[0_10px_24px_rgba(0,0,0,0.35)] ${
-                    p.status === "running" ? "border-[#4ade80]" : "border-white"
-                  }`}
-                >
-                  {p.avatarUrl ? (
-                    <img src={p.avatarUrl} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    initials(p.name)
-                  )}
-                </span>
-                <span className="h-2.5 w-2.5 -translate-y-[5px] rotate-45 bg-white" />
-                <span className="h-1.5 w-5 rounded-full bg-black/40 blur-[2px]" />
-              </button>
-            );
-          })}
-
-        {/* Eu, no centro, com cone de direção */}
-        {pos && (
-          <div
-            className="pointer-events-none absolute z-20 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
-            style={{ left: me.x, top: me.y }}
-          >
-            <svg width="120" height="120" viewBox="0 0 120 120" className="absolute -top-[46px]">
-              <defs>
-                <radialGradient id="sar-cone" cx="50%" cy="100%" r="100%">
-                  <stop offset="0%" stopColor={MINT} stopOpacity="0.55" />
-                  <stop offset="100%" stopColor={MINT} stopOpacity="0" />
-                </radialGradient>
-              </defs>
-              <path d="M60 112 L22 18 A62 62 0 0 1 98 18 Z" fill="url(#sar-cone)" />
-            </svg>
-            <span className="relative flex size-14 items-center justify-center overflow-hidden rounded-full border-4 border-black bg-white text-base font-extrabold text-black shadow-[0_14px_30px_rgba(0,0,0,0.45)]">
-              {props.myAvatarUrl ? (
-                <img src={props.myAvatarUrl} alt="" className="h-full w-full object-cover" />
-              ) : (
-                initials(props.myName)
-              )}
-            </span>
-            <span className="mt-1 rounded-full bg-black px-2.5 py-0.5 text-[11px] font-bold text-white">
-              {visibleNow ? "Visível" : activity ? "Invisível" : "Tu"}
-            </span>
+        {mapSlow && !mapReady && (
+          <div className="absolute inset-x-3 bottom-3 z-30 flex items-center gap-3 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
+            <MapPin className="size-5 shrink-0 text-black" strokeWidth={1.6} />
+            <p className="min-w-0 flex-1 text-sm leading-snug text-black/70">
+              <strong className="text-black">O mapa está a demorar.</strong> Verifica a ligação à internet.
+            </p>
+            <button
+              onClick={retryStyle}
+              className="pressable shrink-0 rounded-full bg-black px-4 py-2.5 font-bold text-white"
+            >
+              Tentar outra vez
+            </button>
           </div>
         )}
 
         {/* Estado / privacidade no topo */}
-        <div className="absolute left-3 top-3 z-30 flex max-w-[75%] flex-col items-start gap-1.5">
-          <span className="flex items-center gap-1.5 rounded-full bg-black/85 px-3 py-1.5 text-xs font-semibold text-white">
+        <div className="absolute left-3 top-3 z-30 flex max-w-[72%] flex-col items-start gap-1.5">
+          <span className="flex items-center gap-1.5 rounded-full bg-black/88 px-3 py-1.5 text-xs font-semibold text-white">
             {visibleNow ? (
               <>
                 <span className="size-2 animate-pulse rounded-full bg-[#4ade80]" />
                 {running ? "A correr" : "Parado"} · visível para{" "}
-                {privacy.visibility === "friends" ? "amigos" : privacy.visibility === "nearby" ? "quem está perto" : "quem corre"}
+                {privacy.visibility === "friends"
+                  ? "amigos"
+                  : privacy.visibility === "nearby"
+                    ? "quem está perto"
+                    : "quem corre"}
               </>
             ) : inSafeZone ? (
               <>
@@ -638,48 +1029,83 @@ export function CommunityMap(props: CommunityMapProps) {
             )}
           </span>
           {activity && (
-            <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-black">
+            <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-black shadow">
               {fmtDistance(routeM) || "0 m"} · {String(Math.floor(elapsed / 60)).padStart(2, "0")}:
               {String(elapsed % 60).padStart(2, "0")}
               {avgPace ? ` · ${avgPace}` : ""}
             </span>
           )}
           {people.length > 0 && (
-            <span className="rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold text-black">
+            <span className="rounded-full bg-white/92 px-3 py-1 text-[11px] font-semibold text-black shadow">
               {people.length} {people.length === 1 ? "pessoa" : "pessoas"} perto de ti
             </span>
           )}
         </div>
 
-        {/* Zoom / centrar */}
+        {/* Zoom / centrar / norte / tela cheia */}
         <div className="absolute right-3 top-3 z-30 flex flex-col gap-2">
           <button
             aria-label="Aproximar"
-            onClick={() => setZoom((z) => Math.min(18, z + 1))}
+            onClick={() => mapRef.current?.zoomIn({ duration: 300 })}
             className="pressable flex size-10 items-center justify-center rounded-full bg-white text-black shadow-lg"
           >
             <Plus className="size-5" strokeWidth={1.7} />
           </button>
           <button
             aria-label="Afastar"
-            onClick={() => setZoom((z) => Math.max(14, z - 1))}
+            onClick={() => mapRef.current?.zoomOut({ duration: 300 })}
             className="pressable flex size-10 items-center justify-center rounded-full bg-white text-black shadow-lg"
           >
             <Minus className="size-5" strokeWidth={1.7} />
           </button>
           <button
             aria-label="Centrar em mim"
-            onClick={() => {
-              setFollow(true);
-              setPan({ x: 0, y: 0 });
-            }}
+            onClick={centerOnMe}
             className={`pressable flex size-10 items-center justify-center rounded-full shadow-lg ${
               follow ? "bg-black text-[#4ade80]" : "bg-white text-black"
             }`}
           >
-            {follow ? <LocateFixed className="size-5" strokeWidth={1.7} /> : <Crosshair className="size-5" strokeWidth={1.7} />}
+            {follow ? (
+              <LocateFixed className="size-5" strokeWidth={1.7} />
+            ) : (
+              <Crosshair className="size-5" strokeWidth={1.7} />
+            )}
+          </button>
+          <button
+            aria-label="Norte para cima"
+            onClick={() =>
+              mapRef.current?.easeTo({ bearing: 0, pitch: PITCH, duration: 500, essential: true })
+            }
+            className="pressable flex size-10 items-center justify-center rounded-full bg-white text-black shadow-lg"
+          >
+            <Navigation
+              className="size-5"
+              strokeWidth={1.7}
+              style={{ transform: `rotate(${-bearing}deg)` }}
+            />
+          </button>
+          <button
+            aria-label={fullscreenActive ? "Sair da tela cheia" : "Tela cheia"}
+            onClick={() => void toggleFullscreen()}
+            className="pressable flex size-10 items-center justify-center rounded-full bg-white text-black shadow-lg"
+          >
+            {fullscreenActive ? (
+              <Minimize className="size-5" strokeWidth={1.7} />
+            ) : (
+              <Maximize className="size-5" strokeWidth={1.7} />
+            )}
           </button>
         </div>
+
+        {/* Parar sem sair da tela cheia */}
+        {fullscreenActive && activity && !selected && (
+          <button
+            onClick={stopActivity}
+            className="pressable absolute bottom-4 left-3 z-30 flex items-center gap-2 rounded-full bg-black px-4 py-3 font-bold text-white shadow-lg"
+          >
+            <Square className="size-4" strokeWidth={1.8} /> Parar atividade
+          </button>
+        )}
 
         {/* Sem consentimento: explicação ANTES de pedir GPS */}
         {!privacy.trackingConsent && (
@@ -691,9 +1117,9 @@ export function CommunityMap(props: CommunityMapProps) {
               <div className="min-w-0">
                 <p className="font-bold text-black">O mapa só te localiza com a tua permissão</p>
                 <p className="mt-1 text-sm leading-snug text-black/60">
-                  A app <strong className="text-black">não rastreia sempre</strong> — só durante a atividade, só para
-                  quem tu escolheres, e a presença expira sozinha. Podes parar e sair do mapa a qualquer momento.
-                  Sem permissão, mostramos Lisboa aproximada.
+                  A app <strong className="text-black">não rastreia sempre</strong> — só durante a atividade, só
+                  para quem tu escolheres, e a presença expira sozinha. Podes parar e sair do mapa a qualquer
+                  momento. Sem permissão, mostramos Lisboa aproximada.
                 </p>
               </div>
             </div>
@@ -723,10 +1149,6 @@ export function CommunityMap(props: CommunityMapProps) {
             </p>
           </div>
         )}
-
-        <span className="absolute bottom-1.5 right-2.5 z-20 text-[10px] font-medium text-white/70">
-          © OpenStreetMap
-        </span>
 
         {/* Cartão da pessoa tocada */}
         <AnimatePresence>

@@ -11,6 +11,7 @@ import { toast } from "@/lib/toast";
 import {
   ensureCommunityProfile,
   listFriends,
+  listMyConversations,
   listSafeZones,
   sendFriendRequest,
   setProfilePrivacy,
@@ -54,10 +55,12 @@ function ComunidadePage() {
   const [privacy, setPrivacy] = useState<PrivacySettings>(loadPrivacy);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [friends, setFriends] = useState<Person[]>([]);
+  const [incomingCount, setIncomingCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [openWith, setOpenWith] = useState<Person | null>(null);
   const [inviteTitle, setInviteTitle] = useState<string | null>(null);
   const [currentPos, setCurrentPos] = useState<{ lat: number; lng: number } | null>(null);
-  const ensuredRef = useRef(false);
+  const ensuredForRef = useRef<string | null>(null);
 
   const myId = user?.id ?? "";
   const myName = profile?.nome || profile?.email || "Eu";
@@ -93,16 +96,17 @@ function ComunidadePage() {
     }
   }, [privacy]);
 
-  // Perfil da comunidade (cria se ainda não existir). Falha em silêncio:
-  // cada painel mostra o seu estado "a ativar" em vez de ecrã branco.
+  // Perfil da comunidade (o servidor já o cria no signup/backfill; isto
+  // publica a chave E2E deste dispositivo e lê consentimento/privacidade).
+  // Se falhar, tenta outra vez ao mudar de separador — nunca fica preso.
   useEffect(() => {
-    if (!myId || ensuredRef.current) return;
-    ensuredRef.current = true;
+    if (!myId || ensuredForRef.current === myId) return;
     void ensureCommunityProfile(myId, {
       displayName: profile?.nome ?? null,
       avatarUrl: profile?.avatar_url ?? null,
     })
       .then((cp) => {
+        ensuredForRef.current = myId;
         // O servidor é a fonte de verdade do consentimento/privacidade.
         setPrivacy((cur) => ({
           ...cur,
@@ -115,18 +119,34 @@ function ComunidadePage() {
     void listSafeZones(myId)
       .then((zones) => setPrivacy((cur) => ({ ...cur, safeZones: zones })))
       .catch(() => undefined);
+  }, [myId, profile?.nome, profile?.avatar_url, tab]);
+
+  // Amigos + contadores da barra (pedidos recebidos / mensagens por ler),
+  // refrescados ao mudar de separador para nunca ficarem velhos.
+  const refreshSocial = useCallback(() => {
+    if (!myId) return;
     void listFriends(myId)
-      .then((data) =>
+      .then((data) => {
         setFriends(
           (data.friends ?? []).map(toPerson).filter((x): x is Person => !!x && x.id !== myId),
-        ),
-      )
+        );
+        setIncomingCount((data.incoming ?? []).length);
+      })
       .catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void listMyConversations(myId)
+      .then((rows) => setUnreadCount(rows.reduce((sum, c) => sum + (c.unread || 0), 0)))
+      .catch(() => undefined);
   }, [myId]);
 
+  useEffect(() => {
+    refreshSocial();
+  }, [refreshSocial, tab]);
+
   const friendIds = useMemo(() => new Set(friends.map((f) => f.id)), [friends]);
-  const onFriendsChange = useCallback((f: Person[]) => setFriends(f), []);
+  const onFriendsChange = useCallback((f: Person[], incoming?: number) => {
+    setFriends(f);
+    if (incoming != null) setIncomingCount(incoming);
+  }, []);
   const onPosition = useCallback((p: { lat: number; lng: number } | null) => setCurrentPos(p), []);
 
   const call = useCallback(
@@ -142,16 +162,16 @@ function ComunidadePage() {
 
   const mapPerson = (p: MapPerson): Person => ({ id: p.id, name: p.name, avatarUrl: p.avatarUrl, username: null });
 
-  const tabs: { id: Tab; label: string; icon: typeof MapIcon }[] = [
+  const tabs: { id: Tab; label: string; icon: typeof MapIcon; badge?: number }[] = [
     { id: "mapa", label: "Mapa", icon: MapIcon },
-    { id: "amigos", label: "Amigos", icon: Users },
-    { id: "mensagens", label: "Mensagens", icon: MessageCircle },
+    { id: "amigos", label: "Amigos", icon: Users, badge: incomingCount },
+    { id: "mensagens", label: "Mensagens", icon: MessageCircle, badge: unreadCount },
     { id: "corridas", label: "Corridas", icon: Footprints },
   ];
 
   if (loading && !user) {
     return (
-      <div className="space-y-4 pb-8" aria-busy="true">
+      <div className="space-y-4 pb-8" aria-busy="true" data-no-swipe="true">
         <div className="h-10 w-44 animate-pulse rounded-2xl bg-black/[0.07]" />
         <div className="h-[54dvh] min-h-[420px] animate-pulse rounded-[28px] bg-black/[0.07]" />
       </div>
@@ -159,7 +179,9 @@ function ComunidadePage() {
   }
 
   return (
-    <div className="space-y-4 pb-8">
+    // data-no-swipe: arrastar para o lado NUNCA muda de aba aqui dentro
+    // (mapa, amigos, mensagens, corridas) — gestos só do conteúdo.
+    <div className="space-y-4 pb-8" data-no-swipe="true">
       <header className="flex items-start gap-3 pt-1">
         <div className="min-w-0 flex-1">
           <h1 className="ios-large-title text-black">Comunidade</h1>
@@ -177,19 +199,26 @@ function ComunidadePage() {
 
       <nav
         aria-label="Separadores da comunidade"
-        className="grid grid-cols-4 gap-1 rounded-full bg-black/[0.05] p-1"
+        className="grid grid-cols-4 gap-1 rounded-[26px] bg-black/[0.05] p-1"
       >
-        {tabs.map(({ id, label, icon: Icon }) => (
+        {tabs.map(({ id, label, icon: Icon, badge }) => (
           <button
             key={id}
             onClick={() => setTab(id)}
             aria-pressed={tab === id}
-            className={`pressable flex items-center justify-center gap-1.5 rounded-full py-2.5 text-[13px] font-bold transition-colors ${
+            aria-current={tab === id ? "page" : undefined}
+            aria-label={badge ? `${label} (${badge} por ver)` : label}
+            className={`pressable relative flex flex-col items-center justify-center gap-0.5 rounded-[22px] px-1 py-2 text-[11px] font-bold transition-colors sm:flex-row sm:gap-1.5 sm:py-2.5 sm:text-[13px] ${
               tab === id ? "bg-black text-white" : "text-black/55"
             }`}
           >
-            <Icon className="size-4 shrink-0" strokeWidth={1.7} />
-            <span className="truncate">{label}</span>
+            <Icon className="size-[18px] shrink-0 sm:size-4" strokeWidth={1.7} />
+            <span className="whitespace-nowrap">{label}</span>
+            {!!badge && badge > 0 && (
+              <span className="absolute right-1.5 top-1.5 flex min-w-5 items-center justify-center rounded-full bg-[#4ade80] px-1 text-[11px] font-extrabold leading-5 text-black">
+                {badge > 9 ? "9+" : badge}
+              </span>
+            )}
           </button>
         ))}
       </nav>
@@ -237,7 +266,9 @@ function ComunidadePage() {
               onOpened={() => setOpenWith(null)}
             />
           )}
-          {tab === "corridas" && <RunsPanel myId={myId} inviteTitle={inviteTitle} />}
+          {tab === "corridas" && (
+            <RunsPanel myId={myId} friends={friends} inviteTitle={inviteTitle} />
+          )}
         </motion.section>
       </AnimatePresence>
 

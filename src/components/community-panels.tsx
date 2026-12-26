@@ -34,18 +34,23 @@ import {
   createRun,
   deleteMessageEveryone,
   deleteMessageMine,
+  ensureCommunityProfile,
   getOrCreateDirectConversation,
   getWallet,
+  inviteToRun,
   joinRun,
   listBets,
   listFriends,
   listMyConversations,
+  listMyRunParticipations,
+  listPeopleByIds,
   listRunParticipants,
   listRuns,
   markConversationRead,
   placeBet,
   removeSafeZone,
   reportUser,
+  respondRunInvite,
   respondFriendRequest,
   searchPeople,
   sendFriendRequest,
@@ -152,6 +157,13 @@ export function ServerCard({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/** Garante perfil social + chave E2E deste dispositivo (idempotente). */
+function useEnsureCommunity(myId: string) {
+  useEffect(() => {
+    if (myId) void ensureCommunityProfile(myId).catch(() => undefined);
+  }, [myId]);
+}
+
 function IconBtn({
   label,
   onClick,
@@ -187,7 +199,7 @@ export function FriendsPanel({
   myId: string;
   onMessage: (p: Person) => void;
   onCall: (p: Person) => void;
-  onFriendsChange?: (friends: Person[]) => void;
+  onFriendsChange?: (friends: Person[], incomingCount?: number) => void;
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Person[]>([]);
@@ -196,14 +208,17 @@ export function FriendsPanel({
   const [outgoingIds, setOutgoingIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: "block" | "report"; person: Person } | null>(null);
+  useEnsureCommunity(myId);
 
   const load = useCallback(async () => {
     try {
       const data = await listFriends(myId);
       const f = (data.friends ?? []).map(toPerson).filter((p): p is Person => !!p && p.id !== myId);
       setFriends(f);
-      onFriendsChange?.(f);
+      onFriendsChange?.(f, (data.incoming ?? []).length);
       setIncoming(
         (data.incoming ?? [])
           .map((e) => ({ entry: e, person: toPerson(e) }))
@@ -223,23 +238,41 @@ export function FriendsPanel({
   }, [load]);
 
   useEffect(() => {
-    const q = query.trim();
+    const q = query.trim().replace(/^@+/, "");
     if (q.length < 2) {
       setResults([]);
+      setSearching(false);
+      setSearchError(false);
       return;
     }
+    setSearching(true);
+    let cancelled = false;
     const id = setTimeout(async () => {
       try {
         const rows: CommunityProfile[] = await searchPeople(q);
+        if (cancelled) return;
         setResults(rows.map(toPerson).filter((p): p is Person => !!p && p.id !== myId));
+        setSearchError(false);
       } catch {
-        setResults([]);
+        if (!cancelled) {
+          setResults([]);
+          setSearchError(true);
+        }
+      } finally {
+        if (!cancelled) setSearching(false);
       }
-    }, 350);
-    return () => clearTimeout(id);
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+    };
   }, [query, myId]);
 
   const friendIds = useMemo(() => new Set(friends.map((f) => f.id)), [friends]);
+  const incomingById = useMemo(
+    () => new Map(incoming.map(({ entry, person }) => [person.id, entry])),
+    [incoming],
+  );
 
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     try {
@@ -260,7 +293,7 @@ export function FriendsPanel({
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Pesquisar pessoas pelo nome…"
+          placeholder="Pesquisar pelo nome ou @username…"
           className="min-w-0 flex-1 bg-transparent text-black outline-none placeholder:text-black/40"
         />
         {query && (
@@ -273,8 +306,12 @@ export function FriendsPanel({
       {query.trim().length >= 2 && (
         <section>
           <h2 className="section-label mb-2 px-1">Resultados</h2>
-          {results.length === 0 ? (
-            <EmptyCard title="Ninguém encontrado" text="Confirma o nome e tenta outra vez. Perfis privados só aparecem para quem já é amigo." />
+          {searching ? (
+            <div className="glass-card px-5 py-8 text-center text-sm text-black/50">A pesquisar…</div>
+          ) : searchError ? (
+            <EmptyCard title="Pesquisa falhou" text="Não deu para pesquisar agora. Confirma a ligação e tenta outra vez." />
+          ) : results.length === 0 ? (
+            <EmptyCard title="Ninguém encontrado" text="Confirma o nome ou o @username e tenta outra vez. Quem tem conta Sar Scan aparece aqui, mesmo sem nunca ter aberto a Comunidade." />
           ) : (
             <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
               {results.map((p) => (
@@ -285,9 +322,26 @@ export function FriendsPanel({
                     {p.username && <p className="truncate text-sm text-black/50">@{p.username}</p>}
                   </div>
                   {friendIds.has(p.id) ? (
-                    <span className="flex items-center gap-1 rounded-full bg-[#dcfce7] px-3 py-1.5 text-xs font-bold text-[#166534]">
-                      <Check className="size-3.5" strokeWidth={2} /> Amigo
-                    </span>
+                    <>
+                      <span className="flex items-center gap-1 rounded-full bg-[#dcfce7] px-3 py-1.5 text-xs font-bold text-[#166534]">
+                        <Check className="size-3.5" strokeWidth={2} /> Amigo
+                      </span>
+                      <IconBtn label={`Mensagem para ${p.name}`} onClick={() => onMessage(p)}>
+                        <MessageCircle className="size-5" strokeWidth={1.6} />
+                      </IconBtn>
+                    </>
+                  ) : incomingById.has(p.id) ? (
+                    <button
+                      onClick={() =>
+                        void act(
+                          () => respondFriendRequest(entryId(incomingById.get(p.id)), true),
+                          `${p.name} é agora teu amigo. Já podes enviar mensagens.`,
+                        )
+                      }
+                      className="pressable rounded-full bg-black px-4 py-2 text-sm font-bold text-white"
+                    >
+                      Aceitar pedido
+                    </button>
                   ) : outgoingIds.has(p.id) ? (
                     <span className="rounded-full bg-black/[0.06] px-3 py-1.5 text-xs font-semibold text-black/55">
                       Pedido enviado
@@ -317,7 +371,7 @@ export function FriendsPanel({
                 <p className="min-w-0 flex-1 truncate font-semibold text-black">{person.name}</p>
                 <button
                   onClick={() =>
-                    void act(() => respondFriendRequest(entryId(entry), true), `${person.name} é agora teu amigo.`)
+                    void act(() => respondFriendRequest(entryId(entry), true), `${person.name} é agora teu amigo. Já podes enviar mensagens.`)
                   }
                   className="pressable rounded-full bg-black px-4 py-2 text-sm font-bold text-white"
                 >
@@ -463,7 +517,35 @@ export function MessagesPanel({
   const [error, setError] = useState(false);
   const [menuFor, setMenuFor] = useState<LocalMsg | null>(null);
   const [summaries, setSummaries] = useState<ConversationSummary[]>([]);
+  const [extraFriends, setExtraFriends] = useState<Person[]>([]);
+  const [peerProfiles, setPeerProfiles] = useState<Record<string, Person>>({});
   const bottomRef = useRef<HTMLDivElement>(null);
+  useEnsureCommunity(myId);
+
+  // Amigos aceites aparecem aqui mesmo que a lista do pai esteja velha
+  // (ex.: pedido aceite há segundos no separador Amigos).
+  const allFriends = useMemo(() => {
+    const byId = new Map<string, Person>();
+    for (const f of [...extraFriends, ...friends]) if (f.id !== myId) byId.set(f.id, f);
+    return [...byId.values()];
+  }, [extraFriends, friends, myId]);
+
+  const refreshSummaries = useCallback(async () => {
+    try {
+      const rows = await listMyConversations(myId);
+      setSummaries(rows.filter((c) => c.kind === "direct"));
+    } catch {
+      /* mantém a lista atual */
+    }
+    try {
+      const data = await listFriends(myId);
+      setExtraFriends(
+        (data.friends ?? []).map(toPerson).filter((x): x is Person => !!x && x.id !== myId),
+      );
+    } catch {
+      /* mantém amigos atuais */
+    }
+  }, [myId]);
   const convRef = useRef<string | null>(null);
   convRef.current = convId;
 
@@ -523,6 +605,7 @@ export function MessagesPanel({
       unsubs.push(
         subscribeInbox(myId, () => {
           if (convRef.current) void refreshMsgs(convRef.current);
+          else void refreshSummaries();
         }),
       );
     } catch { /* sem realtime */ }
@@ -534,7 +617,7 @@ export function MessagesPanel({
       );
     } catch { /* sem realtime */ }
     return () => unsubs.forEach((u) => u?.());
-  }, [myId, refreshMsgs]);
+  }, [myId, refreshMsgs, refreshSummaries]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -573,17 +656,33 @@ export function MessagesPanel({
   };
 
   useEffect(() => {
-    if (active) return;
+    if (!active) void refreshSummaries();
+  }, [active, refreshSummaries]);
+
+  useEffect(() => {
+    const unknown = summaries
+      .map((c) => c.memberIds.find((id) => id !== myId) ?? "")
+      .filter((id) => id && !allFriends.some((f) => f.id === id) && !peerProfiles[id]);
+    if (unknown.length === 0) return;
     let cancelled = false;
-    listMyConversations(myId)
+    listPeopleByIds(unknown)
       .then((rows) => {
-        if (!cancelled) setSummaries(rows.filter((c) => c.kind === "direct"));
+        if (cancelled) return;
+        setPeerProfiles((cur) => {
+          const next = { ...cur };
+          for (const r of rows) {
+            const person = toPerson(r);
+            if (person) next[person.id] = person;
+          }
+          return next;
+        });
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [myId, active]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summaries, allFriends, myId]);
 
   if (!active) {
     const peerOf = (c: ConversationSummary) => c.memberIds.find((id) => id !== myId) ?? "";
@@ -591,12 +690,13 @@ export function MessagesPanel({
     const rows: { person: Person; preview: string; unread: number }[] = [
       ...summaries.map((c) => ({
         person:
-          friends.find((f) => f.id === peerOf(c)) ??
+          allFriends.find((f) => f.id === peerOf(c)) ??
+          peerProfiles[peerOf(c)] ??
           ({ id: peerOf(c), name: c.title || "Atleta Sar Scan", avatarUrl: null, username: null } as Person),
         preview: c.lastMessagePreview || "Toca para conversar",
         unread: c.unread,
       })),
-      ...friends
+      ...allFriends
         .filter((f) => !knownPeers.has(f.id))
         .map((person) => ({ person, preview: "Toca para conversar", unread: 0 })),
     ].filter((r) => r.person.id);
@@ -609,7 +709,7 @@ export function MessagesPanel({
         {rows.length === 0 ? (
           <EmptyCard
             title="Sem conversas ainda"
-            text="Adiciona amigos no separador Amigos para começares a conversar — as mensagens são encriptadas e ficam só neste dispositivo."
+            text="Adiciona amigos no separador Amigos: assim que o pedido for aceite, a pessoa aparece aqui para conversarem. As mensagens são encriptadas e ficam só neste dispositivo."
           />
         ) : (
           <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
@@ -802,7 +902,15 @@ function toBet(raw: Bet): BetView | null {
   };
 }
 
-export function RunsPanel({ myId, inviteTitle }: { myId: string; inviteTitle: string | null }) {
+export function RunsPanel({
+  myId,
+  friends,
+  inviteTitle,
+}: {
+  myId: string;
+  friends: Person[];
+  inviteTitle: string | null;
+}) {
   const [runs, setRuns] = useState<RunView[]>([]);
   const [bets, setBets] = useState<BetView[]>([]);
   const [wallet, setWallet] = useState<number | null>(null);
@@ -815,6 +923,9 @@ export function RunsPanel({ myId, inviteTitle }: { myId: string; inviteTitle: st
   const [form, setForm] = useState({ title: "", when: "", distance: "5", pace: "5:30" });
   const [betForm, setBetForm] = useState<Record<string, { stake: string; condition: string }>>({});
   const [mealShared, setMealShared] = useState(false);
+  const [myStatus, setMyStatus] = useState<Record<string, string>>({});
+  const [invitedIds, setInvitedIds] = useState<Record<string, Set<string>>>({});
+  useEnsureCommunity(myId);
 
   useEffect(() => {
     if (inviteTitle) {
@@ -831,6 +942,8 @@ export function RunsPanel({ myId, inviteTitle }: { myId: string; inviteTitle: st
         getWallet(myId).catch(() => null),
       ]);
       setRuns(runRows.map(toRun).filter((r): r is RunView => !!r));
+      const mine = await listMyRunParticipations(myId).catch(() => []);
+      setMyStatus(Object.fromEntries(mine.map((m) => [m.runId, m.status])));
       setBets(betRows.map(toBet).filter((b): b is BetView => !!b));
       setWallet(w ? w.balance : null);
       setError(false);
@@ -860,6 +973,10 @@ export function RunsPanel({ myId, inviteTitle }: { myId: string; inviteTitle: st
           })
           .sort((a, b) => (a.paceSecKm ?? Infinity) - (b.paceSecKm ?? Infinity));
         setParticipants((p) => ({ ...p, [run.id]: people }));
+        setInvitedIds((cur) => ({
+          ...cur,
+          [run.id]: new Set((rows ?? []).map((r) => r.userId)),
+        }));
       } catch {
         setParticipants((p) => ({ ...p, [run.id]: [] }));
       }
@@ -894,6 +1011,30 @@ export function RunsPanel({ myId, inviteTitle }: { myId: string; inviteTitle: st
       await load();
     } catch {
       toast.error("Não deu para entrar agora.");
+    }
+  };
+
+  const respondInvite = async (run: RunView, accept: boolean) => {
+    try {
+      if (accept) await joinRun(myId, run.id);
+      else await respondRunInvite(myId, run.id, false);
+      toast.success(accept ? `Convite aceite: ${run.title}.` : "Convite recusado.");
+      await load();
+    } catch {
+      toast.error("Não deu para responder ao convite agora.");
+    }
+  };
+
+  const inviteFriend = async (run: RunView, friend: Person) => {
+    try {
+      await inviteToRun(myId, run.id, [friend.id]);
+      setInvitedIds((cur) => ({
+        ...cur,
+        [run.id]: new Set([...(cur[run.id] ?? []), friend.id]),
+      }));
+      toast.success(`Convite enviado a ${friend.name}.`);
+    } catch {
+      toast.error("Não deu para convidar agora.");
     }
   };
 
@@ -1002,7 +1143,12 @@ export function RunsPanel({ myId, inviteTitle }: { myId: string; inviteTitle: st
             {runs.map((run) => {
               const runBets = bets.filter((b) => b.runId === run.id);
               const people = participants[run.id] ?? [];
-              const isIn = joined.has(run.id) || run.creatorId === myId;
+              const isIn =
+                joined.has(run.id) ||
+                run.creatorId === myId ||
+                myStatus[run.id] === "joined" ||
+                myStatus[run.id] === "finished";
+              const isInvited = myStatus[run.id] === "invited";
               return (
                 <article key={run.id} className="glass-card overflow-hidden">
                   <button onClick={() => void toggleRun(run)} className="pressable w-full px-4 py-4 text-left">
@@ -1035,7 +1181,27 @@ export function RunsPanel({ myId, inviteTitle }: { myId: string; inviteTitle: st
                   </button>
                   {openRun === run.id && (
                     <div className="space-y-4 px-4 pb-4">
-                      {!isIn ? (
+                      {isInvited ? (
+                        <div className="rounded-2xl bg-[#dcfce7] px-4 py-3">
+                          <p className="text-sm font-bold text-[#166534]">
+                            Foste convidado para esta corrida.
+                          </p>
+                          <div className="mt-2 flex gap-2">
+                            <button
+                              onClick={() => void respondInvite(run, true)}
+                              className="pressable flex-1 rounded-full bg-black py-2.5 font-bold text-white"
+                            >
+                              Aceitar convite
+                            </button>
+                            <button
+                              onClick={() => void respondInvite(run, false)}
+                              className="pressable flex-1 rounded-full bg-white/70 py-2.5 font-semibold text-black"
+                            >
+                              Recusar
+                            </button>
+                          </div>
+                        </div>
+                      ) : !isIn ? (
                         <button
                           onClick={() => void join(run)}
                           className="pressable w-full rounded-full bg-black py-3 font-bold text-white"
@@ -1046,6 +1212,40 @@ export function RunsPanel({ myId, inviteTitle }: { myId: string; inviteTitle: st
                         <p className="flex items-center justify-center gap-1.5 rounded-full bg-[#dcfce7] py-2.5 text-sm font-bold text-[#166534]">
                           <Check className="size-4" strokeWidth={2} /> Estás dentro
                         </p>
+                      )}
+
+                      {run.creatorId === myId && friends.length > 0 && (
+                        <div>
+                          <h3 className="section-label mb-2">Convidar amigos</h3>
+                          <div className="space-y-1.5">
+                            {friends.map((f) => {
+                              const already = invitedIds[run.id]?.has(f.id);
+                              return (
+                                <div
+                                  key={f.id}
+                                  className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-3 py-2"
+                                >
+                                  <Avatar person={f} size={32} />
+                                  <span className="min-w-0 flex-1 truncate font-semibold text-black">
+                                    {f.name}
+                                  </span>
+                                  {already ? (
+                                    <span className="shrink-0 text-xs font-bold text-[#166534]">
+                                      Convidado
+                                    </span>
+                                  ) : (
+                                    <button
+                                      onClick={() => void inviteFriend(run, f)}
+                                      className="pressable shrink-0 rounded-full bg-black px-3.5 py-1.5 text-sm font-bold text-white"
+                                    >
+                                      Convidar
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
                       )}
 
                       <div>
