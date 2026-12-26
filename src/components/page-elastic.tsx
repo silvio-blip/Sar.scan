@@ -234,6 +234,14 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
   while (level.length === 1 && level[0].children.length > 1) {
     level = Array.from(level[0].children);
   }
+  // Por componente (Zerox): além dos blocos, cada card/título/item e
+  // elementos dentro dos cards movem soltos a velocidades diferentes.
+  const seen = new Set<Element>(level);
+  for (const el of wrap.querySelectorAll(
+    "h1,h2,h3,p,button,.search-card-in,.scroll-card-in,section,article,li,[data-elastic-item]",
+  )) {
+    if (!seen.has(el)) { seen.add(el); level.push(el); }
+  }
   const rects = new Map<HTMLElement, DOMRect>();
   const els = level
     .filter((c): c is HTMLElement => {
@@ -245,7 +253,8 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
       rects.set(c, r);
       return true;
     })
-    .slice(0, 16);
+    .filter((c) => { const r = rects.get(c)!; return r.bottom > -160 && r.top < window.innerHeight + 320; })
+    .slice(0, 72);
   const vh = window.innerHeight || 800;
   const scrollY = window.scrollY;
   const collected = els.map((el) => {
@@ -257,11 +266,11 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
     return {
       el,
       // Diferença clara (referência): topo move quase tudo, fundo ~62%.
-      f: 1 - 0.3 * depth,
+      f: 1.15 - 0.75 * depth,
       depth,
       // Fase: fundo começa ~45ms depois do topo — quando o topo já
       // desce/assenta, o fundo ainda está a subir (efeito dinâmico).
-      delayMs: depth * 45,
+      delayMs: depth * 150,
       pos: 0,
       vel: 0,
       origTransform: el.style.transform,
@@ -284,6 +293,8 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
 // sem ressaltos agressivos). O gap original é o mínimo quando já é
 // pequeno; gaps grandes podem fechar só até 8px.
 function resolveCollisions(els: GravEl[]) {
+  // Componentes aninhados (card + dentro do card) compõem transforms;
+  // colisão só entre irmãos não aninhados, senão anulava a diferença.
   const n = els.length - 1;
   if (n <= 0) return;
   for (let iter = 0; iter < 6; iter++) {
@@ -293,6 +304,7 @@ function resolveCollisions(els: GravEl[]) {
       const i = forward ? k : n - 1 - k;
       const a = els[i];
       const b = els[i + 1];
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
       // Só colidem se partilham coluna (sobreposição horizontal real).
       const overlapX = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
       if (overlapX < Math.min(a.width, b.width) * 0.25) continue;
@@ -385,7 +397,7 @@ export function PageElastic({
   const triggerJelly = (amp: number) => {
     if (reducedMotion || amp <= 0) return;
     ensureGravity();
-    jellyRef.current = { start: performance.now(), amp: Math.min(amp, 16) };
+    jellyRef.current = { start: performance.now(), amp: Math.min(amp, 36) };
     kickPhysics();
   };
 
@@ -459,11 +471,11 @@ export function PageElastic({
         // (chega e para primeiro); atrás mais macia/pesada e subamortecida
         // (atrasa, passa um pouco e assenta depois, como peso real).
         const topDir = targetD >= 0;
-        const stiffness = ((topDir ? 280 : 150) + (topDir ? 820 : 420) * g.f) / g.weight; // gravidade: uns elementos bem mais rapidos que outros
+        const stiffness = ((topDir ? 240 : 140) + (topDir ? 1150 : 560) * Math.max(g.f, 0.25)) / g.weight; // gravidade: uns elementos bem mais rapidos que outros
         // Amortecimento ~crítico: desaceleração progressiva equilibrada,
         // sem passar do sítio (a profundidade vem do atraso de fase).
-        const dampingRatio = topDir ? 0.7 + 0.2 * g.f : 0.78 + 0.15 * g.f; // subamortecido: elástico visível, clamp mantém limites
-        let gTarget = (topDir ? (1.0 - 0.3 * g.depth) : (0.66 - 0.16 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
+        const dampingRatio = topDir ? 0.42 + 0.3 * g.depth : 0.6 + 0.2 * g.depth; // subamortecido: elástico visível, clamp mantém limites
+        let gTarget = (topDir ? (1.18 - 0.78 * g.depth) : (0.72 - 0.3 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
         const jelly = jellyRef.current;
         if (jelly && topDir) {
           const jt = (now - jelly.start) / 1000;
@@ -471,8 +483,8 @@ export function PageElastic({
             // Página sobe, elementos descem um bocadinho e tremem mole:
             // onda descendente por profundidade, só para baixo do sítio
             // (sin positivo primeiro; clamp pos>=0 corta o resto).
-            gTarget += jelly.amp * (0.45 + 0.75 * g.depth) *
-              Math.exp(-3.4 * jt) * Math.sin(2 * Math.PI * 2.3 * jt - g.depth * 1.1);
+            gTarget += jelly.amp * (0.55 + 1.15 * g.depth) *
+              Math.exp(-2.6 * jt) * Math.sin(2 * Math.PI * 3.1 * jt - g.depth * 1.9);
             moving = true;
           } else jellyRef.current = null;
         }
@@ -490,7 +502,7 @@ export function PageElastic({
           // Só pode passar um toque além do alvo no sentido do pull.
           const over = topDir ? 2 + 2 * g.depth : 1 + 1 * g.depth;
           const capF = topDir ? 1 : 0.72;
-          const hi = topDir ? Math.max(0, targetD * capF) + over : 0;
+          const hi = topDir ? Math.max(0, targetD * capF) + over + (jellyRef.current ? jellyRef.current.amp * 1.8 : 0) : 0;
           const lo = topDir ? 0 : Math.min(0, targetD * capF) - over;
           if (g.pos > hi) { g.pos = hi; g.vel = Math.min(g.vel, 0); }
           else if (g.pos < lo) { g.pos = lo; g.vel = Math.max(g.vel, 0); }
@@ -854,7 +866,7 @@ export function PageElastic({
           if (video) { try { video.currentTime = 0; } catch { /* noop */ } }
           // Largou o pano: gelatina nos elementos + assentamento rápido
           // (430ms) para o sweep vir logo a seguir, sem espera.
-          triggerJelly(7 + releasedY * 0.1);
+          triggerJelly(16 + releasedY * 0.22);
           const from = y.get();
           const t0 = performance.now();
           const stepSettle = (now: number) => {
@@ -921,7 +933,7 @@ export function PageElastic({
       }
       // Release sem refresh: mola rígida criticamente amortecida +
       // clamp y>=0 no topo (fundo simétrico y<=0), sem mão (11f1396).
-      if (g.dir > 0) { topClampRef.current = true; triggerJelly(5 + Math.abs(y.get()) * 0.08); }
+      if (g.dir > 0) { topClampRef.current = true; triggerJelly(11 + Math.abs(y.get()) * 0.16); }
       controls.current = animate(y, 0, {
         ...(g.dir > 0 ? TOP_SPRING : CLOTH_SPRING),
         onUpdate: (v) => setY(g.dir > 0 ? Math.max(v, 0) : Math.min(v, 0)),
