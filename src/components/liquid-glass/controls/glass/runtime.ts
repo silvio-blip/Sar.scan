@@ -431,7 +431,7 @@ async function createRuntime(first?: GlassViewSpec) {
   const tall = Math.round((first?.height ?? 1) * pixelRatio())
   glCanvas.width = Math.max(wide, 256)
   glCanvas.height = wide > 256 ? tall : Math.max(tall, 256)
-  const context = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' })
+  const context = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
   if (!context) throw new Error('WebGL2 is not available')
   const gl = context
   /** How tall the part of it is that is drawn on, from the bottom: as tall as the tallest control so far. */
@@ -640,7 +640,7 @@ async function createRuntime(first?: GlassViewSpec) {
       }
     }
     wake()
-  })
+  }, { rootMargin: '240px' })
   // Theme switches anywhere re-render every view.
   const themeChanged = () => {
     views.forEach((v) => (v.dirty = true))

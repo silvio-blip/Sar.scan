@@ -1,21 +1,21 @@
 {
   "project_info": {
-    "project_number": "181086329740",
-    "project_id": "sar-scan",
-    "storage_bucket": "sar-scan.firebasestorage.app"
+    "project_number": "521272622757",
+    "project_id": "sar-scan-new",
+    "storage_bucket": "sar-scan-new.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:181086329740:android:3fe4abe3cddda8cd4094a9",
+        "mobilesdk_app_id": "1:521272622757:android:77b128b4951e28e553d74c",
         "android_client_info": {
-          "package_name": "com.sar.scan"
+          "package_name": "com.sarscan.new"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyCu53FxtzW8Yi80ykbyPLqR62dUxrOGqF4"
+          "current_key": "AIzaSyA7QeLspQRgjIw5nAi0DAK2YmirHEwwY_w"
         }
       ],
       "services": {

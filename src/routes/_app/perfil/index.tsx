@@ -151,7 +151,7 @@ export function PerfilPage() {
 
       {/* Preferências — notificações, idioma e lembrete de água só aqui */}
       <Section title={t("profile.sectionPreferences")}>
-        <div className="flat-row flex min-w-0 items-center gap-4 px-5 py-4">
+        <div className="flat-row relative flex min-w-0 items-center gap-4 overflow-visible px-5 py-4">
           <RowIcon Icon={Bell} />
           <div className="flex-1 min-w-0 font-medium text-base text-black">
             {t("profile.notifications")}
@@ -194,7 +194,7 @@ export function PerfilPage() {
           />
         </div>
 
-        <div className="flat-row min-w-0 overflow-hidden px-5 py-4">
+        <div className="flat-row min-w-0 overflow-visible px-5 py-4">
           <WaterReminderScheduler userId={user?.id} />
         </div>
       </Section>

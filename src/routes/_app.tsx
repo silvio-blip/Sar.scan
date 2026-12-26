@@ -119,6 +119,8 @@ function AppLayout() {
   // duplicado dentro da cápsula (Perfil/Diário no vídeo). Parado, dorme.
   const [navLive, setNavLive] = useState(false);
   const navLiveTimerRef = useRef(0);
+  const navLiveRef = useRef(false);
+  const navLiveTimerAtRef = useRef(0);
   const navProgressRef = useRef(0);
   const navHeldRef = useRef(false);
   const navPartsRef = useRef<{ icons: HTMLElement[]; labels: HTMLElement[] } | null>(null);
@@ -180,18 +182,26 @@ function AppLayout() {
         if (y < 48) p = Math.min(p, y / 48);
         p = Math.min(1, Math.max(0, p));
       }
+      p = Math.round(p * 200) / 200; // quantizado: menos escritas de style/frame, mesmo visual
       if (p !== navProgressRef.current) {
         navProgressRef.current = p;
         applyNavProgress(p);
       }
     };
     const onScroll = () => {
-      setNavLive(true);
+      // Guard: sem isto cada evento de scroll fazia setState e re-render
+      // da árvore inteira da app (causa principal do scroll travado).
+      if (!navLiveRef.current) { navLiveRef.current = true; setNavLive(true); }
+      // Timer só reagendado 4x/s no máximo: clear/setTimeout por evento de
+      // scroll (dezenas/s) era churn puro; a cauda de 1400ms mantém-se.
+      const nowMs = performance.now();
+      if (nowMs - navLiveTimerAtRef.current < 250) { if (!raf) raf = window.requestAnimationFrame(frame); return; }
+      navLiveTimerAtRef.current = nowMs;
       window.clearTimeout(navLiveTimerRef.current);
       // Cauda longa: o settle elástico/gravidade continua ~950ms depois do
       // último scroll; desligar aos 350ms congelava a fotografia da barra
       // deslocada (texto duplicado dentro da cápsula no Premium).
-      navLiveTimerRef.current = window.setTimeout(() => setNavLive(false), 1400);
+      navLiveTimerRef.current = window.setTimeout(() => { navLiveRef.current = false; setNavLive(false); }, 1400);
       if (!raf) raf = window.requestAnimationFrame(frame);
     };
     const releaseHold = () => {

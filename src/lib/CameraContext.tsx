@@ -185,7 +185,9 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return;
         }
 
-        // 2. Garante permissão nativa inicial apenas se ainda não verificada
+        // 2. Permissão nativa: force (toque em reativar / dados limpos)
+        // volta a pedir — sem isto ficava preso em "sem permissão".
+        if (opts?.force) permissionCheckedRef.current = false;
         await ensurePermissions();
 
         if (!navigator.mediaDevices?.getUserMedia) {
