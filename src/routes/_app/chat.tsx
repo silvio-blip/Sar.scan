@@ -96,7 +96,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
   return (
     <div
       data-chat-bubble="1"
-      className={`content-auto-msg flex items-end gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-300 ${
+      className={`content-auto-msg flex items-end gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-200 ${
         isUser ? "justify-end" : "justify-start"
       }`}
     >
@@ -157,11 +157,11 @@ const ChatMessageItem = memo(function ChatMessageItem({
                 )}
 
                 {status === "accepted" ? (
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/15 shadow-[0_6px_18px_rgba(0,0,0,0.06)] shadow-[0_6px_18px_rgba(0,0,0,0.06)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-300">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/15 shadow-[0_6px_18px_rgba(0,0,0,0.06)] shadow-[0_6px_18px_rgba(0,0,0,0.06)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-200">
                     <span>{t("chat.planAcceptedBadge")}</span>
                   </div>
                 ) : status === "rejected" ? (
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-destructive bg-destructive/15 border border-destructive/20 shadow-[0_6px_18px_rgba(0,0,0,0.06)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-300">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-destructive bg-destructive/15 border border-destructive/20 shadow-[0_6px_18px_rgba(0,0,0,0.06)] px-3.5 py-2.5 rounded-full animate-in fade-in zoom-in-95 duration-200">
                     <span>{t("chat.planRejectedBadge")}</span>
                   </div>
                 ) : (
@@ -812,7 +812,7 @@ export function ChatPage() {
 
       {/* Campaign Expiry Banner */}
       {isCampaignAiActive && campaignAiExpirationDate && (
-        <div className="glass-card mx-4 mt-3 px-4 py-3 flex items-center justify-between gap-3 z-10 shrink-0 animate-in fade-in slide-in-from-top-2 duration-[400ms]">
+        <div className="glass-card mx-4 mt-3 px-4 py-3 flex items-center justify-between gap-3 z-10 shrink-0 animate-in fade-in slide-in-from-top-2 duration-[260ms]">
           <div className="flex items-center gap-2.5 min-w-0">
             <Gift className="size-4 text-primary shrink-0" />
             <p className="text-xs text-black/55 truncate">
@@ -837,8 +837,8 @@ export function ChatPage() {
       {/* Main Container */}
       {!canAccessAI ? (
         <div className="flex-1 flex flex-col items-center justify-center p-5">
-          <div className="glass-card p-8 text-center space-y-6 max-w-sm w-full animate-in fade-in zoom-in-95 duration-[400ms] [animation-fill-mode:backwards]">
-            <div className="size-[72px] rounded-full bg-[linear-gradient(160deg,#262626,#000000)] mx-auto flex items-center justify-center shadow-[0_16px_40px_rgba(0,0,0,0.20)] text-white animate-in zoom-in-75 duration-[400ms] [animation-delay:75ms] [animation-fill-mode:backwards]">
+          <div className="glass-card p-8 text-center space-y-6 max-w-sm w-full animate-in fade-in zoom-in-95 duration-[260ms] [animation-fill-mode:backwards]">
+            <div className="size-[72px] rounded-full bg-[linear-gradient(160deg,#262626,#000000)] mx-auto flex items-center justify-center shadow-[0_16px_40px_rgba(0,0,0,0.20)] text-white animate-in zoom-in-75 duration-[260ms] [animation-delay:40ms] [animation-fill-mode:backwards]">
               <Lock className="size-8" />
             </div>
             <div className="space-y-2">
@@ -879,10 +879,10 @@ export function ChatPage() {
               <div
                 // Centrado acima do composer flutuante, nunca atrás dele.
                 style={{ paddingBottom: `calc(72px + ${composerClearance})` }}
-                className="flex flex-col items-center justify-center min-h-full text-center pt-6 space-y-6 animate-in fade-in duration-300"
+                className="flex flex-col items-center justify-center min-h-full text-center pt-6 space-y-6 animate-in fade-in duration-200"
               >
                 <div className="space-y-4">
-                  <SarAiAvatar size={84} withAura className="mx-auto animate-in fade-in zoom-in-90 duration-[400ms] [animation-fill-mode:backwards]" />
+                  <SarAiAvatar size={84} withAura className="mx-auto animate-in fade-in zoom-in-90 duration-[260ms] [animation-fill-mode:backwards]" />
                   <div className="space-y-1.5 max-w-xs mx-auto">
                     <h3 className="ios-title text-black">
                       {t("chat.helloUser", { name: profile?.nome || "atleta" })}
@@ -910,9 +910,9 @@ export function ChatPage() {
                           }
                         }}
                         style={{ animationDelay: `${120 + idx * 70}ms` }}
-                        className="glass-card pressable group cursor-pointer p-4 text-left flex items-start gap-3 transition-all duration-300 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards]"
+                        className="glass-card pressable group cursor-pointer p-4 text-left flex items-start gap-3 transition-all duration-200 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards]"
                       >
-                        <div className="size-9 rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-black flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110">
+                        <div className="size-9 rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-black flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
                           <Icon className="size-4" />
                         </div>
                         <div className="min-w-0 pt-0.5">
@@ -995,7 +995,7 @@ export function ChatPage() {
           >
             <div className="space-y-2.5">
               {selectedImage && (
-                <div className="relative inline-block ml-1 animate-in fade-in zoom-in-90 duration-300">
+                <div className="relative inline-block ml-1 animate-in fade-in zoom-in-90 duration-200">
                   <img
                     src={selectedImage}
                     alt="Preview"

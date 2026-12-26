@@ -369,7 +369,7 @@ function ExpandableRow({
         <RowIcon Icon={Icon} />
         <span className="min-w-0 flex-1 truncate font-medium text-base text-black">{label}</span>
         <ChevronDown
-          className={`size-5 shrink-0 text-black/35 transition-transform duration-300 ${
+          className={`size-5 shrink-0 text-black/35 transition-transform duration-200 ${
             expanded ? "rotate-180" : ""
           }`}
         />
@@ -381,7 +381,7 @@ function ExpandableRow({
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 280, damping: 32, mass: 0.9 }}
+            transition={{ type: "spring", stiffness: 400, damping: 38, mass: 0.9 }}
             onAnimationComplete={() => {
               if (expanded) setSettled(true);
             }}

@@ -249,7 +249,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                 alt={displayedFoodName}
                 foodName={shownFood.nome}
                 emoji={foodEmoji}
-                textSizeClass="text-7xl sm:text-8xl drop-shadow-sm transition-transform duration-300 select-none"
+                textSizeClass="text-7xl sm:text-8xl drop-shadow-sm transition-transform duration-200 select-none"
                 eager
                 className="h-full w-full object-cover"
                 roundedPlaceholder={false}

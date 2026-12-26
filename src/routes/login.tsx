@@ -118,7 +118,7 @@ function LoginPage() {
         aria-hidden="true"
         initial={{ opacity: 0, scale: 1.08 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 1.0, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.228, ease: [0.22, 1, 0.36, 1] }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
         <PlanetBackground />
@@ -127,7 +127,7 @@ function LoginPage() {
       <motion.main
         initial="hidden"
         animate="show"
-        variants={{ hidden: {}, show: { transition: { staggerChildren: 0.08, delayChildren: 0.05 } } }}
+        variants={{ hidden: {}, show: { transition: { staggerChildren: 0.05, delayChildren: 0.05 } } }}
         className={`relative z-10 mx-auto flex min-h-full w-full max-w-md flex-col items-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))] ${ACTIONS_BOTTOM}`}
       >
         {/* Planeta e meio livres: nada aqui */}
@@ -138,7 +138,7 @@ function LoginPage() {
           <motion.div
             initial={{ opacity: 0, y: 12, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.222, ease: [0.22, 1, 0.36, 1] }}
             className="mb-4 flex justify-center"
           >
             <SarLogoMark className="size-14" />
@@ -155,7 +155,7 @@ function LoginPage() {
                 className="inline-block"
                 initial={{ opacity: 0, y: 14, rotate: -4, clipPath: "inset(0 100% 0 0)" }}
                 animate={{ opacity: 1, y: 0, rotate: 0, clipPath: "inset(0 0% 0 0)" }}
-                transition={{ duration: 0.45, delay: 0.03 + i * 0.06, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.22, delay: 0.03 + i * 0.04, ease: [0.22, 1, 0.36, 1] }}
               >
                 {ch === " " ? "\u00A0" : ch}
               </motion.span>
@@ -164,7 +164,7 @@ function LoginPage() {
           <motion.p
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.7, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.224, delay: 0.34, ease: [0.22, 1, 0.36, 1] }}
             className="mt-3 text-sm font-medium text-white/55"
           >
             {t("auth.loginTitle")}
@@ -174,7 +174,7 @@ function LoginPage() {
         {/* Só dois botões principais: Google e Microsoft.
             "Continuar com e-mail" é apenas texto clicável, abaixo deles. */}
         <div className="flex w-full max-w-sm flex-col items-center">
-          <motion.div initial={{ opacity: 0, y: 26 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, delay: 0.85, ease: [0.22, 1, 0.36, 1] }} className="w-full">
+          <motion.div initial={{ opacity: 0, y: 26 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.224, delay: 0.4, ease: [0.22, 1, 0.36, 1] }} className="w-full">
             <GoogleSignInButton label={t("auth.continueWithGoogle")} onError={(m) => toast.error(m)} />
           </motion.div>
 
@@ -182,7 +182,7 @@ function LoginPage() {
             type="button"
             initial={{ opacity: 0, y: 26 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.95, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.224, delay: 0.44, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => onSocial("azure")}
             disabled={socialLoading !== null}
             className="mt-3 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-[#1c1c1e] text-[15px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-60"
@@ -199,7 +199,7 @@ function LoginPage() {
             type="button"
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 1.05, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.224, delay: 0.48, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => setEmailOpen((v) => !v)}
             aria-expanded={emailOpen}
             className="mt-5 text-sm font-semibold text-white/70 underline-offset-4 transition hover:text-white hover:underline"
@@ -214,7 +214,7 @@ function LoginPage() {
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.3, ease: "easeOut" }}
+                transition={{ duration: 0.22, ease: "easeOut" }}
                 onSubmit={onSubmit}
                 className="w-full overflow-hidden"
               >
@@ -279,7 +279,7 @@ function LoginPage() {
           <motion.p
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 0.55, delay: 1.15, ease: "easeOut" }}
+            transition={{ duration: 0.224, delay: 0.52, ease: "easeOut" }}
             className="mt-7 max-w-[280px] text-center text-[10px] leading-relaxed text-white/35"
           >
             {t("auth.termsAgreement")}{" "}

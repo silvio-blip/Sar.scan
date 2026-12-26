@@ -128,7 +128,7 @@ function ResetPage() {
         aria-hidden="true"
         initial={{ opacity: 0, scale: 1.08 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 1.0, ease: EASE }}
+        transition={{ duration: 0.228, ease: EASE }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
         <PlanetBackground />
@@ -152,7 +152,7 @@ function ResetPage() {
                 className="inline-block"
                 initial={{ opacity: 0, y: 14, rotate: -4, clipPath: "inset(0 100% 0 0)" }}
                 animate={{ opacity: 1, y: 0, rotate: 0, clipPath: "inset(0 0% 0 0)" }}
-                transition={{ duration: 0.45, delay: 0.03 + i * 0.06, ease: EASE }}
+                transition={{ duration: 0.22, delay: 0.03 + i * 0.04, ease: EASE }}
               >
                 {ch === " " ? "\u00A0" : ch}
               </motion.span>
@@ -161,7 +161,7 @@ function ResetPage() {
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.7, ease: EASE }}
+            transition={{ duration: 0.224, delay: 0.34, ease: EASE }}
           >
             <h2 className="mt-4 text-lg font-bold tracking-tight">
               {step === 1 ? "Inserir Código" : "Nova Senha"}
@@ -185,7 +185,7 @@ function ResetPage() {
                 initial={{ opacity: 0, y: 24 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.9, delay: 0.85, ease: EASE }}
+                transition={{ duration: 0.222, delay: 0.4, ease: EASE }}
                 onSubmit={onVerifyCode}
                 className="space-y-3"
               >
@@ -285,7 +285,7 @@ function ResetPage() {
                 initial={{ opacity: 0, y: 24 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.9, ease: EASE }}
+                transition={{ duration: 0.222, ease: EASE }}
                 onSubmit={onResetPassword}
                 className="space-y-3"
               >
@@ -348,7 +348,7 @@ function ResetPage() {
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ duration: 0.55, delay: 1.05, ease: "easeOut" }}
+              transition={{ duration: 0.224, delay: 0.48, ease: "easeOut" }}
               className="mt-7 flex flex-col items-center gap-1.5 text-center"
             >
               <p className="text-[11px] font-medium text-white/45">

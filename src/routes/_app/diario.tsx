@@ -71,7 +71,7 @@ const DiarioEntryCard = React.memo(function DiarioEntryCard({
       onClick={handleClick}
       className="content-auto-card pressable group w-full text-left flex items-center gap-4 px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors"
     >
-      <div className="size-14 rounded-[18px] overflow-hidden shrink-0 shadow-[0_8px_20px_rgba(0,0,0,0.10)] transition-transform duration-300 group-hover:scale-[1.04]">
+      <div className="size-14 rounded-[18px] overflow-hidden shrink-0 shadow-[0_8px_20px_rgba(0,0,0,0.10)] transition-transform duration-200 group-hover:scale-[1.04]">
         <FoodImage src={entry.foto_url} alt={displayName} className="w-full h-full object-cover" />
       </div>
       <div className="flex-1 min-w-0">
@@ -85,7 +85,7 @@ const DiarioEntryCard = React.memo(function DiarioEntryCard({
           </span>
         </div>
       </div>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-200 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
     </button>
   );
 });
@@ -369,7 +369,7 @@ export function DiarioPage() {
 
   return (
     <div className="space-y-6 select-none pb-8">
-      <header className="flex items-end justify-between gap-4 pt-1 animate-in fade-in slide-in-from-top-2 duration-[400ms] [animation-fill-mode:backwards]">
+      <header className="flex items-end justify-between gap-4 pt-1 animate-in fade-in slide-in-from-top-2 duration-[260ms] [animation-fill-mode:backwards]">
         <div className="min-w-0">
           <p className="section-label capitalize">
             {format(new Date(), "EEEE, d MMMM", { locale: dateLocale })}
@@ -391,7 +391,7 @@ export function DiarioPage() {
       {entriesLoading ? (
         <DiarioSummarySkeleton />
       ) : (
-      <div className="glass-card p-6 text-center animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:45ms] [animation-fill-mode:backwards]">
+      <div className="glass-card p-6 text-center animate-in fade-in slide-in-from-bottom-3 duration-[260ms] [animation-delay:25ms] [animation-fill-mode:backwards]">
         <p className="section-label">{t("home.todaySummary")}</p>
         <div className="text-[64px] leading-none font-extrabold tracking-tight text-black mt-3">
           <CountUp value={Math.round(totalCal)} />
@@ -420,7 +420,7 @@ export function DiarioPage() {
               color: "text-black",
             },
           ].map((m) => (
-            <div key={m.l} className="mx-1 flex flex-col items-center gap-1 rounded-[20px] px-2 py-3 bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-300 hover:-translate-y-0.5">
+            <div key={m.l} className="mx-1 flex flex-col items-center gap-1 rounded-[20px] px-2 py-3 bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-200 hover:-translate-y-0.5">
               <div className="text-xs font-semibold uppercase tracking-wide text-black/55">
                 {m.l}
               </div>
@@ -431,7 +431,7 @@ export function DiarioPage() {
       </div>
       )}
 
-      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:90ms] [animation-fill-mode:backwards]">
+      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-[260ms] [animation-delay:50ms] [animation-fill-mode:backwards]">
         <div className="flex items-baseline justify-between px-2">
           <h2 className="section-label">{t("home.recentMeals")}</h2>
           {entriesLoading ? (
@@ -454,14 +454,14 @@ export function DiarioPage() {
             </div>
           </div>
         ) : (
-          <div className="glass-card px-6 py-12 text-center flex flex-col items-center gap-3 animate-in fade-in zoom-in-95 duration-[400ms]">
+          <div className="glass-card px-6 py-12 text-center flex flex-col items-center gap-3 animate-in fade-in zoom-in-95 duration-[260ms]">
             <div className="glass-pill flex size-12 items-center justify-center"><div className="size-2 rounded-full bg-primary/70 animate-pulse" /></div>
             <p className="text-sm text-black/55">{t("home.noMealsToday")}</p>
           </div>
         )}
       </section>
 
-      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:140ms] [animation-fill-mode:backwards]">
+      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-[260ms] [animation-delay:40ms] [animation-fill-mode:backwards]">
         <h2 className="section-label px-2">{t("home.calories")} (kcal)</h2>
         <div className="glass-card p-5">
           {weeklyLoading ? (
@@ -472,7 +472,7 @@ export function DiarioPage() {
         </div>
       </section>
 
-      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:190ms] [animation-fill-mode:backwards]">
+      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-[260ms] [animation-delay:100ms] [animation-fill-mode:backwards]">
         <h2 className="section-label px-2">{t("home.water")} (ml)</h2>
         <div className="glass-card p-5">
           {weeklyWaterLoading ? (
@@ -551,7 +551,7 @@ export function DiarioPage() {
                 ].map(([k, v, u]) => (
                   <div
                     key={String(k)}
-                    className="rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] p-4 text-center transition-transform duration-300 hover:-translate-y-0.5"
+                    className="rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] p-4 text-center transition-transform duration-200 hover:-translate-y-0.5"
                   >
                     <div className="text-2xl font-bold text-black tracking-tight">
                       <CountUp value={Number(v)} />

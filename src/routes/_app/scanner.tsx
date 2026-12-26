@@ -89,7 +89,7 @@ export function ScannerPage() {
   const rise = (delay: number) => ({
     initial: reduceMotion ? false : { opacity: 0, y: 18 },
     animate: { opacity: 1, y: 0 },
-    transition: { delay, type: "spring" as const, stiffness: 260, damping: 30, mass: 0.9 },
+    transition: { delay, type: "spring" as const, stiffness: 380, damping: 36, mass: 0.9 },
   });
   const { user, isPremium, isUnlimited, subscription, refresh, profile } = useAuth();
   const { t, lang, translateFoodName } = useTranslation();
@@ -907,7 +907,7 @@ export function ScannerPage() {
               autoPlay
               playsInline
               muted
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
                 (scanning && scanPhoto) || (detected && scanPhoto)
                   ? "opacity-0 pointer-events-none"
                   : "opacity-100"
@@ -932,7 +932,7 @@ export function ScannerPage() {
                   className={`size-5 transition-transform ${
                     isSwitching
                       ? "animate-spin text-primary"
-                      : "group-hover/btn:rotate-180 duration-500"
+                      : "group-hover/btn:rotate-180 duration-300"
                   }`}
                 />
               </button>
@@ -961,7 +961,7 @@ export function ScannerPage() {
               <motion.div
                 animate={isCameraVisible ? { y: scanning ? [10, 260, 10] : [70, 180, 70] } : undefined}
                 transition={{ duration: scanning ? 1.5 : 4, repeat: isCameraVisible ? Infinity : 0, ease: "easeInOut" }}
-                className={`absolute top-0 left-4 right-4 h-[2px] will-change-transform gpu-fast transition-opacity duration-500 ${scanning ? "bg-primary shadow-[0_0_14px_var(--color-primary)] opacity-100" : "bg-primary opacity-25"}`}
+                className={`absolute top-0 left-4 right-4 h-[2px] will-change-transform gpu-fast transition-opacity duration-300 ${scanning ? "bg-primary shadow-[0_0_14px_var(--color-primary)] opacity-100" : "bg-primary opacity-25"}`}
               />
             </div>
 
@@ -979,7 +979,7 @@ export function ScannerPage() {
             {!streamOn && (
               <div
                 onClick={() => startCamera("environment", { force: true })}
-                className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 z-10 cursor-pointer active:bg-zinc-950 transition-all duration-300 group"
+                className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 z-10 cursor-pointer active:bg-zinc-950 transition-all duration-200 group"
                 title="Clique para tentar ativar a câmera"
               >
                 <Camera className="size-10 text-white mb-3 animate-pulse group-hover:scale-110 transition-transform" />
@@ -1017,10 +1017,10 @@ export function ScannerPage() {
               onClick={captureAndScan}
               disabled={scanning || !streamOn}
               aria-label={t("nav.scanner")}
-              className="group relative flex size-20 shrink-0 items-center justify-center rounded-full transition-transform duration-300 active:scale-95 disabled:opacity-30"
+              className="group relative flex size-20 shrink-0 items-center justify-center rounded-full transition-transform duration-200 active:scale-95 disabled:opacity-30"
             >
-              <span className="absolute inset-0 rounded-full bg-primary/15 blur-xl transition-transform duration-300 group-hover:scale-110" aria-hidden />
-              <span className="z-10 flex size-[72px] items-center justify-center rounded-full bg-black shadow-[0_16px_36px_rgba(0,0,0,0.28)] transition-transform duration-300 group-hover:scale-[1.03]">
+              <span className="absolute inset-0 rounded-full bg-primary/15 blur-xl transition-transform duration-200 group-hover:scale-110" aria-hidden />
+              <span className="z-10 flex size-[72px] items-center justify-center rounded-full bg-black shadow-[0_16px_36px_rgba(0,0,0,0.28)] transition-transform duration-200 group-hover:scale-[1.03]">
                 <span className="size-14 rounded-full border-[3px] border-white/90" aria-hidden />
               </span>
               <span className="absolute right-1 bottom-1 z-20 size-3.5 rounded-full border-2 border-white bg-primary" aria-hidden />

@@ -741,8 +741,8 @@ export function PremiumPage() {
 
   return (
     <div className="space-y-9 pb-4 pt-2">
-      <div className="flex flex-col items-center gap-6 pt-6 text-center animate-in fade-in slide-in-from-top-2 duration-[400ms] [animation-fill-mode:backwards]">
-        <div className="glass-card relative size-[88px] animate-in zoom-in-95 duration-[400ms] [animation-fill-mode:backwards]">
+      <div className="flex flex-col items-center gap-6 pt-6 text-center animate-in fade-in slide-in-from-top-2 duration-[260ms] [animation-fill-mode:backwards]">
+        <div className="glass-card relative size-[88px] animate-in zoom-in-95 duration-[260ms] [animation-fill-mode:backwards]">
           <div className="flex h-full items-center justify-center">
             <Crown className="size-10 text-primary" />
           </div>
@@ -783,7 +783,7 @@ export function PremiumPage() {
       </div>
 
       {hasActiveSubscription && (
-        <div className="glass-card p-5 animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:60ms] [animation-fill-mode:backwards]">
+        <div className="glass-card p-5 animate-in fade-in slide-in-from-bottom-3 duration-[260ms] [animation-delay:30ms] [animation-fill-mode:backwards]">
           <div className="flex items-center gap-4">
           <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-[linear-gradient(160deg,#262626,#000000)] text-white shadow-[0_12px_28px_rgba(0,0,0,0.20)]">
             <Crown className="size-7" strokeWidth={2.5} />
@@ -837,7 +837,7 @@ export function PremiumPage() {
                   }
                 }}
                 style={{ animationDelay: `${120 + planIdx * 80}ms` }}
-                className={`glass-card pressable relative w-full cursor-pointer overflow-hidden p-6 text-left transition-all duration-300 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards] ${
+                className={`glass-card pressable relative w-full cursor-pointer overflow-hidden p-6 text-left transition-all duration-200 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards] ${
                   isCurrentActivePlan || active
                     ? "shadow-[0_22px_48px_rgba(0,0,0,0.16)] scale-[1.01]"
                     : ""
@@ -880,15 +880,15 @@ export function PremiumPage() {
                     )}
                   </div>
                   {isCurrentActivePlan ? (
-                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_8px_20px_-6px_oklch(0.36_0.05_135/0.6)] animate-in zoom-in-50 duration-300">
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_8px_20px_-6px_oklch(0.36_0.05_135/0.6)] animate-in zoom-in-50 duration-200">
                       <Check className="size-4" strokeWidth={3} />
                     </div>
                   ) : active ? (
-                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_8px_20px_-6px_oklch(0.36_0.05_135/0.6)] animate-in zoom-in-50 duration-300">
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_8px_20px_-6px_oklch(0.36_0.05_135/0.6)] animate-in zoom-in-50 duration-200">
                       <Check className="size-4" strokeWidth={3} />
                     </div>
                   ) : (
-                    <div className="size-7 shrink-0 rounded-full border-2 border-black/15 bg-white/60 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-all duration-300" />
+                    <div className="size-7 shrink-0 rounded-full border-2 border-black/15 bg-white/60 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-all duration-200" />
                   )}
                 </div>
 
@@ -899,7 +899,7 @@ export function PremiumPage() {
                       className="flex items-start gap-2 text-[13px] font-medium leading-snug text-neutral-900/85"
                     >
                       <div
-                        className={`mt-[7px] size-1.5 shrink-0 rounded-full transition-colors duration-300 ${isCurrentActivePlan || active ? "bg-primary" : "bg-black/20"}`}
+                        className={`mt-[7px] size-1.5 shrink-0 rounded-full transition-colors duration-200 ${isCurrentActivePlan || active ? "bg-primary" : "bg-black/20"}`}
                       />
                       <span>{pk}</span>
                     </div>
@@ -971,7 +971,7 @@ export function PremiumPage() {
         <h2 className="px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           {t("shop.creditsPackTitle")}
         </h2>
-        <div className="glass-card group relative overflow-hidden p-6 text-left animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:160ms] [animation-fill-mode:backwards]">
+        <div className="glass-card group relative overflow-hidden p-6 text-left animate-in fade-in slide-in-from-bottom-3 duration-[260ms] [animation-delay:85ms] [animation-fill-mode:backwards]">
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
               <div className="text-[13px] font-semibold uppercase tracking-wide text-black/55">
@@ -997,7 +997,7 @@ export function PremiumPage() {
                 </div>
               )}
             </div>
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-neutral-900 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-6">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-neutral-900 transition-transform duration-200 group-hover:scale-110 group-hover:rotate-6">
               <Zap className="size-5" />
             </div>
           </div>
@@ -1020,7 +1020,7 @@ export function PremiumPage() {
         <h2 className="px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           {t("shop.whyPremium")}
         </h2>
-        <div className="glass-card overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:205ms] [animation-fill-mode:backwards]">
+        <div className="glass-card overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-[260ms] [animation-delay:110ms] [animation-fill-mode:backwards]">
           <div className="divide-y divide-black/[0.06]">
           {[
             {
@@ -1047,9 +1047,9 @@ export function PremiumPage() {
             <div
               key={t}
               style={{ animationDelay: `${300 + whyIdx * 70}ms` }}
-              className="group flex items-center gap-4 p-4 transition-colors duration-300 hover:bg-black/[0.02] animate-in fade-in slide-in-from-bottom-2 [animation-fill-mode:backwards]"
+              className="group flex items-center gap-4 p-4 transition-colors duration-200 hover:bg-black/[0.02] animate-in fade-in slide-in-from-bottom-2 [animation-fill-mode:backwards]"
             >
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:scale-105">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-200 group-hover:scale-105">
                 <Icon className="size-5 text-neutral-900" />
               </div>
               <div className="min-w-0">
@@ -1161,7 +1161,7 @@ export function PremiumPage() {
             <motion.div
               initial={{ scale: 0, rotate: -20 }}
               animate={{ scale: 1, rotate: 0 }}
-              transition={{ type: "spring", stiffness: 260, damping: 20, delay: 0.1 }}
+              transition={{ type: "spring", stiffness: 380, damping: 24, delay: 0.05 }}
               className="relative z-10 mb-6 flex size-[72px] items-center justify-center rounded-[22px] bg-primary text-2xl font-extrabold text-primary-foreground shadow-[0_14px_30px_-12px_oklch(0.36_0.05_135/0.55)]"
             >
               {purchasedPlan?.trialDays ? (

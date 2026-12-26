@@ -79,7 +79,7 @@ export function NutritionTip() {
   const currentTip = tips[tipIndex % tips.length] || tips[0];
 
   return (
-    <div className="w-full bg-primary/5 hover:bg-primary/[0.08] border border-primary/10 rounded-[28px] p-5 transition-all duration-300 relative overflow-hidden group/tip">
+    <div className="w-full bg-primary/5 hover:bg-primary/[0.08] border border-primary/10 rounded-[28px] p-5 transition-all duration-200 relative overflow-hidden group/tip">
       {/* Decorative background glow */}
       <div className="absolute -right-8 -bottom-8 w-24 h-24 bg-primary/5 blur-xl rounded-full pointer-events-none group-hover/tip:bg-primary/10 transition-colors" />
 

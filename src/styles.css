@@ -281,7 +281,7 @@
   .ios-large-title { font-size: 2.125rem; line-height: 1.08; font-weight: 800; letter-spacing: -0.035em; }
   .ios-title { font-size: 1.375rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.03em; }
   .section-label { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: oklch(0 0 0 / 45%); }
-  .pressable { transition: transform .14s cubic-bezier(.32,.72,0,1), opacity .14s; }
+  .pressable { transition: transform .11s cubic-bezier(.22,1,.36,1), opacity .11s; }
   .pressable:active { transform: scale(1.02, .955); opacity: .9; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
   .no-scrollbar { scrollbar-width: none; }
@@ -424,11 +424,11 @@
 }
 .glass-grow-inner[data-phase="open"] {
   will-change: transform, opacity;
-  animation: glass-grow-paper .175s cubic-bezier(.22, 1, .36, 1) both;
+  animation: glass-grow-paper .14s cubic-bezier(.22, 1, .36, 1) both;
 }
 .glass-grow-inner[data-phase="closing"] {
   will-change: transform, opacity;
-  animation: glass-grow-paper-out .145s cubic-bezier(.32, .72, 0, 1) both;
+  animation: glass-grow-paper-out .11s cubic-bezier(.32, .72, 0, 1) both;
 }
 @keyframes glass-grow-paper {
   /* Gota a escapar do card (Zerox): vem esticada na vertical e estreita,
@@ -443,10 +443,10 @@
   to { opacity: .65; transform: translate3d(0, calc(var(--glass-grow-from-y, 60px) * .18), 0) scale3d(.93, 1.06, 1) skewX(-1deg); }
 }
 /* Página a abrir molinha (Zerox): slime rápido só transform, origem em
-   cima — estica um toque, achata e assenta firme em 300ms. */
+   cima — estica um toque, achata e assenta firme em 220ms. */
 .page-slime-in {
   transform-origin: 50% 0%;
-  animation: page-slime-in .3s cubic-bezier(.22, 1, .36, 1) both;
+  animation: page-slime-in .22s cubic-bezier(.22, 1, .36, 1) both;
 }
 @keyframes page-slime-in {
   from { opacity: .55; transform: translate3d(0, 12px, 0) scale3d(1.012, .978, 1); }

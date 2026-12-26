@@ -142,7 +142,7 @@ function SignupPage() {
         aria-hidden="true"
         initial={{ opacity: 0, scale: 1.08 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 1.0, ease: EASE }}
+        transition={{ duration: 0.228, ease: EASE }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
         <PlanetBackground />
@@ -157,7 +157,7 @@ function SignupPage() {
           <motion.div
             initial={{ opacity: 0, y: 12, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.222, ease: [0.22, 1, 0.36, 1] }}
             className="mb-4 flex justify-center"
           >
             <SarLogoMark className="size-14" />
@@ -174,7 +174,7 @@ function SignupPage() {
                 className="inline-block"
                 initial={{ opacity: 0, y: 14, rotate: -4, clipPath: "inset(0 100% 0 0)" }}
                 animate={{ opacity: 1, y: 0, rotate: 0, clipPath: "inset(0 0% 0 0)" }}
-                transition={{ duration: 0.45, delay: 0.03 + i * 0.06, ease: EASE }}
+                transition={{ duration: 0.22, delay: 0.03 + i * 0.04, ease: EASE }}
               >
                 {ch === " " ? "\u00A0" : ch}
               </motion.span>
@@ -183,7 +183,7 @@ function SignupPage() {
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.7, ease: EASE }}
+            transition={{ duration: 0.224, delay: 0.34, ease: EASE }}
           >
             <h2 className="mt-4 text-lg font-bold tracking-tight">{t("auth.signUpTitle")}</h2>
             <p className="mt-1 text-sm font-medium text-white/55">{t("auth.signUpSubtitle")}</p>
@@ -195,7 +195,7 @@ function SignupPage() {
             <motion.label
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.55, delay: 0.9, ease: EASE }}
+              transition={{ duration: 0.224, delay: 0.42, ease: EASE }}
               className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 focus-within:border-white/40"
             >
               <User className="size-4.5 shrink-0 text-white/50" />
@@ -214,7 +214,7 @@ function SignupPage() {
             <motion.label
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.55, delay: 0.95, ease: EASE }}
+              transition={{ duration: 0.224, delay: 0.44, ease: EASE }}
               className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 focus-within:border-white/40"
             >
               <Mail className="size-4.5 shrink-0 text-white/50" />
@@ -233,7 +233,7 @@ function SignupPage() {
             <motion.label
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.55, delay: 1.0, ease: EASE }}
+              transition={{ duration: 0.224, delay: 0.46, ease: EASE }}
               className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 focus-within:border-white/40"
             >
               <Lock className="size-4.5 shrink-0 text-white/50" />
@@ -261,7 +261,7 @@ function SignupPage() {
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.55, delay: 1.05, ease: EASE }}
+              transition={{ duration: 0.224, delay: 0.48, ease: EASE }}
               className="px-1 pt-1"
             >
               <label className="flex cursor-pointer select-none items-start gap-3">
@@ -288,7 +288,7 @@ function SignupPage() {
             <motion.div
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.55, delay: 1.1, ease: EASE }}
+              transition={{ duration: 0.224, delay: 0.5, ease: EASE }}
             >
               <GlassSlideToConfirm
                 size="lg"
@@ -308,7 +308,7 @@ function SignupPage() {
           <motion.p
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 1.15, ease: EASE }}
+            transition={{ duration: 0.224, delay: 0.52, ease: EASE }}
             className="mt-6 text-xs font-medium text-white/40"
           >
             {t("auth.continueWith")}
@@ -316,7 +316,7 @@ function SignupPage() {
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 1.2, ease: EASE }}
+            transition={{ duration: 0.224, delay: 0.55, ease: EASE }}
             className="mt-4 flex items-center justify-center gap-4"
           >
             <GoogleSignInButton iconOnly label={t("auth.continueWithGoogle")} onError={(m) => toast.error(m)} />
@@ -334,7 +334,7 @@ function SignupPage() {
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 0.55, delay: 1.3, ease: "easeOut" }}
+            transition={{ duration: 0.224, delay: 0.6, ease: "easeOut" }}
             className="mt-5"
           >
             <Link
@@ -349,7 +349,7 @@ function SignupPage() {
           <motion.p
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 0.55, delay: 1.35, ease: "easeOut" }}
+            transition={{ duration: 0.224, delay: 0.62, ease: "easeOut" }}
             className="mt-7 max-w-[280px] text-center text-[10px] leading-relaxed text-white/35"
           >
             {t("auth.termsAgreement")}{" "}

@@ -82,8 +82,8 @@ export const OVER_CENTER =
 /** Classes that lay a popup edge on edge with its control, growing away from it. */
 export const OVER_EDGE = 'data-[side=bottom]:[transform:translateY(calc(var(--anchor-height)*-1))] data-[side=top]:[transform:translateY(var(--anchor-height))]'
 
-const OPEN_MS = 270
-const CLOSE_MS = 210
+const OPEN_MS = 210
+const CLOSE_MS = 160
 const EASE = 'cubic-bezier(.22,1,.36,1)'
 const EASE_IN = 'cubic-bezier(.32,.72,0,1)'
 

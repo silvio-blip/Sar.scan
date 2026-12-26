@@ -215,7 +215,7 @@ function OnboardingPage() {
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: "easeOut" }}
+        transition={{ duration: 0.228, ease: "easeOut" }}
         className="w-full max-w-md space-y-6 z-10"
       >
         {/* Logo and Header */}
@@ -223,7 +223,7 @@ function OnboardingPage() {
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            transition={{ delay: 0.15, duration: 0.5 }}
+            transition={{ delay: 0.08, duration: 0.222 }}
             className="p-1"
           >
             <SarLogo size="lg" align="center" />
@@ -244,7 +244,7 @@ function OnboardingPage() {
             {/* Progresso do mini quiz */}
             <div className="flex items-center gap-2" aria-label={`Passo ${step} de 3`}>
               {[1, 2, 3].map((n) => (
-                <span key={n} className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${n <= step ? "bg-primary" : "bg-black/10"}`} />
+                <span key={n} className={`h-1.5 flex-1 rounded-full transition-all duration-300 ${n <= step ? "bg-primary" : "bg-black/10"}`} />
               ))}
               <span className="text-[11px] font-bold text-muted-foreground">{step}/3</span>
             </div>
@@ -422,7 +422,7 @@ function OnboardingPage() {
               initial={{ scale: 0.92, opacity: 0, y: 15 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: 10 }}
-              transition={{ type: "spring", duration: 0.5 }}
+              transition={{ type: "spring", duration: 0.222 }}
               className="relative w-full max-w-md bg-card border border-border/60 rounded-[32px] p-8 shadow-2xl overflow-hidden flex flex-col items-center text-center z-50"
             >
               <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-primary via-emerald-400 to-accent" />
@@ -430,7 +430,7 @@ function OnboardingPage() {
               <motion.div
                 initial={{ scale: 0, rotate: -20 }}
                 animate={{ scale: 1, rotate: 0 }}
-                transition={{ type: "spring", stiffness: 260, damping: 20, delay: 0.15 }}
+                transition={{ type: "spring", stiffness: 380, damping: 24, delay: 0.05 }}
                 className="size-20 rounded-[24px] bg-primary/15 text-primary flex items-center justify-center mb-6 shadow-inner"
               >
                 <Gift className="size-10 text-primary" />

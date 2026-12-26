@@ -148,7 +148,7 @@ function DireitosPrivacidadePage() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            transition={{ type: "spring", stiffness: 300, damping: 32 }}
+            transition={{ type: "spring", stiffness: 430, damping: 38 }}
             className="space-y-2.5"
           >
             {activeTab === "termos" && (

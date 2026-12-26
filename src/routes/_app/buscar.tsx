@@ -69,7 +69,7 @@ const FoodListItem = memo(function FoodListItem({
       style={{ ["--card-delay" as string]: `${Math.min(index, 6) * 12}ms` }}
       className="search-card-in content-auto-item group-hover:z-10 pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.12] transition-colors flex items-center gap-4 text-left"
     >
-      <div className="size-12 shrink-0 rounded-2xl bg-white/65 shadow-[0_8px_20px_rgba(0,0,0,0.06)] flex items-center justify-center text-2xl transition-transform duration-300 group-hover:scale-105">
+      <div className="size-12 shrink-0 rounded-2xl bg-white/65 shadow-[0_8px_20px_rgba(0,0,0,0.06)] flex items-center justify-center text-2xl transition-transform duration-200 group-hover:scale-105">
         <FoodIcon name={food.nome} sizeClassName="text-2xl" />
       </div>
 
@@ -86,7 +86,7 @@ const FoodListItem = memo(function FoodListItem({
         <span className="block font-semibold text-black">{Math.round(food.cal)}</span>
         <span className="block text-xs text-black/55">kcal</span>
       </span>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-200 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
     </button>
   );
 });
@@ -94,7 +94,7 @@ const FoodListItem = memo(function FoodListItem({
 function FoodListSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div
-      className="glass-card overflow-hidden animate-in fade-in duration-[400ms]"
+      className="glass-card overflow-hidden animate-in fade-in duration-[260ms]"
       aria-hidden
     >
       <div className="divide-y divide-black/[0.07]">
@@ -376,7 +376,7 @@ export function BuscarPage() {
 
   return (
     <div className="space-y-5 pb-8 select-none">
-      <header className="pt-1 animate-in fade-in slide-in-from-top-2 duration-[400ms] [animation-fill-mode:backwards]">
+      <header className="pt-1 animate-in fade-in slide-in-from-top-2 duration-[260ms] [animation-fill-mode:backwards]">
         <h1 className="ios-large-title text-black">{t("search.title")}</h1>
         <p className="text-sm text-black/55 mt-1">
           {t("search.foodsCount", {
@@ -387,7 +387,7 @@ export function BuscarPage() {
       </header>
 
       {/* Sticky search, categories and AI action */}
-      <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 isolate space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-[400ms] [animation-delay:45ms] [animation-fill-mode:backwards]">
+      <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 isolate space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-[260ms] [animation-delay:25ms] [animation-fill-mode:backwards]">
         {/* Blur atrás da pesquisa + categorias, igual ao de trás da barra
             de navegação: sem cor/linha, mascarado em gradiente — sobe até
             ao topo do ecrã (cobre o respiro do sticky) e estende-se 48px
@@ -473,7 +473,7 @@ export function BuscarPage() {
           <GlassButton
             size="md"
             onClick={() => setVariants(null)}
-            className="relative z-10 animate-in fade-in slide-in-from-bottom-1 duration-300"
+            className="relative z-10 animate-in fade-in slide-in-from-bottom-1 duration-200"
           >
             {t("search.backToCategories")}
           </GlassButton>
@@ -503,7 +503,7 @@ export function BuscarPage() {
         <div className="text-center">
           <GlassButton
             size="lg"
-            className="animate-in fade-in duration-[400ms]"
+            className="animate-in fade-in duration-[260ms]"
             onClick={() => setDisplayLimit((prev) => prev + 30)}
           >
             {t("search.loadMore", { count: showList.length - displayLimit })}
@@ -512,7 +512,7 @@ export function BuscarPage() {
       )}
 
       {!isLoading && !aiBusy && showList.length === 0 && q.trim() && !variants && (
-        <div className="glass-card px-6 py-12 text-center animate-in fade-in zoom-in-95 duration-[400ms]">
+        <div className="glass-card px-6 py-12 text-center animate-in fade-in zoom-in-95 duration-[260ms]">
           <p className="text-sm text-black/55">{t("search.noResults")}</p>
         </div>
       )}
