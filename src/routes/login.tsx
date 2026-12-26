@@ -220,7 +220,7 @@ function LoginPage() {
                   </div>
                   <GlassSlideToConfirm
                     size="lg"
-                    disabled={loading || socialLoading !== null}
+                    disabled={loading}
                     onConfirm={signIn}
                     pendingLabel={t("common.loading")}
                     successLabel={t("auth.welcomeBack")}

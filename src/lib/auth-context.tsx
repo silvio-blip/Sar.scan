@@ -243,6 +243,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (typedSub && campEnabled && campStart && campEnd && campBonus > 0 && currentToken) {
         try {
           const campRes = await fetch(getApiUrl("/api/campaign/apply"), {
+            signal: AbortSignal.timeout(3000),
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -348,6 +349,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Só um SIGNED_OUT real limpa uma sessão já entregue.
     let hasSession = false;
     let signedOutSeen = false;
+    // Anti-spinner infinito: se getSession/loadUserData pendurar
+    // (rede/lock do Supabase/campanha), liberta o loading em 5s.
+    const loadingGuard = setTimeout(() => setLoading(false), 5000);
     const {
       data: { subscription: sub },
     } = supabase.auth.onAuthStateChange((event, s) => {
@@ -405,7 +409,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSession(s);
         setUser(s?.user ?? null);
         if (s?.user) {
-          loadUserData(s.user.id).finally(() => setLoading(false));
+          // Não bloquear a entrada nos dados: perfil chega em
+          // background e os guards reagem quando ele existir.
+          void loadUserData(s.user.id);
+          setLoading(false);
         } else {
           setLoading(false);
         }
@@ -416,7 +423,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }),
     );
 
-    return () => sub.unsubscribe();
+    return () => { clearTimeout(loadingGuard); sub.unsubscribe(); };
   }, []);
 
 
