@@ -71,6 +71,50 @@ function LoginPage() {
     if (!authLoading && user) nav({ to: "/" });
   }, [user, authLoading, nav]);
 
+  // Vídeos do mascote em chunks separados (base primeiro, reações
+  // depois), só se o overlay de loading existir (entrada sem login).
+  useEffect(() => {
+    if (!document.getElementById("sar-loading")) return;
+    let alive = true;
+    const setVideos = (videos: Record<string, string>) => {
+      const w = window as unknown as { __sarSetMascotVideos?: (v: Record<string, string>) => void };
+      w.__sarSetMascotVideos?.(videos);
+    };
+    import("@/lib/mascote-loading-mp4")
+      .then((m) => { if (alive) setVideos({ base: m.default }); })
+      .catch(() => { /* água/label continuam */ });
+    import("@/lib/mascote-reactions-mp4")
+      .then((m) => { if (alive) setVideos(m.default); })
+      .catch(() => { /* sem reações, loop base continua */ });
+    return () => { alive = false; };
+  }, []);
+
+  // Loading do mascote/água (index.html, só entrada sem login): só sai
+  // quando há certeza de que está tudo pronto — auth resolvida sem
+  // utilizador, fontes prontas e vídeo do planeta já a poder tocar.
+  // A água então sobe até ao topo e mistura para esta tela.
+  useEffect(() => {
+    if (authLoading || user) return;
+    let alive = true;
+    const started = Date.now();
+    const check = async () => {
+      try { await document.fonts?.ready; } catch { /* segue */ }
+      const tick = () => {
+        if (!alive) return;
+        const planet = document.querySelector<HTMLVideoElement>("[data-planet-video]");
+        const planetReady = !planet || planet.readyState >= 3;
+        if (planetReady || Date.now() - started > 7000) {
+          window.dispatchEvent(new Event("sar-login-ready"));
+          return;
+        }
+        setTimeout(tick, 120);
+      };
+      tick();
+    };
+    check();
+    return () => { alive = false; };
+  }, [authLoading, user]);
+
   // Entrar é pressionar e arrastar (mesmo GlassSlideToConfirm partilhado
   // do criar conta). Falha de validação/login lança erro: o thumb volta.
   const signIn = async () => {

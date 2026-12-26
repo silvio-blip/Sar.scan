@@ -12,26 +12,15 @@ export function PlanetBackground() {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-    if (reduced || saveData) return;
     let alive = true;
-    // Chunk separado, carregado em idle: não compete com o primeiro
-    // render/login; poster cobre até o vídeo entrar.
-    const load = () =>
-      import("@/lib/planet-loop-mp4")
-        .then((m) => { if (alive) setSrc(m.default); })
-        .catch(() => { /* fica a imagem */ });
-    const ric = (window as any).requestIdleCallback as
-      | ((cb: () => void, o?: object) => number)
-      | undefined;
-    const idleId = ric ? ric(load, { timeout: 1200 }) : window.setTimeout(load, 350);
-    return () => {
-      alive = false;
-      if (ric) (window as any).cancelIdleCallback?.(idleId);
-      else window.clearTimeout(idleId);
-    };
+    // Sem espera idle: o planeta começa a carregar já, por baixo do
+    // loading do mascote/água, para estar pronto quando a água subir.
+    import("@/lib/planet-loop-mp4")
+      .then((m) => { if (alive) setSrc(m.default); })
+      .catch(() => { /* fica a imagem */ });
+    return () => { alive = false; };
   }, []);
+
 
   useEffect(() => {
     const v = videoRef.current;
@@ -62,6 +51,7 @@ export function PlanetBackground() {
       />
       {src && (
         <video
+          data-planet-video="true"
           ref={videoRef}
           src={src}
           poster={PLANET_IMAGE}
@@ -69,7 +59,7 @@ export function PlanetBackground() {
           muted
           loop
           playsInline
-          preload="metadata"
+          preload="auto"
           aria-hidden="true"
           onCanPlay={() => setReady(true)}
           className="absolute inset-0 h-full w-full object-cover transition-opacity duration-700"

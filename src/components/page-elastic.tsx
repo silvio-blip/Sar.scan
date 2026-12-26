@@ -238,7 +238,7 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
   // elementos dentro dos cards movem soltos a velocidades diferentes.
   const seen = new Set<Element>(level);
   for (const el of wrap.querySelectorAll(
-    "h1,h2,h3,p,button,.search-card-in,.scroll-card-in,section,article,li,[data-elastic-item]",
+    ".glass-card,.search-card-in,.scroll-card-in,[class*='card'],section,article,li,button,[data-elastic-item],h1,h2,h3,p",
   )) {
     if (!seen.has(el)) { seen.add(el); level.push(el); }
   }
@@ -250,11 +250,12 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
       if (r.height < 8 || r.width < 8) return false;
       const pos = window.getComputedStyle(c).position;
       if (pos === "fixed" || pos === "absolute" || pos === "sticky") return false;
+      if (c.closest("[data-no-elastic],.sticky")) return false;
       rects.set(c, r);
       return true;
     })
     .filter((c) => { const r = rects.get(c)!; return r.bottom > -160 && r.top < window.innerHeight + 320; })
-    .slice(0, 72);
+    .slice(0, 110);
   const vh = window.innerHeight || 800;
   const scrollY = window.scrollY;
   const collected = els.map((el) => {
@@ -761,6 +762,9 @@ export function PageElastic({
           g.startY = touch.clientY;
           g.startScrollTop = scrollTop();
           setY(0);
+          jellyRef.current = null;
+          for (const g of gravRef.current) { g.pos = 0; g.vel = 0; g.el.style.transform = g.origTransform; g.el.style.willChange = g.origWillChange; }
+          gravRef.current = [];
           topClampRef.current = false;
           hideHand();
           return;
