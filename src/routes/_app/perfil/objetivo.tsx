@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
-import { GlassLens } from "@/components/liquid-glass/glass-lens";
 import { ArrowLeft, TrendingDown, Minus, TrendingUp, Loader2, Check } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { useTranslation } from "@/lib/strings";
@@ -80,10 +79,9 @@ export function ObjetivoEditor({
         className="relative isolate space-y-2.5"
         role="radiogroup"
         aria-label={t("profile.objective")}
-        data-glass-host=""
+       
       >
-        <GlassLens value={objetivo} orientation="vertical" surface="liquid" />
-        {objs.map(({ id, label, sub, Icon }) => {
+                {objs.map(({ id, label, sub, Icon }) => {
           const active = objetivo === id;
           return (
             <button
@@ -92,17 +90,17 @@ export function ObjetivoEditor({
               role="radio"
               aria-checked={active}
               onClick={() => setObjetivo(id)}
-              className={`relative flex w-full min-w-0 items-center gap-4 rounded-[22px] border p-4 text-left transition-colors duration-200 [[data-glass-moving]_&]:transition-none ${
+              className={`relative flex w-full min-w-0 items-center gap-4 rounded-[22px] border p-4 text-left transition-transform duration-150 active:scale-[0.99] ${
                 active
-                  ? "border-transparent"
-                  : "border-black/[0.06] bg-black/[0.03] shadow-[0_6px_18px_rgba(0,0,0,0.05)] hover:bg-black/[0.05]"
+                  ? "selector-selected-stable glass-refract"
+                  : "bg-black/[0.03] shadow-[0_6px_18px_rgba(0,0,0,0.05)] hover:bg-black/[0.05]"
               }`}
             >
               {active && (
                 <span
                   aria-hidden
                   data-glass-highlight=""
-                  className="absolute inset-0 rounded-[22px] bg-white shadow-[0_10px_28px_rgba(0,0,0,0.10)] [[data-glass-moving]_&]:opacity-0"
+                  className="absolute inset-0 rounded-[22px] bg-primary/[0.08]"
                 />
               )}
               <div

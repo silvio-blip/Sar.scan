@@ -1,4 +1,4 @@
-import { GlassGrowModal } from "@/components/glass-grow-modal";
+import { GlassGrowModal, ModalSlideConfirm } from "@/components/glass-grow-modal";
 import { Button } from "@/components/ui/button";
 import {
   Plus,
@@ -179,7 +179,7 @@ export function MultiFoodModal({
                   size="sm"
                   variant="ghost"
                   onClick={speakFeedback}
-                  className="modal-glass-btn glass-pill glass-refract modal-glass-btn h-7 px-2.5 rounded-full border-0 text-xs gap-1.5 hover:bg-transparent text-primary"
+                  className="glass-pill glass-refract pressable h-7 px-2.5 rounded-full border-0 text-xs gap-1.5 hover:bg-transparent text-primary"
                   title={isPlayingAudio ? t("diario.stopAudio") : t("diario.speakNutrients")}
                 >
                   {isPlayingAudio ? (
@@ -220,7 +220,7 @@ export function MultiFoodModal({
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="modal-glass-btn size-8 rounded-full"
+                    className="size-8 rounded-full"
                     onClick={() => remove(idx)}
                   >
                     <X className="size-4" />
@@ -252,7 +252,7 @@ export function MultiFoodModal({
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="modal-glass-btn size-8 rounded-xl"
+                    className="size-8 rounded-xl"
                     onClick={() => setPorc(idx, it.porcoes - 0.5)}
                   >
                     <Minus className="size-3" />
@@ -263,7 +263,7 @@ export function MultiFoodModal({
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="modal-glass-btn size-8 rounded-xl"
+                    className="size-8 rounded-xl"
                     onClick={() => setPorc(idx, it.porcoes + 0.5)}
                   >
                     <Plus className="size-3" />
@@ -296,25 +296,7 @@ export function MultiFoodModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-2">
-            <Button
-              variant="ghost"
-              onClick={requestClose}
-              disabled={busy}
-              className="modal-glass-btn glass-card glass-refract pressable h-11 rounded-2xl! border-0 hover:bg-transparent text-xs font-bold"
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={handle}
-              disabled={busy || list.length === 0}
-              className="modal-glass-btn glass-pill-tinted glass-refract pressable h-11 rounded-2xl! border-0 text-white hover:bg-transparent text-xs font-bold"
-            >
-              {busy && <Loader2 className="size-4 animate-spin mr-2" />}
-              {t("scanner.adjust")}
-            </Button>
-          </div>
+          <ModalSlideConfirm label={t("scanner.adjust")} pendingLabel={t("common.loading")} successLabel={t("common.success")} disabled={busy || list.length === 0} onConfirm={handle} />
         </div>
       )}
     </GlassGrowModal>

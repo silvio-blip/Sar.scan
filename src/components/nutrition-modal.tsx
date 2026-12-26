@@ -1,4 +1,4 @@
-import { GlassGrowModal } from "@/components/glass-grow-modal";
+import { GlassGrowModal, ModalSlideConfirm } from "@/components/glass-grow-modal";
 import { Button } from "@/components/ui/button";
 import {
   Plus,
@@ -269,7 +269,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                     type="button"
                     size="icon"
                     variant="secondary"
-                    className="modal-glass-btn size-8 rounded-full bg-zinc-900/80 text-white hover:bg-zinc-900 shadow-md active:scale-95 transition-transform shrink-0"
+                    className="size-8 rounded-full bg-zinc-900/80 text-white hover:bg-zinc-900 shadow-md active:scale-95 transition-transform shrink-0"
                     onClick={() => setPhotoUrl(null)}
                     disabled={uploading}
                     title={t("common.remove")}
@@ -282,7 +282,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="modal-glass-btn glass-pill glass-refract modal-glass-btn rounded-full h-8 border-0 text-foreground hover:bg-transparent gap-1.5 px-3 text-xs font-semibold"
+                  className="glass-pill glass-refract pressable rounded-full h-8 border-0 text-foreground hover:bg-transparent gap-1.5 px-3 text-xs font-semibold"
                   onClick={handleTakeLivePhoto}
                   disabled={uploading}
                   title={t("scanner.takePhoto")}
@@ -299,7 +299,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="modal-glass-btn glass-pill glass-refract modal-glass-btn rounded-full h-8 border-0 text-foreground hover:bg-transparent gap-1.5 px-3 text-xs font-semibold"
+                  className="glass-pill glass-refract pressable rounded-full h-8 border-0 text-foreground hover:bg-transparent gap-1.5 px-3 text-xs font-semibold"
                   onClick={handleSelectGalleryPhoto}
                   disabled={uploading}
                   title={t("scanner.gallery")}
@@ -342,7 +342,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="modal-glass-btn rounded-2xl size-12 hover:bg-secondary-foreground/10 text-foreground"
+                  className="rounded-2xl size-12 hover:bg-secondary-foreground/10 text-foreground"
                   onClick={() => setPorcoes(Math.max(0.5, porcoes - 0.5))}
                 >
                   <Minus className="size-5" />
@@ -358,7 +358,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="modal-glass-btn rounded-2xl size-12 hover:bg-secondary-foreground/10 text-foreground"
+                  className="rounded-2xl size-12 hover:bg-secondary-foreground/10 text-foreground"
                   onClick={() => setPorcoes(porcoes + 0.5)}
                 >
                   <Plus className="size-5" />
@@ -386,24 +386,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                 })}
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <Button
-                  variant="ghost"
-                  className="modal-glass-btn glass-card glass-refract pressable h-14 rounded-[24px]! border-0 font-bold uppercase tracking-widest text-[10px] hover:bg-transparent text-foreground"
-                  onClick={requestClose}
-                  disabled={busy}
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="modal-glass-btn glass-pill-tinted glass-refract pressable h-14 rounded-[24px]! border-0 text-white hover:bg-transparent font-bold uppercase tracking-widest text-[10px]"
-                  onClick={handleAdd}
-                  disabled={busy}
-                >
-                  {busy ? t("common.loading") : t("scanner.adjust")}
-                </Button>
-              </div>
+              <ModalSlideConfirm label={t("scanner.adjust")} pendingLabel={t("common.loading")} successLabel={t("common.success")} disabled={busy} onConfirm={handleAdd} />
             </div>
           </div>
         ) : null;

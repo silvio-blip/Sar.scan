@@ -514,18 +514,20 @@ export function DiarioPage() {
                     <div className="flex items-center gap-2 text-sm font-semibold text-primary">
                       <Sparkles className="size-4 shrink-0" /> {t("home.tipOfDay")}
                     </div>
-                    <button
-                      type="button"
+                    <GlassButton
+                      size="sm"
                       onClick={() => speakFeedback(getFeedbackForEntry(open.id))}
-                      className="modal-glass-btn glass-pill glass-refract inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-semibold text-neutral-900"
+                      icon={
+                        isPlayingAudio ? (
+                          <VolumeX className="size-3.5 animate-pulse text-destructive" />
+                        ) : (
+                          <Volume2 className="size-3.5" />
+                        )
+                      }
+                      iconPosition="start"
                     >
-                      {isPlayingAudio ? (
-                        <VolumeX className="size-3.5 animate-pulse text-destructive" />
-                      ) : (
-                        <Volume2 className="size-3.5" />
-                      )}
                       {isPlayingAudio ? t("common.cancel") : "Audio"}
-                    </button>
+                    </GlassButton>
                   </div>
                   <p className="text-sm text-black/90 leading-relaxed">
                     {getFeedbackForEntry(open.id)}
@@ -564,14 +566,16 @@ export function DiarioPage() {
                 <p className="mx-auto w-fit rounded-full px-3.5 py-1.5 text-sm text-center text-black/60 bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)]">
                   {open.porcoes} {t("scanner.portion")}
                 </p>
-                <button
-                  type="button"
+                <GlassButton
+                  material="tinted"
+                  size="lg"
+                  className="w-full bg-destructive text-white"
+                  icon={<Trash2 className="size-4" />}
+                  iconPosition="start"
                   onClick={() => setConfirmDelete(true)}
-                  className="modal-glass-btn glass-refract inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-destructive px-6 text-[15px] font-semibold text-white"
                 >
-                  <Trash2 className="size-4" />
                   {t("common.delete")}
-                </button>
+                </GlassButton>
               </div>
             </div>
           )}
@@ -580,8 +584,8 @@ export function DiarioPage() {
         <h2 className="ios-title text-black">{t("diario.deleteConfirm")}</h2>
         <p className="mt-2 text-sm text-black/60">{t("diario.deletePrompt")}</p>
         <div className="mt-5 flex flex-col gap-2.5">
-          <button type="button" onClick={() => { if (open) void remover(open.id); }} className="modal-glass-btn glass-refract inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-destructive px-6 text-[15px] font-semibold text-white"><Trash2 className="size-4" />{t("common.delete")}</button>
-          <button type="button" onClick={() => setConfirmDelete(false)} className="modal-glass-btn glass-pill glass-refract inline-flex h-12 w-full items-center justify-center gap-2 rounded-full px-6 text-[15px] font-semibold text-neutral-900">{t("common.cancel")}</button>
+          <GlassButton material="tinted" size="lg" className="w-full bg-destructive text-white" icon={<Trash2 className="size-4" />} iconPosition="start" onClick={() => { if (open) void remover(open.id); }}>{t("common.delete")}</GlassButton>
+          <GlassButton size="lg" className="w-full" onClick={() => setConfirmDelete(false)}>{t("common.cancel")}</GlassButton>
         </div>
       </GlassGrowModal>
     </div>

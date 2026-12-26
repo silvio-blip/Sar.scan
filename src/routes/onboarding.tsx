@@ -18,7 +18,6 @@ import { SarLogo } from "@/components/sar-logo";
 import { motion, AnimatePresence } from "motion/react";
 import { useTranslation } from "@/lib/strings";
 import { LanguageSelector } from "@/components/language-selector";
-import { GlassLens } from "@/components/liquid-glass/glass-lens";
 
 export const Route = createFileRoute("/onboarding")({ component: OnboardingPage });
 
@@ -318,10 +317,9 @@ function OnboardingPage() {
                 className="relative isolate space-y-2"
                 role="radiogroup"
                 aria-label={t("onboarding.objectiveTitle")}
-                data-glass-host=""
+               
               >
-                <GlassLens value={objetivo} orientation="vertical" />
-                {objetivos.map(({ id, label, desc, Icon }) => {
+                                {objetivos.map(({ id, label, desc, Icon }) => {
                   const active = objetivo === id;
                   return (
                     <button
@@ -330,9 +328,9 @@ function OnboardingPage() {
                       role="radio"
                       aria-checked={active}
                       onClick={() => setObjetivo(id)}
-                      className={`relative w-full flex items-center gap-3.5 rounded-[22px] p-3.5 text-left transition-colors duration-300 border [[data-glass-moving]_&]:transition-none ${
+                      className={`relative w-full flex items-center gap-3.5 rounded-[22px] p-3.5 text-left transition-transform duration-150 active:scale-[0.99] border ${
                         active
-                          ? "border-primary ring-2 ring-primary/20 shadow-sm"
+                          ? "selector-selected-stable glass-refract border-primary ring-2 ring-primary/20"
                           : "border-border/50 bg-secondary/30 hover:bg-secondary/60 hover:border-border"
                       }`}
                     >
@@ -340,7 +338,7 @@ function OnboardingPage() {
                         <span
                           aria-hidden
                           data-glass-highlight=""
-                          className="absolute inset-0 rounded-[22px] bg-primary/10 [[data-glass-moving]_&]:opacity-0"
+                          className="absolute inset-0 rounded-[22px] bg-primary/10"
                         />
                       )}
                       <div

@@ -10,6 +10,7 @@ import { useTranslation } from "@/lib/strings";
 import { AuthElastic } from "@/components/auth-elastic";
 import { PlanetBackground } from "@/components/planet-background";
 import { SarLogoMark } from "@/components/sar-logo";
+import { GlassSlideToConfirm } from "@/components/liquid-glass/glass-slide-to-confirm";
 
 export const Route = createFileRoute("/login")({ component: LoginPage });
 
@@ -69,17 +70,31 @@ function LoginPage() {
     if (!authLoading && user) nav({ to: "/" });
   }, [user, authLoading, nav]);
 
+  // Entrar é pressionar e arrastar (mesmo GlassSlideToConfirm partilhado
+  // do criar conta). Falha de validação/login lança erro: o thumb volta.
+  const signIn = async () => {
+    if (!email.trim() || !password) {
+      toast.error(t("common.error"));
+      throw new Error("missing-fields");
+    }
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) {
+        toast.error(error.message);
+        throw error;
+      }
+      toast.success(t("auth.welcomeBack"));
+      nav({ to: "/" });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Enter nos campos continua a entrar, como antes.
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    toast.success(t("auth.welcomeBack"));
-    nav({ to: "/" });
+    await signIn().catch(() => {});
   };
 
   const onSocial = async (provider: SocialProvider) => {
@@ -256,13 +271,17 @@ function LoginPage() {
                       {t("auth.createAccount")}
                     </Link>
                   </div>
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="flex h-13 w-full items-center justify-center rounded-full bg-emerald-400 text-[15px] font-bold text-[#04150c] transition active:scale-[0.98] disabled:opacity-60"
+                  <GlassSlideToConfirm
+                    size="lg"
+                    disabled={loading || socialLoading !== null}
+                    onConfirm={signIn}
+                    pendingLabel={t("common.loading")}
+                    successLabel={t("auth.welcomeBack")}
+                    fillClassName="bg-emerald-500 text-white"
+                    className="w-full"
                   >
-                    {loading ? <Loader2 className="size-5 animate-spin" /> : t("auth.loginButton")}
-                  </button>
+                    {t("auth.slideLogin")}
+                  </GlassSlideToConfirm>
                 </div>
               </motion.form>
             )}

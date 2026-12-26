@@ -424,7 +424,7 @@ function AppLayout() {
     const start = idle(next);
     // Aquecer o vidro do popup (parse/compile WebGL) em idle: o 1.º modal
     // abre sem pagar esse custo no clique.
-    const warm = idle(() => { import("@/components/liquid-glass/glass-popup").catch(() => {}); });
+    const warm = idle(() => { import("@/components/liquid-glass/glass-popup"); import("@/components/liquid-glass/glass-layer").catch(() => {}); import("@/components/liquid-glass/glass-slide-to-confirm").catch(() => {}); import("@/components/liquid-glass/glass-button").catch(() => {}); import("@/components/glass-grow-modal").catch(() => {}); });
     return () => {
       cancelled = true;
       if (ric) { (window as any).cancelIdleCallback?.(start); (window as any).cancelIdleCallback?.(warm); }
@@ -495,7 +495,7 @@ function AppLayout() {
         initial={false}
         animate={{ opacity: isNavVisible ? 1 : 0, pointerEvents: isNavVisible ? "auto" : "none" }}
         transition={{ type: "spring", stiffness: 400, damping: 32, mass: 0.45 }}
-        className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[500px] touch-manipulation transform-gpu px-3"
+        className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 isolate mx-auto w-full max-w-[500px] touch-manipulation transform-gpu px-3"
         style={{ paddingBottom: "calc(var(--android-nav-bottom, 12px) + env(safe-area-inset-bottom, 0px))" }}
       >
         {/* Fundo + blur ATRÁS da barra, fora do wrapper que escala (não
@@ -508,7 +508,8 @@ function AppLayout() {
         {!isChatRoute && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(100%+76px)] transform-gpu backdrop-blur-[2.5px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.3)_34%,black_56%,black_72%,rgba(0,0,0,0.25)_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.3)_34%,black_56%,black_72%,rgba(0,0,0,0.25)_100%)]"
+            data-glass-skip=""
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[calc(100%+76px)] transform-gpu backdrop-blur-[2.5px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.3)_34%,black_56%,black_72%,rgba(0,0,0,0.25)_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.3)_34%,black_56%,black_72%,rgba(0,0,0,0.25)_100%)]"
             style={{
               backgroundImage:
                 "linear-gradient(to bottom, transparent 40%, color-mix(in oklab, var(--card) 32%, transparent) 62%, color-mix(in oklab, var(--card) 45%, transparent) 78%, color-mix(in oklab, var(--card) 18%, transparent) 100%)",
@@ -541,7 +542,7 @@ function AppLayout() {
               applyNavProgress(0);
             }
           }}
-          className="origin-bottom transform-gpu"
+          className="relative z-10 origin-bottom transform-gpu"
           style={{ ["--tab-bar-accent" as string]: "#2E4A3B" }}
         >
           <GlassTabBar

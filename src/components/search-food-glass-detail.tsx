@@ -11,8 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { type GlassButtonProps } from "@/components/liquid-glass/glass-button";
-import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
+import { GlassButton, type GlassButtonProps } from "@/components/liquid-glass/glass-button";
+import { GlassGrowModal, ModalSlideConfirm, useGlassGrowSettled, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { FoodImage } from "@/components/food-image";
 import type { NutritionFood } from "@/components/nutrition-modal";
 import { uploadFoodPhoto } from "@/lib/upload-food-photo";
@@ -38,9 +38,8 @@ const MODAL_BTN_SIZES: Record<NonNullable<GlassButtonProps["size"]>, string> = {
  * then upgrades seamlessly to full live WebGL Liquid Glass once settled.
  */
 function DeferredGlassButton(props: GlassButtonProps) {
-  // Sempre gémeo CSS: trocar para WebGL depois de assentar fotografava o
-  // modal (texto fantasma) e o clique ficava sem efeito. Pressão líquida
-  // via .modal-glass-btn, aparência igual.
+  const settled = useGlassGrowSettled();
+  if (settled) return <GlassButton {...props} />;
   const {
     children,
     material = "clear",
@@ -70,7 +69,7 @@ function DeferredGlassButton(props: GlassButtonProps) {
       title={title}
       aria-label={ariaLabel}
       style={style}
-      className={`modal-glass-btn inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:shrink-0 ${MODAL_BTN_SIZES[size]} ${surfaceCls} ${className}`}
+      className={`inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:shrink-0 ${MODAL_BTN_SIZES[size]} ${surfaceCls} ${className}`}
     >
       {icon && iconPosition === "start" && icon}
       {children}
@@ -114,7 +113,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const BLOCKS = [
-    { key: "cal", label: t("home.caloriesToday"), unit: " kcal", Icon: Flame, color: "text-accent" },
+    { key: "cal", label: t("home.calories"), unit: " kcal", Icon: Flame, color: "text-accent" },
     { key: "carb", label: t("home.carbs"), unit: "g", Icon: Wheat, color: "text-amber-600" },
     { key: "prot", label: t("home.protein"), unit: "g", Icon: Beef, color: "text-primary" },
     { key: "gord", label: t("home.fats"), unit: "g", Icon: Droplet, color: "text-sky-500" },
@@ -425,7 +424,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
                       {Math.round(v * porcoes)}
                       <span className="text-[10px] font-bold text-black/45">{unit}</span>
                     </div>
-                    <div className="truncate text-[9px] font-bold uppercase tracking-widest text-black/45">
+                    <div className="whitespace-nowrap text-[clamp(7px,2.35vw,9px)] font-bold uppercase tracking-tight text-black/45">
                       {label}
                     </div>
                   </div>
@@ -433,27 +432,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
               })}
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <DeferredGlassButton
-                pull={false}
-                size="lg"
-                onClick={requestClose}
-                disabled={busy}
-                className="w-full text-black"
-              >
-                {t("common.cancel")}
-              </DeferredGlassButton>
-              <DeferredGlassButton
-                pull={false}
-                material="tinted"
-                size="lg"
-                onClick={handleAdd}
-                disabled={busy}
-                className="w-full bg-primary text-white"
-              >
-                {busy ? t("common.loading") : t("scanner.adjust")}
-              </DeferredGlassButton>
-            </div>
+            <ModalSlideConfirm label={t("scanner.adjust")} pendingLabel={t("common.loading")} successLabel={t("common.success")} disabled={busy} onConfirm={handleAdd} />
           </div>
         </div>
         );

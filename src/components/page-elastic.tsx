@@ -125,7 +125,7 @@ export const HAND_T_RELEASE = 3.25;
 // uniforme para cima aplicado SÓ no transform do vídeo (GPU, sem layout).
 // É constante em todo o gesto, por isso não altera timing, pegada 1:1
 // (HAND_Y), gravidade nem colisões — só sobe onde a mão aparece.
-export const HAND_TOP_OFFSET_PX = 136; // 112 (8d352cc) + 24 (Zerox: 160 ficou alto demais, baixar um pouco)
+export const HAND_TOP_OFFSET_PX = 121; // Zerox: 136 ainda alto — baixar mais um pouco p/ pulso/mão 100% visíveis (112 orig. < 121 < 136)
 export const HAND_RATE = 1.55; // um pouco mais rápida (Zerox); sync lê o tempo do vídeo, calibração proporcional
 const HAND_Y: ReadonlyArray<readonly [number, number]> = [
   [1.583, 134], [1.667, 133], [1.75, 130], [1.833, 126], [1.917, 122],
@@ -384,11 +384,11 @@ export function PageElastic({
     // elástico do wrapper (sync frame a frame intacto), mas como é
     // absolute dentro da página, scroll para cima leva a mão junto.
     // Compensação com o offset: -HAND_TOP_OFFSET_PX (constante, mais
-    // alta) - v*0,86 (cancela o wrapper: líquido fica sempre a -136px do
+    // alta) - v*0,86 (cancela o wrapper: líquido fica sempre a -121px do
     // topo do documento). A derivada em v é a mesma de antes, por isso
     // a pegada 1:1 com HAND_Y não muda: setY continua a descer
     // releasedY-handDeltaPx e a mão no vídeo sobe como dantes, só que
-    // 136px mais alta em todos os frames.
+    // 121px mais alta em todos os frames.
     if (videoRef.current)
       videoRef.current.style.transform = `translate3d(-50%, ${(-HAND_TOP_OFFSET_PX - Math.max(v, 0) * 0.86).toFixed(2)}px, 0)`;
     const el = wrapRef.current;
