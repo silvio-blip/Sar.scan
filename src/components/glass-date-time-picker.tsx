@@ -83,7 +83,7 @@ function PickerSheet({ open, mode, title, draft, onDraftChange, onConfirm, onCan
             type="button"
             aria-label={t("common.cancel")}
             onClick={onCancel}
-            className="absolute inset-0 bg-black/25 backdrop-blur-[3px]"
+            className="absolute inset-0 bg-black/25"
           />
           <motion.div
             initial={{ opacity: 0, y: 44, scale: 0.94 }}
@@ -234,7 +234,7 @@ export function GlassDateField({
           setOpen(true);
         }}
         className={cn(
-          "pressable flex h-14 w-full items-center justify-between gap-3 rounded-2xl border border-black/[0.08] bg-white/70 px-4 text-left backdrop-blur-[18px]",
+          "pressable flex h-14 w-full items-center justify-between gap-3 rounded-2xl border border-black/[0.08] bg-white/70 px-4 text-left",
           className,
         )}
       >

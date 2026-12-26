@@ -970,8 +970,7 @@ export function ChatPage() {
             />
           </div>
 
-          {/* Desfoque subtil em gradiente na borda inferior: só
-              backdrop-blur leve (6px, sem fundo/cor/card), mascarado de
+          {/* Desfoque subtil em gradiente na borda inferior: só leve (6px, sem fundo/cor/card), mascarado de
               transparente no topo a cheio junto ao composer — as mensagens
               desfocam ao passar por baixo do campo/botões. Altura = composer
               + ~48px de transição. pointer-events-none: nunca rouba toques
@@ -980,7 +979,7 @@ export function ChatPage() {
             aria-hidden="true"
             data-glass-skip=""
             style={{ height: `calc(104px + ${composerClearance})` }}
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] transform-gpu backdrop-blur-[2.5px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)]"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] transform-gpu [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)]"
           />
 
           {/* Composer flutuante SEM fundo: só botão de imagem, campo de

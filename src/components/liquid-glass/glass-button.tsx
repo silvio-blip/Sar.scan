@@ -1,53 +1,63 @@
 'use client'
 
-// GlassButton — a button made of liquid glass. It swells under the pointer and grows when pressed.
-// A pointer that holds it and drags away pulls it after itself, stretched like gel (`pull={false}`
-// keeps it in its place).
-//
-//   <GlassButton icon={<ArrowRight />}>Get started</GlassButton>                     // clear glass
-//   <GlassButton material="tinted" className="bg-blue-500 text-white">Save</GlassButton>
-//   <GlassButton asChild><Link href="/docs">Read the docs</Link></GlassButton>       // any element
-//
-// Clear glass bends the page behind it. Tinted glass takes its colour from the button's
-// own CSS background, so you colour it with a normal class. With `asChild` the glass goes
-// on your own element (a router link, an <a>) instead of a <button>.
-//
-// A label or an icon that changes (Save → Saved) comes in out of a blur, letter by letter for
-// plain text: that is GlassSwap of glass-layer.tsx, the same change Action Button makes.
-//
-// The button itself is UI SDK's: return a Promise from `onClick` and it stays pending
-// (no second press, announced to screen readers) until it settles. Needs @ui-sdk/core
-// and @ui-sdk/react. COPY VERBATIM. MIT.
+// GlassButton — botão leve (sem Liquid Glass/WebGL): superfície sólida/translúcida,
+// escala ao pressionar, ligeiro "pull" ao arrastar e troca de label animada.
+// API estável: mesmos exports/props de antes. `material="tinted"` toma a cor das
+// classes `bg-*`/`text-*` do className; `clear` é branco translúcido (escuro em
+// dark). `surface`/`tint`/`tempo` são aceites por compatibilidade — `tempo` só
+// muda a duração da troca de label; `surface`/`tint` já não têm efeito visual.
+// Devolver uma Promise de `onClick` mantém o botão pendente (aria-busy,
+// aria-disabled, sem segundo clique) até ela assentar, como antes.
 
-import { Button } from '@ui-sdk/react/button'
-import { Children, cloneElement, type ComponentProps, type ReactElement, type ReactNode } from 'react'
-
-import type { GlassTempo } from './engine'
-import { GlassLayer, GlassSwap, type GlassMaterial } from './glass-layer'
-import { DEFAULT_SURFACE, useGlassSurface, type GlassSurface } from './glass-surface'
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+} from 'react'
 
 export type GlassButtonSize = 'sm' | 'md' | 'lg' | 'xl'
 
+type GlassMaterial = 'clear' | 'tinted'
+type GlassSurface = 'liquid' | 'frosted' | 'hybrid'
+type GlassTempo = 'default' | 'quick'
+
 export type GlassButtonProps = {
   children?: ReactNode
-  /** Glass look. Default `clear`. */
+  /** Look da superfície. Default `clear`. */
   material?: GlassMaterial
-  /** Which glass: the kit's own `liquid`, the milky `frosted`, or `hybrid`, frosted with a brighter rim whose light follows the pointer (see glass-surface.tsx). Default: the nearest GlassSurfaceProvider's, else `hybrid` (`liquid` where you tint or tune the glass yourself). */
+  /** Aceite por compatibilidade; sem efeito (já não há vidro). */
   surface?: GlassSurface
   size?: GlassButtonSize
-  /** An icon element (e.g. a Hugeicons icon). */
+  /** Um ícone (ex.: um ícone lucide). */
   icon?: ReactNode
   iconPosition?: 'start' | 'end'
-  /** Clear glass: how much tint covers the backdrop (0–1). */
+  /** Aceite por compatibilidade; sem efeito (já não há vidro). */
   tint?: number
-  /** Hold and drag: the button follows the pointer a little way, stretches along the pull and swings back when let go. Default `true`. */
+  /** Pressionar e arrastar: o botão segue um pouco o ponteiro e volta com spring. Default `true`. */
   pull?: boolean
-  /** Render the glass on the single child element (e.g. a router `<Link>`) instead of a `<button>`. */
+  /** Põe o estilo/comportamento no único filho (ex.: um `<Link>`) em vez de um `<button>`. */
   asChild?: boolean
-  /** `quick`: a label or an icon that changes comes in over 250 ms instead of about 400 (Emil Kowalski's timings). Default: the page's tempo (`setGlassTempo`), else `default`. */
+  /** `quick`: a troca de label/ícone dura 250 ms em vez de ~400. */
   tempo?: GlassTempo
   className?: string
-} & Omit<ComponentProps<typeof Button>, 'children' | 'className' | 'render'>
+  disabled?: boolean
+  /** Desativado mas focável (aria-disabled em vez do atributo nativo); cliques não fazem nada. */
+  focusableWhenDisabled?: boolean
+  type?: 'button' | 'submit' | 'reset'
+  /** O que leitores de ecrã ouvem se o clique ficar pendente mais de 1 s. Default `'Loading'`. */
+  pendingAnnouncement?: string
+  onClick?: (event: MouseEvent<HTMLElement>, details: { source: string }) => unknown
+  ref?: Ref<HTMLButtonElement>
+} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className' | 'onClick' | 'type' | 'disabled'>
 
 const sizes: Record<GlassButtonSize, string> = {
   sm: 'h-8 gap-1.5 px-4 text-[13px] [&_svg]:size-3.5',
@@ -56,58 +66,229 @@ const sizes: Record<GlassButtonSize, string> = {
   xl: 'h-16 gap-2.5 px-8 text-lg [&_svg]:size-5',
 }
 
-// The look before the glass draws (first paint, and the permanent look without WebGL2).
-const fallback: Record<GlassMaterial, string> = {
-  // Text follows the glass's own tone once it draws, so it reads on any backdrop.
-  clear:
-    'border border-transparent bg-white/60 text-neutral-900 shadow-sm backdrop-blur-md dark:border-transparent dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
-  tinted: '',
+const reducedMotion = () =>
+  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** Chave estável do conteúdo, para animar só quando o label/ícone muda mesmo. */
+function swapKey(node: ReactNode): string {
+  if (node === null || node === undefined || typeof node === 'boolean') return 'empty'
+  if (typeof node === 'string' || typeof node === 'number') return `text:${node}`
+  if (Array.isArray(node)) return node.map(swapKey).join('|')
+  if (isValidElement(node)) {
+    const props = node.props as { children?: ReactNode; className?: string }
+    const type =
+      typeof node.type === 'string'
+        ? node.type
+        : ((node.type as { displayName?: string; name?: string })?.displayName ??
+          (node.type as { name?: string })?.name ??
+          'el')
+    return `${type}:${props.className ?? ''}:${swapKey(props.children)}`
+  }
+  return 'node'
+}
+
+/** Label/ícone que muda entra com fade + subida curta (antes: GlassSwap). */
+function Swap({ children, tempo }: { children: ReactNode; tempo?: GlassTempo }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const first = useRef(true)
+  const key = swapKey(children)
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    const el = ref.current
+    if (!el || reducedMotion()) return
+    el.animate(
+      [
+        { opacity: 0, transform: 'translateY(4px) scale(0.96)' },
+        { opacity: 1, transform: 'translateY(0) scale(1)' },
+      ],
+      { duration: tempo === 'quick' ? 250 : 400, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    )
+  }, [key, tempo])
+  if (children === null || children === undefined || children === '') return null
+  return (
+    <span ref={ref} className="inline-flex min-w-0 items-center gap-[inherit]">
+      {children}
+    </span>
+  )
 }
 
 export function GlassButton({
   children,
   material = 'clear',
-  surface,
+  surface: _surface,
   size = 'md',
   icon,
   iconPosition = 'end',
-  tint,
+  tint: _tint,
   pull = true,
   asChild = false,
   tempo,
   className = '',
   type = 'button',
+  disabled = false,
+  focusableWhenDisabled = false,
+  pendingAnnouncement = 'Loading',
+  onClick,
+  ref,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  style,
   ...rest
 }: GlassButtonProps) {
-  // A pill unless you bring your own corners: any `rounded-*` class replaces `rounded-full`
-  // (the stylesheet's order, not the class order, would otherwise decide which one wins).
-  const own = asChild ? `${(Children.only(children) as ReactElement<{ className?: string }>).props.className ?? ''} ${className}` : className
+  const [pending, setPending] = useState(false)
+  const [announce, setAnnounce] = useState(false)
+  const pendingRef = useRef(false)
+  const drag = useRef<{ id: number; x: number; y: number; el: HTMLElement } | null>(null)
+
+  useEffect(() => {
+    if (!pending) {
+      setAnnounce(false)
+      return
+    }
+    const id = setTimeout(() => setAnnounce(true), 1000)
+    return () => clearTimeout(id)
+  }, [pending])
+
+  const inert = disabled || pending
+
+  const handleClick = (event: MouseEvent<HTMLElement>) => {
+    if (inert) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    const source = event.detail === 0 ? 'keyboard' : 'mouse'
+    let result: unknown
+    try {
+      // asChild: o onClick do próprio filho (ex.: Link) também corre.
+      if (asChild) {
+        const childOnClick = (Children.only(children) as ReactElement<{ onClick?: (e: MouseEvent<HTMLElement>) => unknown }>).props.onClick
+        result = childOnClick?.(event)
+      }
+      if (onClick) result = onClick(event, { source })
+    } catch {
+      return
+    }
+    if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+      pendingRef.current = true
+      setPending(true)
+      const done = () => {
+        pendingRef.current = false
+        setPending(false)
+      }
+      ;(result as PromiseLike<unknown>).then(done, done)
+    }
+  }
+
+  // Pull leve: segue o ponteiro a 35% (máx. 10px) e volta com overshoot.
+  const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
+    onPointerDown?.(event as PointerEvent<HTMLButtonElement>)
+    if (!pull || inert || event.button !== 0 || reducedMotion()) return
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, el: event.currentTarget }
+  }
+  const handlePointerMove = (event: PointerEvent<HTMLElement>) => {
+    onPointerMove?.(event as PointerEvent<HTMLButtonElement>)
+    const d = drag.current
+    if (!d || event.pointerId !== d.id) return
+    const clamp = (v: number) => Math.max(-10, Math.min(10, v))
+    const dx = clamp((event.clientX - d.x) * 0.35)
+    const dy = clamp((event.clientY - d.y) * 0.35)
+    if (dx || dy) {
+      d.el.style.transition = 'none'
+      d.el.style.transform = `translate(${dx}px, ${dy}px)`
+    }
+  }
+  const endPull = (event: PointerEvent<HTMLElement>) => {
+    const d = drag.current
+    if (d && event.pointerId === d.id) {
+      drag.current = null
+      d.el.style.transition = 'transform 450ms cubic-bezier(.2,1.4,.3,1)'
+      d.el.style.transform = ''
+    }
+  }
+  const handlePointerUp = (event: PointerEvent<HTMLElement>) => {
+    onPointerUp?.(event as PointerEvent<HTMLButtonElement>)
+    endPull(event)
+  }
+  const handlePointerCancel = (event: PointerEvent<HTMLElement>) => {
+    onPointerCancel?.(event as PointerEvent<HTMLButtonElement>)
+    endPull(event)
+  }
+
+  // Pill, salvo se trouxer os seus cantos; cor própria (bg-*/text-*) manda na superfície.
+  const own = asChild
+    ? `${(Children.only(children) as ReactElement<{ className?: string }>).props.className ?? ''} ${className}`
+    : className
   const corners = /(^|\s)!?rounded-/.test(own) ? '' : 'rounded-full'
-  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:opacity-40 [&_svg]:shrink-0 ${sizes[size]} ${fallback[material]}`
-  // (A tint of yours, how much or its colour, is that of `liquid`.)
-  const glass = useGlassSurface(surface, tint === undefined && !own.includes('--glass-tint') ? DEFAULT_SURFACE : 'liquid')
-  // The glass layer must be the host's first child.
+  const hasBg = /(^|\s)!?bg-/.test(own)
+  const ownNoTextSize = own.replace(/text-\[[\d.]+(px|rem|em)\]/g, '')
+  const hasTextColor =
+    /(^|\s)!?text-(white|black|transparent|current|neutral|primary|secondary|accent|destructive|muted|foreground|background|emerald|red|green|blue|amber|rose|orange|yellow|lime|teal|cyan|sky|indigo|violet|purple|pink|gray|zinc|stone|slate|\[)/.test(
+      ownNoTextSize,
+    )
+  const surfaceClasses =
+    material === 'tinted' || hasBg
+      ? 'shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_1px_2px_rgb(0_0_0/0.10),0_6px_16px_rgb(0_0_0/0.10)] hover:brightness-[1.04] active:brightness-95'
+      : 'border border-black/[0.06] bg-white/90 shadow-[inset_0_1px_0_rgb(255_255_255/0.6),0_1px_2px_rgb(0_0_0/0.06),0_6px_16px_rgb(0_0_0/0.07)] hover:bg-white dark:border-white/10 dark:bg-white/10 dark:hover:bg-white/[0.16]'
+  const textClasses = hasTextColor ? '' : 'text-neutral-900 dark:text-white'
+  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none transition-[transform,scale,filter,background-color,opacity] duration-200 ease-out motion-safe:hover:scale-[1.02] motion-safe:active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:scale-100 [&_svg]:shrink-0 ${sizes[size]} ${surfaceClasses} ${textClasses}`
+
   const content = (label: ReactNode) => (
     <>
-      <GlassLayer material={material} surface={glass} tint={tint} pull={pull} />
-      {/* A label or an icon that changes comes in out of a blur, as in every glass button (GlassSwap). */}
-      {icon && iconPosition === 'start' && <GlassSwap>{icon}</GlassSwap>}
-      <GlassSwap>{label}</GlassSwap>
-      {icon && iconPosition === 'end' && <GlassSwap>{icon}</GlassSwap>}
+      {icon && iconPosition === 'start' && <Swap tempo={tempo}>{icon}</Swap>}
+      <Swap tempo={tempo}>{label}</Swap>
+      {icon && iconPosition === 'end' && <Swap tempo={tempo}>{icon}</Swap>}
+      {announce && pendingAnnouncement && (
+        <span role="status" className="sr-only">
+          {pendingAnnouncement}
+        </span>
+      )}
     </>
   )
+
+  const shared = {
+    'data-glass-host': '',
+    'aria-busy': pending || undefined,
+    'aria-disabled': inert && (focusableWhenDisabled || asChild || pending) ? true : undefined,
+    'data-pending': pending || undefined,
+    'data-disabled': disabled || undefined,
+    onClick: handleClick,
+    onPointerDown: handlePointerDown,
+    onPointerMove: handlePointerMove,
+    onPointerUp: handlePointerUp,
+    onPointerCancel: handlePointerCancel,
+    style,
+  }
+
   if (asChild) {
     const child = Children.only(children) as ReactElement<{ className?: string; children?: ReactNode }>
     return cloneElement(
       child,
-      { ...rest, 'data-glass-host': '', 'data-glass-tempo': tempo, className: `${classes} ${child.props.className ?? ''} ${className}` } as Record<string, unknown>,
+      {
+        ...rest,
+        ...shared,
+        ...(ref ? { ref } : {}),
+        className: `${classes} ${child.props.className ?? ''} ${className}`,
+      } as Record<string, unknown>,
       content(child.props.children),
     )
   }
   return (
-    <Button data-glass-host="" data-glass-tempo={tempo} type={type} className={`${classes} ${className}`} {...rest}>
+    <button
+      ref={ref}
+      type={type}
+      disabled={disabled && !focusableWhenDisabled ? true : undefined}
+      className={`${classes} ${className}`}
+      {...rest}
+      {...shared}
+    >
       {content(children)}
-    </Button>
+    </button>
   )
 }
 

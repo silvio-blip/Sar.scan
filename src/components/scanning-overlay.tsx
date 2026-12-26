@@ -10,7 +10,7 @@ export function ScanningOverlay({ photo, onCancel }: { photo: string; onCancel?:
   }, [onCancel]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#023b12]/95 backdrop-blur-2xl flex flex-col items-center justify-center px-6 animate-in fade-in duration-300">
+    <div className="fixed inset-0 z-50 bg-[#023b12]/95 flex flex-col items-center justify-center px-6 animate-in fade-in duration-300">
       <style>{`
         @keyframes scan-line {
           0% { top: 0%; opacity: 0.5; }

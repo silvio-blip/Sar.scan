@@ -925,7 +925,7 @@ export function ScannerPage() {
                 type="button"
                 onClick={toggleCamera}
                 disabled={isSwitching}
-                className="group/btn absolute top-4 right-4 z-30 flex size-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white shadow-lg backdrop-blur-xl transition-transform duration-200 active:scale-90 disabled:cursor-wait disabled:opacity-75"
+                className="group/btn absolute top-4 right-4 z-30 flex size-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white shadow-lg transition-transform duration-200 active:scale-90 disabled:cursor-wait disabled:opacity-75"
                 title={isSwitching ? "Virando câmera..." : "Alternar câmera frontal/traseira"}
               >
                 <RefreshCw
@@ -966,7 +966,7 @@ export function ScannerPage() {
             </div>
 
             {scanning && (
-              <div className="absolute inset-0 bg-black/40 backdrop-blur-[4px] flex items-center justify-center z-30">
+              <div className="absolute inset-0 bg-black/40 flex items-center justify-center z-30">
                 <div className="flex flex-col items-center gap-4">
                   <div className="size-12 rounded-full border-4 border-white/10 border-t-white animate-spin" />
                   <span className="text-[10px] font-black uppercase tracking-[0.25em] text-white">
@@ -979,7 +979,7 @@ export function ScannerPage() {
             {!streamOn && (
               <div
                 onClick={() => startCamera("environment", { force: true })}
-                className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 backdrop-blur-sm z-10 cursor-pointer active:bg-zinc-950 transition-all duration-300 group"
+                className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 z-10 cursor-pointer active:bg-zinc-950 transition-all duration-300 group"
                 title="Clique para tentar ativar a câmera"
               >
                 <Camera className="size-10 text-white mb-3 animate-pulse group-hover:scale-110 transition-transform" />

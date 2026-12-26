@@ -1,26 +1,16 @@
 'use client'
 
-// GlassTabs — a segmented control whose selection slides as a liquid glass lens.
-//
-//   const [view, setView] = useState('week')
-//   <GlassTabs
-//     aria-label="Range"
-//     value={view}
-//     onValueChange={setView}
-//     options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]}
-//   />
-//
-// Behaviour comes from UI SDK's segmented control: a radiogroup with one tab stop, arrow
-// keys that move the selection, and a hidden radio per option so `name` submits with a
-// form. Needs @ui-sdk/core and @ui-sdk/react. Colours come from the classes below:
-// change `highlightClassName` to recolour the lens. COPY VERBATIM. MIT.
+// GlassTabs — segmented control leve (sem Liquid Glass/WebGL): track sólido e a
+// seleção desliza como indicador com spring (GlassLens). Radiogroup com um só
+// tab stop, setas movem a seleção, `name` submete o valor com o formulário.
+// API estável: mesmos exports/props. `surface` é aceite, sem efeito;
+// `highlightClassName` recolore o indicador.
 
-import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
-import type { ReactNode } from 'react'
+import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 
-import { GlassLayer } from './glass-layer'
 import { GlassLens } from './glass-lens'
-import { DEFAULT_SURFACE, useGlassSurface, type GlassSurface } from './glass-surface'
+
+type GlassSurface = 'liquid' | 'frosted' | 'hybrid'
 
 export type GlassTabOption<T extends string> = { value: T; label: ReactNode; icon?: ReactNode; 'aria-label'?: string }
 
@@ -33,20 +23,13 @@ export type GlassTabsProps<T extends string> = {
   orientation?: 'horizontal' | 'vertical'
   /** Submits the selected value under this name with the form around it. */
   name?: string
-  /** Which glass: the kit's own `liquid`, the milky `frosted`, or `hybrid`, frosted with a brighter rim whose light follows the pointer (see glass-surface.tsx). Default: the nearest GlassSurfaceProvider's, else `hybrid` (`liquid` where you tint or tune the glass yourself). */
+  /** Aceite por compatibilidade; sem efeito (já não há vidro). */
   surface?: GlassSurface
   size?: 'sm' | 'md' | 'lg'
-  /** Classes of the selected (resting) pill; its background colour is the lens colour. */
+  /** Classes of the selected (resting) pill; its background colour is the indicator colour. */
   highlightClassName?: string
   className?: string
 }
-
-/** The lens takes the light of a press, not the track under it. */
-const TRACK = { pointerLight: false }
-
-/** Over text the track covers what is behind it as GlassCard does, and the labels are a shade stronger. (Not a track in a colour of yours.) */
-const COVERED = '[[data-glass-over-text]&]:bg-neutral-100/90 [[data-glass-over-text]&]:backdrop-blur-[3px] dark:[[data-glass-over-text]&]:bg-neutral-900/90'
-const LABEL_OVER_TEXT = '[[data-glass-over-text]_&]:not-hover:text-neutral-600 dark:[[data-glass-over-text]_&]:not-hover:text-neutral-300'
 
 const sizes = {
   sm: 'h-7 px-3 text-xs gap-1.5 [&_svg]:size-3.5',
@@ -68,45 +51,76 @@ export function GlassTabs<T extends string>({
   orientation = 'horizontal',
   name,
   size = 'md',
-  surface,
+  surface: _surface,
   highlightClassName,
   className = '',
   ...aria
 }: GlassTabsProps<T>) {
-  // Frosted or hybrid, the track is glass too, and the lens over it bends it.
-  const glass = useGlassSurface(surface, highlightClassName || /(^|\s)!?bg-/.test(className) ? 'liquid' : DEFAULT_SURFACE) // (A track or a highlight in a colour of yours is that of `liquid`.)
-  const frosted = glass !== 'liquid'
-  const highlight = highlightClassName ?? (frosted ? 'bg-black/[0.075] dark:bg-black/[0.34]' : 'bg-white dark:bg-neutral-700')
+  const rootRef = useRef<HTMLDivElement>(null)
   const vertical = orientation === 'vertical'
+  const highlight = highlightClassName ?? 'bg-white shadow-[0_1px_3px_rgb(0_0_0/0.12)] dark:bg-neutral-700'
   const corners = /(^|\s)!?rounded-/.test(className) ? '' : vertical ? stacked[size] : 'rounded-full'
+  const track = /(^|\s)!?bg-/.test(className) ? '' : 'bg-black/[0.05] dark:bg-white/[0.08]'
+  const selectedIndex = options.findIndex((o) => o.value === value)
+
+  const select = (index: number, focus = false) => {
+    const option = options[(index + options.length) % options.length]
+    if (!option) return
+    if (option.value !== value) onValueChange(option.value)
+    if (focus) {
+      rootRef.current
+        ?.querySelectorAll<HTMLElement>('[role="radio"]')
+        [(index + options.length) % options.length]?.focus()
+    }
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const current = selectedIndex >= 0 ? selectedIndex : 0
+    const forward = vertical ? 'ArrowDown' : 'ArrowRight'
+    const back = vertical ? 'ArrowUp' : 'ArrowLeft'
+    if (event.key === forward || event.key === (vertical ? 'ArrowRight' : 'ArrowDown')) {
+      event.preventDefault()
+      select(current + 1, true)
+    } else if (event.key === back || event.key === (vertical ? 'ArrowLeft' : 'ArrowUp')) {
+      event.preventDefault()
+      select(current - 1, true)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      select(0, true)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      select(options.length - 1, true)
+    }
+  }
+
   return (
-    <SegmentedControl<T>
+    <div
+      ref={rootRef}
+      role="radiogroup"
       aria-label={aria['aria-label']}
-      value={value}
-      onValueChange={(next) => {
-        if (next !== null) onValueChange(next)
-      }}
-      orientation={orientation}
-      name={name}
+      aria-orientation={orientation}
+      data-orientation={orientation}
       data-glass-host=""
-      className={`relative isolate inline-flex ${vertical ? 'flex-col items-stretch' : 'items-center'} gap-1 ${corners} ${frosted ? 'bg-white/70 backdrop-blur-md dark:bg-neutral-800/70' : `bg-black/[0.05] dark:bg-white/[0.08] ${/(^|\s)!?bg-/.test(className) ? '' : COVERED}`} p-1 ${className}`}
+      onKeyDown={onKeyDown}
+      className={`relative isolate inline-flex ${vertical ? 'flex-col items-stretch' : 'items-center'} gap-1 ${corners} ${track} p-1 ${className}`}
     >
-      {/* The glass layer must be the host's first child. */}
-      {frosted && <GlassLayer surface={glass} swell={false} optics={TRACK} />}
-      <GlassLens value={value} orientation={orientation} surface={glass} />
-      {options.map((o) => {
+      <GlassLens value={value} orientation={orientation} />
+      {name && <input type="hidden" name={name} value={value ?? ''} />}
+      {options.map((o, i) => {
         const selected = o.value === value
         return (
-          <SegmentedControlItem
+          <button
             key={o.value}
-            value={o.value}
+            type="button"
+            role="radio"
+            aria-checked={selected}
             aria-label={o['aria-label']}
-            className={`relative inline-flex min-w-0 cursor-pointer items-center justify-center rounded-full font-semibold whitespace-nowrap transition-colors duration-200 outline-none [[data-glass-moving]_&]:transition-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] [&_svg]:shrink-0 ${sizes[size]} ${
-              frosted
+            tabIndex={selected || (selectedIndex < 0 && i === 0) ? 0 : -1}
+            onClick={() => select(i)}
+            className={`relative inline-flex min-w-0 cursor-pointer items-center justify-center rounded-full font-semibold whitespace-nowrap transition-colors duration-200 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] [&_svg]:shrink-0 ${sizes[size]} ${
+              selected
                 ? 'text-neutral-900 dark:text-white'
-                : selected
-                ? 'text-neutral-900 dark:text-white [[data-glass-traveling]_&]:text-neutral-500 dark:[[data-glass-traveling]_&]:text-neutral-400'
-                : `text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white ${LABEL_OVER_TEXT}`
+                : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
             }`}
           >
             {selected && (
@@ -117,11 +131,13 @@ export function GlassTabs<T extends string>({
               />
             )}
             {o.icon && <span className="relative z-20 flex">{o.icon}</span>}
-            {o.label !== undefined && o.label !== null && o.label !== '' && <span className="relative z-20 min-w-0 max-w-full truncate">{o.label}</span>}
-          </SegmentedControlItem>
+            {o.label !== undefined && o.label !== null && o.label !== '' && (
+              <span className="relative z-20 min-w-0 max-w-full truncate">{o.label}</span>
+            )}
+          </button>
         )
       })}
-    </SegmentedControl>
+    </div>
   )
 }
 

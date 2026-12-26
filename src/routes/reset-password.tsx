@@ -190,7 +190,7 @@ function ResetPage() {
                 className="space-y-3"
               >
                 <label
-                  className={`flex items-center gap-3 rounded-2xl border px-4 py-3.5 backdrop-blur-md ${
+                  className={`flex items-center gap-3 rounded-2xl border px-4 py-3.5 ${
                     isEmailLocked
                       ? "cursor-not-allowed border-white/10 bg-white/5 opacity-70"
                       : "border-white/15 bg-white/10 focus-within:border-white/40"
@@ -256,7 +256,7 @@ function ResetPage() {
                               setCode(pasted);
                               codeRefs.current[Math.min(pasted.length, 14)]?.focus();
                             }}
-                            className={`h-12 w-full max-w-12 rounded-xl border text-center font-mono text-base font-bold uppercase text-white outline-none backdrop-blur-md transition focus:border-white/60 ${code[i] ? "border-white/35 bg-white/15" : "border-white/15 bg-white/10"}`}
+                            className={`h-12 w-full max-w-12 rounded-xl border text-center font-mono text-base font-bold uppercase text-white outline-none transition focus:border-white/60 ${code[i] ? "border-white/35 bg-white/15" : "border-white/15 bg-white/10"}`}
                           />
                         );
                       })}
@@ -289,7 +289,7 @@ function ResetPage() {
                 onSubmit={onResetPassword}
                 className="space-y-3"
               >
-                <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40">
+                <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 focus-within:border-white/40">
                   <Lock className="size-4.5 shrink-0 text-white/50" />
                   <input
                     type={show ? "text" : "password"}
@@ -311,7 +311,7 @@ function ResetPage() {
                   </button>
                 </label>
 
-                <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40">
+                <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 focus-within:border-white/40">
                   <Lock className="size-4.5 shrink-0 text-white/50" />
                   <input
                     type={show ? "text" : "password"}

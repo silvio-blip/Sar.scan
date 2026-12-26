@@ -31,7 +31,7 @@ export const QueueStatusCard: React.FC<Props> = ({
       initial={{ opacity: 0, y: 10, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -10, scale: 0.98 }}
-      className="w-full rounded-2xl border border-primary/25 bg-primary/5 dark:bg-primary/10 p-4 shadow-lg backdrop-blur-md space-y-3"
+      className="w-full rounded-2xl border border-primary/25 bg-primary/5 dark:bg-primary/10 p-4 shadow-lg space-y-3"
     >
       {/* Header com badges */}
       <div className="flex items-center justify-between gap-2">

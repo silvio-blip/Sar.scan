@@ -1,16 +1,15 @@
 'use client'
 
-// Behaviour (role, keyboard, the hidden input a form reads) comes from UI SDK's switch.
-// Needs @ui-sdk/core and @ui-sdk/react.
+// Switch leve (sem Liquid Glass/WebGL): track sólido, knob branco que desliza
+// com spring, incha ao pressionar, arrastar segue o dedo e um flick decide.
+// Mesma geometria/props de antes. `refraction` é aceite sem efeito;
+// `lensScale` controla o inchaço ao pressionar (amortecido) e `knobBounce`
+// o bounce da spring.
 
-import { Switch as SwitchControl } from '@ui-sdk/react/switch'
-import { useId, useRef, type PointerEvent } from 'react'
+import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react'
 
-import { drawTrack, scaleOptics } from './glass/draw'
-import { PRESS, pressedLens, saturate, sliderOptics, stepSpring, type Spring } from './glass/physics'
-import { glassTokens } from './glass/tokens'
-import { useGlassCanvas } from './glass/useGlassCanvas'
-import { focusRing, useSyncedState, type Theme } from './shared'
+type Theme = 'light' | 'dark'
 
 export type SwitchProps = {
   checked?: boolean
@@ -25,20 +24,21 @@ export type SwitchProps = {
   disabled?: boolean
   /** Submits with the form around it under this name while on. */
   name?: string
-  /** Pressed lens size relative to the resting knob. */
+  /** Pressed knob size relative to the resting knob (damped: the knob stays in the track). */
   lensScale?: number
+  /** Aceite por compatibilidade; sem efeito (já não há vidro). */
   refraction?: number
   knobBounce?: number
 }
 
-// Design units: a 60-unit-tall track with a 51-unit frosted knob (iOS proportions).
+// Design units: a 60-unit-tall track with a 51-unit knob (iOS proportions).
 const TRACK = { w: 137, h: 60 }
 const KNOB = { w: 81, h: 51 }
 const PAD = (TRACK.h - KNOB.h) / 2
-const MARGIN = { x: 60, top: 50, bottom: 130 }
 const heights = { sm: 22, md: 28, lg: 36 }
 /** A flick: let go while the knob still moves at least `speed` px per ms (over the last `window` ms), and it goes the way it was flicked. */
 const FLICK = { speed: 0.11, window: 80 }
+const ACCENT = '#3291FF'
 
 export function Switch({
   checked = false,
@@ -52,80 +52,55 @@ export function Switch({
   disabled = false,
   name,
   lensScale = 1.55,
-  refraction = 26,
+  refraction: _refraction,
   knobBounce = 0.3,
 }: SwitchProps) {
   const id = useId()
-  const [on, setOn] = useSyncedState(checked, onChange)
+  // Espelha a prop mas continua interativo sem handler, como antes.
+  const [on, setOnState] = useState(checked)
+  useEffect(() => setOnState(checked), [checked])
+  const setOn = (next: boolean) => {
+    setOnState(next)
+    onChange?.(next)
+  }
+
   const unit = heights[size] / TRACK.h
   const w = TRACK.w * unit
   const h = TRACK.h * unit
-  const travel = TRACK.w - KNOB.w - PAD * 2
+  const travel = (TRACK.w - KNOB.w - PAD * 2) * unit
+  const reduced = useReducedMotion()
 
-  const sim = useRef({
-    pos: { x: on ? 1 : 0, v: 0 } as Spring,
-    press: { x: 0, v: 0 } as Spring,
-    pressed: false,
-    dragPos: null as number | null,
-  })
-  // One pointer at a time (a second finger changes nothing), and where it has been lately: a flick toggles whatever the knob's place.
+  const pos = useMotionValue(on ? 1 : 0)
+  const knobX = useTransform(pos, (v) => v * travel)
+  const fillOpacity = useTransform(pos, (v) => Math.max(0, Math.min(1, v)))
+  const [pressed, setPressed] = useState(false)
+  const dragging = useRef(false)
   const drag = useRef<{ id: number; startX: number; startPos: number; moved: boolean; trail: { x: number; t: number }[] } | null>(null)
   const pointerToggled = useRef(false)
 
-  const { canvasRef, failed } = useGlassCanvas({
-    width: (TRACK.w + MARGIN.x * 2) * unit,
-    height: (TRACK.h + MARGIN.top + MARGIN.bottom) * unit,
-    unit,
-    cursorLight: true,
-    step(dt, reduced) {
-      const s = sim.current
-      const target = s.dragPos ?? (on ? 1 : 0)
-      if (reduced) {
-        s.pos = { x: target, v: 0 }
-        s.press = { x: s.pressed ? 1 : 0, v: 0 }
-        return false
-      }
-      // The knob swells into the clear lens while it crosses the track, then settles.
-      const travelling = s.dragPos === null && Math.abs(s.pos.x - target) > 0.08
-      const a = s.dragPos !== null ? stepSpring(s.pos, target, 40, 1, dt) : stepSpring(s.pos, target, 15, 1 - knobBounce, dt)
-      const b = stepSpring(s.press, s.pressed || travelling ? 1 : 0, PRESS.omega, PRESS.zeta, dt)
-      return a || b
-    },
-    draw(bg, _fg, tokens, _theme, paint = (painter, values) => void painter(bg, values)) {
-      const s = sim.current
-      paint(drawTrack, {
-        x: MARGIN.x * unit,
-        y: (MARGIN.top + TRACK.h / 2) * unit,
-        length: w,
-        height: h,
-        fillEnd: (MARGIN.x + TRACK.w) * unit,
-        track: tokens.track,
-        accent: color ?? tokens.accent,
-        fillOpacity: saturate(s.pos.x),
-      })
-      const k = (KNOB.h * lensScale) / 120
-      const o = { ...scaleOptics(sliderOptics, k), refraction, cornerRadius: 999 }
-      const lens = pressedLens(s.press.x, KNOB, { w: KNOB.w * lensScale, h: KNOB.h * lensScale }, 1, o)
-      return {
-        ...lens,
-        x: MARGIN.x + PAD + KNOB.w / 2 + s.pos.x * travel,
-        y: MARGIN.top + TRACK.h / 2,
-        stretchX: 1,
-        stretchY: 1,
-        shiftX: 0,
-        // The resting knob stays a white pill in both themes.
-        frostCenter: '#ffffff',
-        frostEdge: '#e9ebef',
-      }
-    },
-  })
+  // Spring para o destino sempre que o estado muda (não a meio de um drag).
+  useEffect(() => {
+    if (dragging.current) return
+    if (reduced) {
+      pos.set(on ? 1 : 0)
+      return
+    }
+    const controls = animate(pos, on ? 1 : 0, {
+      type: 'spring',
+      stiffness: 420,
+      damping: 30 - Math.max(0, Math.min(0.6, knobBounce)) * 14,
+      mass: 0.9,
+    })
+    return () => controls.stop()
+  }, [on, pos, reduced, knobBounce])
 
   const localX = (e: PointerEvent<HTMLButtonElement>) => e.clientX - e.currentTarget.getBoundingClientRect().left
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
     if (disabled || e.button !== 0 || drag.current) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    sim.current.pressed = true
-    drag.current = { id: e.pointerId, startX: localX(e), startPos: on ? 1 : 0, moved: false, trail: [{ x: localX(e), t: e.timeStamp }] }
+    setPressed(true)
+    dragging.current = true
+    drag.current = { id: e.pointerId, startX: localX(e), startPos: pos.get(), moved: false, trail: [{ x: localX(e), t: e.timeStamp }] }
   }
   const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
     const d = drag.current
@@ -135,71 +110,79 @@ export function Switch({
     const dx = localX(e) - d.startX
     if (!d.moved && Math.abs(dx) < 3) return
     d.moved = true
-    sim.current.dragPos = saturate(d.startPos + dx / (travel * unit))
+    pos.set(Math.max(0, Math.min(1, d.startPos + dx / travel)))
   }
   const onPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
     const d = drag.current
     if (d && e.pointerId !== d.id) return
     drag.current = null
-    const s = sim.current
-    s.pressed = false
-    if (!d) return
-    // A disabled switch or a gesture taken by the browser must not toggle.
-    if (disabled || e.type === 'pointercancel') {
-      s.dragPos = null
+    dragging.current = false
+    setPressed(false)
+    if (!d || disabled || e.type === 'pointercancel') {
+      // Volta ao estado atual.
+      if (!reduced) animate(pos, on ? 1 : 0, { type: 'spring', stiffness: 420, damping: 28 })
+      else pos.set(on ? 1 : 0)
       return
     }
     const first = d.trail[0]
     const span = e.timeStamp - first.t
     const speed = span > 0 && span <= FLICK.window * 2 ? (localX(e) - first.x) / span : 0
-    const next = !d.moved ? !on : Math.abs(speed) >= FLICK.speed ? speed > 0 : (s.dragPos ?? 0) > 0.5
-    s.dragPos = null
+    const next = !d.moved ? !on : Math.abs(speed) >= FLICK.speed ? speed > 0 : pos.get() > 0.5
     pointerToggled.current = true
+    if (next === on) {
+      // Arrastou mas voltou ao mesmo estado: spring de volta.
+      if (!reduced) animate(pos, on ? 1 : 0, { type: 'spring', stiffness: 420, damping: 24 })
+      else pos.set(on ? 1 : 0)
+    }
     setOn(next)
   }
 
+  const pressScale = 1 + Math.max(0, Math.min(0.55, lensScale - 1)) * 0.3
   const control = (
-    <SwitchControl
+    <>
+    <button
       id={id}
-      checked={on}
-      // Pointer presses toggle on pointerup; keyboard and label clicks only arrive here.
-      onCheckedChange={(next, details) => {
-        if (!pointerToggled.current) return setOn(next)
-        pointerToggled.current = false
-        details.cancel()
-      }}
+      type="button"
+      role="switch"
+      aria-checked={on}
       disabled={disabled}
-      name={name}
+      onClick={() => {
+        // Pointer presses toggle on pointerup; keyboard and label clicks only arrive here.
+        if (pointerToggled.current) {
+          pointerToggled.current = false
+          return
+        }
+        if (!disabled) setOn(!on)
+      }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      className={`relative shrink-0 cursor-pointer touch-none rounded-full disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
+      className="relative shrink-0 cursor-pointer touch-none rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3291FF] disabled:cursor-not-allowed disabled:opacity-40"
       style={{ width: w, height: h }}
     >
-      <canvas
-        ref={canvasRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute"
+      <span aria-hidden className="absolute inset-0 overflow-hidden rounded-full bg-[#c6c5c9] shadow-[inset_0_1px_3px_rgb(0_0_0/0.15)] dark:bg-[#34353b]">
+        <motion.span
+          className="absolute inset-0 rounded-full"
+          style={{ background: color ?? ACCENT, opacity: fillOpacity }}
+        />
+      </span>
+      <motion.span
+        aria-hidden
+        className="absolute rounded-full border border-black/[0.04] bg-white shadow-[0_1px_2px_rgb(0_0_0/0.18),0_3px_8px_rgb(0_0_0/0.14)]"
         style={{
-          left: -MARGIN.x * unit,
-          top: -MARGIN.top * unit,
-          width: (TRACK.w + MARGIN.x * 2) * unit,
-          height: (TRACK.h + MARGIN.top + MARGIN.bottom) * unit,
-          visibility: failed ? 'hidden' : undefined,
+          left: PAD * unit,
+          top: PAD * unit,
+          width: KNOB.w * unit,
+          height: KNOB.h * unit,
+          x: knobX,
         }}
+        animate={{ scale: pressed && !reduced ? pressScale : 1 }}
+        transition={{ type: 'spring', stiffness: 500, damping: 26 }}
       />
-      {/* Without WebGL2: the same track and knob in plain CSS. */}
-      {failed && (
-        <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-full bg-[#c6c5c9] dark:bg-[#34353b]">
-          <span className="absolute inset-0 motion-safe:transition-opacity motion-safe:duration-200" style={{ background: color ?? glassTokens.light.accent, opacity: on ? 1 : 0 }} />
-          <span
-            className="absolute rounded-full border border-transparent bg-white motion-safe:transition-transform motion-safe:duration-200"
-            style={{ left: PAD * unit, top: PAD * unit, width: KNOB.w * unit, height: KNOB.h * unit, transform: `translateX(${on ? travel * unit : 0}px)` }}
-          />
-        </span>
-      )}
-    </SwitchControl>
+    </button>
+    {name && <input type="checkbox" name={name} checked={on} readOnly className="hidden" tabIndex={-1} aria-hidden />}
+    </>
   )
 
   if (!label) return <span data-theme={theme} className="inline-flex">{control}</span>

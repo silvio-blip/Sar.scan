@@ -219,7 +219,7 @@ function LoginPage() {
                 className="w-full overflow-hidden"
               >
                 <div className="space-y-3 pt-4">
-                  <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40">
+                  <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 focus-within:border-white/40">
                     <Mail className="size-4.5 shrink-0 text-white/50" />
                     <input
                       type="email"
@@ -231,7 +231,7 @@ function LoginPage() {
                       className="w-full min-w-0 bg-transparent text-sm font-medium text-white outline-none placeholder:text-white/40"
                     />
                   </label>
-                  <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md focus-within:border-white/40">
+                  <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 focus-within:border-white/40">
                     <Lock className="size-4.5 shrink-0 text-white/50" />
                     <input
                       type={show ? "text" : "password"}

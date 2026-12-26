@@ -257,7 +257,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
 
               {/* Status se foto foi personalizada */}
               {photoUrl && (
-                <div className="absolute top-4 left-4 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600/90 text-white text-[10px] font-black uppercase tracking-wider shadow-md backdrop-blur-sm">
+                <div className="absolute top-4 left-4 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600/90 text-white text-[10px] font-black uppercase tracking-wider shadow-md">
                   <span className="size-1.5 rounded-full bg-white animate-pulse" />
                   {t("common.success")}
                 </div>

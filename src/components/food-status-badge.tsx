@@ -20,7 +20,7 @@ export function FoodDetectionStatusBadge({ status, scanning }: Props) {
   return (
     <div className="absolute top-3.5 left-3.5 z-30 pointer-events-none">
       <div
-        className={`relative flex items-center justify-center p-1 rounded-full backdrop-blur-md border transition-all duration-300 ${
+        className={`relative flex items-center justify-center p-1 rounded-full border transition-all duration-300 ${
           isFoodDetected
             ? "bg-emerald-950/70 border-emerald-400/40 shadow-[0_0_8px_rgba(16,185,129,0.5)]"
             : "bg-zinc-950/40 border-transparent "

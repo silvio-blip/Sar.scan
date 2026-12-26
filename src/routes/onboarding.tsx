@@ -417,7 +417,7 @@ function OnboardingPage() {
       {/* Celebration Modal */}
       <AnimatePresence>
         {showCelebration && (
-          <div className="fixed inset-0 bg-background/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-background/80 z-50 flex items-center justify-center p-4">
             <motion.div
               initial={{ scale: 0.92, opacity: 0, y: 15 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}

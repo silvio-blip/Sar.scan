@@ -12,7 +12,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from "@/components/liquid-glass/glass-popup";
 import { GlassSlideToConfirm } from "@/components/liquid-glass/glass-slide-to-confirm";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 
@@ -90,7 +89,7 @@ export function GlassGrowModal({
   closeOutside = false,
   children,
 }: Props) {
-  const popup = useGlassPopup({ opening: "grow", tempo: "quick", surface: "liquid" });
+  const [flip, setFlip] = useState<string>("none");
   const [phase, setPhase] = useState<"closed" | "open" | "closing">(
     open ? "open" : "closed",
   );
@@ -146,6 +145,14 @@ export function GlassGrowModal({
     if (phase !== "open") return;
     previouslyFocusedRef.current = document.activeElement;
     const raf = requestAnimationFrame(() => {
+      const el = panelRef.current; const seed = anchorRect;
+      if (el && seed) { const r = el.getBoundingClientRect();
+        const dx = seed.left + seed.width/2 - (r.left + r.width/2);
+        const dy = seed.top + seed.height/2 - (r.top + r.height/2);
+        const sc = Math.max(0.12, Math.min(seed.width/r.width, seed.height/r.height));
+        setFlip(`translate3d(${dx}px,${dy}px,0) scale(${sc})`);
+        requestAnimationFrame(()=>requestAnimationFrame(()=>setFlip("none")));
+      }
       setEntered(true);
       panelRef.current?.focus({ preventScroll: true });
     });
@@ -177,12 +184,9 @@ export function GlassGrowModal({
       }
       if (!externalCloseRef.current) onCloseRef.current();
     };
-    const panel = panelRef.current;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const off = panel?.hasAttribute("data-glass-off") ?? false;
-    const hold = panel?.querySelector<HTMLElement>("[data-glass-hold]");
-    const animations = hold?.getAnimations() ?? [];
-    const fallback = reduced ? 80 : off ? 240 : animations.length ? 1000 : 560;
+    const animations: Animation[] = [];
+    const fallback = reduced ? 80 : 340;
     const timer = window.setTimeout(finish, fallback);
     if (animations.length && !reduced) {
       Promise.all(animations.map((a) => a.finished.catch(() => undefined))).then(
@@ -303,39 +307,6 @@ export function GlassGrowModal({
           shown ? "opacity-100" : "opacity-0"
         }`}
       />
-      {settled && (
-        <div
-          aria-hidden="true"
-          data-glass-skip=""
-          className="pointer-events-none absolute inset-0 z-10 backdrop-blur-[14px] backdrop-saturate-125 animate-in fade-in duration-200 motion-reduce:animate-none"
-        />
-      )}
-
-      {/* Âncora invisível: nasce por CIMA do card clicado (z-30, acima do véu
-          e de todos os cards da página). Só o canvas do vidro se vê, a abrir
-          para a frente até ao painel e a encolher de volta para cá. */}
-      <div
-          aria-hidden
-          className="pointer-events-none fixed z-30 rounded-[24px]"
-          style={
-            seed
-              ? {
-                  left: seed.left,
-                  top: seed.top,
-                  width: seed.width,
-                  height: seed.height,
-                }
-              : {
-                  left: "calc(50% - 74px)",
-                  top: "calc(50% - 26px)",
-                  width: 148,
-                  height: 52,
-                }
-          }
-        >
-          <GlassPopupAnchor popup={popup} />
-        </div>
-
       <div
         ref={panelRef}
         tabIndex={-1}
@@ -345,7 +316,9 @@ export function GlassGrowModal({
         className={`relative z-40 flex max-h-[calc(100dvh-7rem)] w-full flex-col border-0 bg-transparent shadow-none outline-none ${panelClassName}`}
         style={
           {
-            transform: `translate3d(${panelShift.x}px, ${panelShift.y}px, 0)`,
+            transform: effectivePhase === "closing" && anchorRect && panelRef.current ? (()=>{const r=panelRef.current!.getBoundingClientRect();const dx=anchorRect.left+anchorRect.width/2-(r.left+r.width/2);const dy=anchorRect.top+anchorRect.height/2-(r.top+r.height/2);const sc=Math.max(0.12,Math.min(anchorRect.width/r.width,anchorRect.height/r.height));return `translate3d(${dx}px,${dy}px,0) scale(${sc})`;})() : flip,
+            transition: "transform 340ms cubic-bezier(.32,.72,0,1), opacity 220ms ease",
+            opacity: shown || effectivePhase === "open" ? 1 : 0,
             willChange: settled && effectivePhase === "open" ? "auto" : "transform", // GPU só durante o grow/fecho
             background: "transparent",
             border: "none",
@@ -354,12 +327,11 @@ export function GlassGrowModal({
           } as CSSProperties
         }
       >
-        <GlassPopupSurface popup={popup} />
         <div
           data-glass-list-root=""
           data-glass-list=""
           data-variant={variant}
-          className={`glass-grow-content no-scrollbar relative min-h-0 overflow-y-auto overscroll-contain border-0 bg-transparent ${contentClassName}`}
+          className={`glass-grow-content no-scrollbar relative min-h-0 overflow-y-auto overscroll-contain border-0 bg-white shadow-[0_24px_70px_rgba(0,0,0,0.22)] ${contentClassName}`}
           style={{ borderRadius: "inherit" }}
         >
           <div className="glass-grow-inner" data-in="true" data-phase={effectivePhase}>
@@ -372,7 +344,7 @@ export function GlassGrowModal({
               type="button"
               aria-label={closeLabel}
               onClick={requestClose}
-              className="absolute right-4 top-4 z-30 flex size-8 items-center justify-center rounded-full bg-white/70 text-black/60 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-sm transition-colors hover:text-black"
+              className="absolute right-4 top-4 z-30 flex size-8 items-center justify-center rounded-full bg-white/70 text-black/60 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-colors hover:text-black"
             >
               <X className="size-4" />
             </button>

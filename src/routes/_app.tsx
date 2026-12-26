@@ -439,7 +439,7 @@ function AppLayout() {
     const start = idle(next);
     // Aquecer o vidro do popup (parse/compile WebGL) em idle: o 1.º modal
     // abre sem pagar esse custo no clique.
-    const warm = idle(() => { import("@/components/liquid-glass/glass-popup"); import("@/components/liquid-glass/glass-layer").catch(() => {}); import("@/components/liquid-glass/glass-slide-to-confirm").catch(() => {}); import("@/components/liquid-glass/glass-button").catch(() => {}); import("@/components/glass-grow-modal").catch(() => {}); });
+    const warm = idle(() => { import("@/components/liquid-glass/glass-popup"); import("@/components/liquid-glass/glass-slide-to-confirm").catch(() => {}); import("@/components/liquid-glass/glass-button").catch(() => {}); import("@/components/glass-grow-modal").catch(() => {}); });
     return () => {
       cancelled = true;
       if (ric) { (window as any).cancelIdleCallback?.(start); (window as any).cancelIdleCallback?.(warm); }
@@ -519,7 +519,7 @@ function AppLayout() {
       >
         {/* Fundo + blur ATRÁS da barra, fora do wrapper que escala (não
             encolhe nem se mexe com o scrub) e a cobrir até à borda
-            inferior do ecrã: backdrop-blur mascarado em gradiente suave
+            inferior do ecrã: mascarado em gradiente suave
             a subir um pouco acima da cápsula + fundo da página a entrar
             em gradiente até ficar sólido junto ao fundo — ao agrupar,
             arrastar a bolha ou animar, nunca aparece conteúdo por baixo

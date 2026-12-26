@@ -896,7 +896,7 @@ export function PageElastic({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.18, ease: "easeOut" }}
-            className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[min(100%,100dvh)] overflow-hidden bg-white/[0.92] backdrop-blur-[3px]"
+            className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[min(100%,100dvh)] overflow-hidden bg-white/[0.92]"
           >
             <RoutePageSkeleton pathname={resetKey} className="h-full" />
           </motion.div>

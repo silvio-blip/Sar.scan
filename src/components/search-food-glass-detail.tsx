@@ -311,7 +311,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
             )}
 
             {photoUrl && (
-              <div className="absolute left-4 top-4 z-20 flex items-center gap-1.5 rounded-full bg-primary/90 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white shadow-md backdrop-blur-sm">
+              <div className="absolute left-4 top-4 z-20 flex items-center gap-1.5 rounded-full bg-primary/90 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white shadow-md">
                 <span className="size-1.5 animate-pulse rounded-full bg-white" />
                 {t("common.success")}
               </div>

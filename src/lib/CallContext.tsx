@@ -871,7 +871,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       {/* Browser Call Block Dialog */}
       <Dialog open={showBrowserCallBlockDialog} onOpenChange={setShowBrowserCallBlockDialog}>
-        <DialogContent className="bg-zinc-950/98 border-transparent text-white max-w-[340px] rounded-[32px] p-6 flex flex-col items-center gap-4 text-center shadow-2xl backdrop-blur-2xl">
+        <DialogContent className="bg-zinc-950/98 border-transparent text-white max-w-[340px] rounded-[32px] p-6 flex flex-col items-center gap-4 text-center shadow-2xl">
           <DialogHeader className="sr-only">
             <DialogTitle>Funcionalidade de Chamada Bloqueada</DialogTitle>
           </DialogHeader>

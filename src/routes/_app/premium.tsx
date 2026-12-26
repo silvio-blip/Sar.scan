@@ -1090,7 +1090,7 @@ export function PremiumPage() {
             </p>
 
             {/* List of perks for the plan */}
-            <div className="mb-6 w-full space-y-2.5 rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md p-4 text-left">
+            <div className="mb-6 w-full space-y-2.5 rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] p-4 text-left">
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                 {t("shop.planPerksTitle")}
               </p>
@@ -1106,7 +1106,7 @@ export function PremiumPage() {
             </div>
 
             <div className="mb-8 w-full">
-              <div className="flex items-center justify-between rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md p-4">
+              <div className="flex items-center justify-between rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] p-4">
                 <div className="text-left">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
                     {t("shop.totalToday")}
@@ -1214,7 +1214,7 @@ export function PremiumPage() {
                     initial={{ x: -20, opacity: 0 }}
                     animate={{ x: 0, opacity: 1 }}
                     transition={{ delay: 0.5 + i * 0.1 }}
-                    className="flex items-center gap-3 rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md p-3.5"
+                    className="flex items-center gap-3 rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] p-3.5"
                   >
                     <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                       <item.icon className="size-4" />
@@ -1279,14 +1279,14 @@ export function PremiumPage() {
             </p>
 
             <div className="mb-8 w-full">
-              <div className="flex items-center gap-3.5 rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md p-4 text-left">
+              <div className="flex items-center gap-3.5 rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] p-4 text-left">
                 <ShieldQuestion className="size-5 shrink-0 text-neutral-900" />
                 <div className="text-xs">
                   <p className="mb-0.5 text-sm font-semibold text-neutral-900">{t("shop.planDoubt")}</p>
                   <p className="text-[13px] leading-relaxed text-black/55">{t("shop.planDoubtDesc")}</p>
                 </div>
               </div>
-              <div className="flex items-center gap-3.5 rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md p-4 text-left">
+              <div className="flex items-center gap-3.5 rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] p-4 text-left">
                 <CreditCard className="size-5 shrink-0 text-neutral-900" />
                 <div className="text-xs">
                   <p className="mb-0.5 text-sm font-semibold text-neutral-900">{t("shop.cardIssue")}</p>

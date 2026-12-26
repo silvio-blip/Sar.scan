@@ -75,7 +75,7 @@ export function IntroAnimation({ onDone }: { onDone: () => void }) {
                 "--startY": item.startY,
               } as React.CSSProperties
             }
-            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-5 py-3 rounded-2xl bg-white/5 backdrop-blur-xl text-white/90 text-sm font-semibold shadow-2xl"
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-5 py-3 rounded-2xl bg-white/5 text-white/90 text-sm font-semibold shadow-2xl"
           >
             {item.text}
           </div>
@@ -94,7 +94,7 @@ export function IntroAnimation({ onDone }: { onDone: () => void }) {
             "--startY": "100px",
           } as React.CSSProperties
         }
-        className="relative z-10 flex flex-col items-center gap-4 p-8 rounded-[36px] bg-white/10 dark:bg-zinc-900/80 backdrop-blur-2xl shadow-[0_25px_60px_rgba(0,0,0,0.8)] text-center max-w-sm mx-4"
+        className="relative z-10 flex flex-col items-center gap-4 p-8 rounded-[36px] bg-white/10 dark:bg-zinc-900/80 shadow-[0_25px_60px_rgba(0,0,0,0.8)] text-center max-w-sm mx-4"
       >
         <div className="size-20 rounded-2xl bg-emerald-500 flex items-center justify-center shadow-[0_0_30px_rgba(16,185,129,0.5)]">
           <span className="text-4xl font-black text-white">s</span>

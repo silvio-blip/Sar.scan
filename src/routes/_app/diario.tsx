@@ -107,7 +107,7 @@ function DiarioSummarySkeleton() {
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="mx-1 flex flex-col items-center gap-1 rounded-[20px] bg-white/55 px-2 py-3 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md"
+              className="mx-1 flex flex-col items-center gap-1 rounded-[20px] bg-white/55 px-2 py-3 shadow-[0_6px_18px_rgba(0,0,0,0.06)]"
             >
               <SkeletonBlock className="h-3 w-10 rounded-full" tone="soft" />
               <SkeletonBlock
@@ -420,7 +420,7 @@ export function DiarioPage() {
               color: "text-black",
             },
           ].map((m) => (
-            <div key={m.l} className="mx-1 flex flex-col items-center gap-1 rounded-[20px] px-2 py-3 bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md transition-transform duration-300 hover:-translate-y-0.5">
+            <div key={m.l} className="mx-1 flex flex-col items-center gap-1 rounded-[20px] px-2 py-3 bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-300 hover:-translate-y-0.5">
               <div className="text-xs font-semibold uppercase tracking-wide text-black/55">
                 {m.l}
               </div>
@@ -510,7 +510,7 @@ export function DiarioPage() {
               </div>
 
               {getFeedbackForEntry(open.id) && (
-                <div className="rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md p-4 space-y-2">
+                <div className="rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] p-4 space-y-2">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 text-sm font-semibold text-primary">
                       <Sparkles className="size-4 shrink-0" /> {t("home.tipOfDay")}
@@ -551,7 +551,7 @@ export function DiarioPage() {
                 ].map(([k, v, u]) => (
                   <div
                     key={String(k)}
-                    className="rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] backdrop-blur-md p-4 text-center transition-transform duration-300 hover:-translate-y-0.5"
+                    className="rounded-[20px] bg-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.06)] p-4 text-center transition-transform duration-300 hover:-translate-y-0.5"
                   >
                     <div className="text-2xl font-bold text-black tracking-tight">
                       <CountUp value={Number(v)} />

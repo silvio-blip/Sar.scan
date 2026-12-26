@@ -223,7 +223,7 @@ function AdminPage() {
   return (
     <div className="min-h-screen bg-background text-foreground pb-20">
       {/* Premium Sticky Header */}
-      <header className="bg-card/90 backdrop-blur-md border-b border-border/50 sticky top-0 z-50 px-5 py-4 flex items-center gap-4 shadow-sm">
+      <header className="bg-card/90 border-b border-border/50 sticky top-0 z-50 px-5 py-4 flex items-center gap-4 shadow-sm">
         <Link
           to="/perfil"
           className="size-10 rounded-full bg-secondary hover:bg-muted flex items-center justify-center transition-colors shrink-0"

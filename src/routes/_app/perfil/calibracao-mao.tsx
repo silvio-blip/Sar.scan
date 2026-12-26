@@ -612,7 +612,7 @@ export function CalibracaoMaoPage() {
 
               {/* Grid / Overlay Guia */}
               <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-4 sm:p-5">
-                <div className="rounded-full border border-white/10 bg-black/55 px-4 py-2.5 text-center text-[13px] font-medium text-white backdrop-blur-xl">
+                <div className="rounded-full border border-white/10 bg-black/55 px-4 py-2.5 text-center text-[13px] font-medium text-white">
                   {t("calibration.cameraGuide")}
                 </div>
 
@@ -641,7 +641,7 @@ export function CalibracaoMaoPage() {
 
                   <button
                     onClick={takePhoto}
-                    className="pointer-events-auto flex size-[72px] items-center justify-center rounded-full border-4 border-white bg-black/20 shadow-xl backdrop-blur-sm transition-transform active:scale-90"
+                    className="pointer-events-auto flex size-[72px] items-center justify-center rounded-full border-4 border-white bg-black/20 shadow-xl transition-transform active:scale-90"
                   >
                     <div className="size-[54px] rounded-full bg-white" />
                   </button>
@@ -852,7 +852,7 @@ export function CalibracaoMaoPage() {
                     className="w-full h-full object-cover opacity-80"
                   />
                   <div className="absolute inset-x-0 bottom-0 flex items-end p-2.5">
-                    <span className="text-[10px] sm:text-[11px] font-bold text-white flex items-center gap-1.5 bg-black/60 backdrop-blur-md px-2 py-0.5 rounded-lg border border-white/10">
+                    <span className="text-[10px] sm:text-[11px] font-bold text-white flex items-center gap-1.5 bg-black/60 px-2 py-0.5 rounded-lg border border-white/10">
                       <Camera className="size-3 text-destructive" />{" "}
                       {t("calibration.analyzedPhoto")}
                     </span>
