@@ -89,7 +89,7 @@ const sizes: Record<GlassInputSize, { h: number; pad: number; text: string; icon
  * The shake of a value that fails its check: these steps of `translateX` (px) in this long (ms),
  * each step on this curve (motion's easeIn). Lué Studio's numbers: do not tune them casually.
  */
-export const INPUT_SHAKE = { x: [0, -2, 2, -2, 2, 0], ms: 200, ease: 'cubic-bezier(.42,0,1,1)' }
+export const INPUT_SHAKE = { x: [0, -2, 2, -2, 2, 0], ms: 170, ease: 'cubic-bezier(.42,0,1,1)' }
 
 /**
  * GlassInputError's pill. It comes in from `from` on a spring (motion's `bounce` and
@@ -98,9 +98,9 @@ export const INPUT_SHAKE = { x: [0, -2, 2, -2, 2, 0], ms: 200, ease: 'cubic-bezi
  */
 export const INPUT_ERROR = {
   from: { y: 20, scale: 0.9, blur: 4 },
-  spring: { bounce: 0.2, visualDuration: 0.2 },
+  spring: { bounce: 0.2, visualDuration: 0.17 },
   hideAfter: 2000,
-  leave: { y: -20, scale: 1.4, blur: 12, ms: 300, ease: 'cubic-bezier(0,0,.58,1)' },
+  leave: { y: -20, scale: 1.4, blur: 12, ms: 240, ease: 'cubic-bezier(0,0,.58,1)' },
 }
 
 /** motion's spring for `bounce` and `visualDuration`, as a Web Animations `linear()` curve. */
@@ -292,7 +292,7 @@ export function GlassInput({
           {/* Espaço do botão de limpar, a abrir/fechar com spring-ish. */}
           <span
             aria-hidden
-            className="-ml-2 shrink-0 transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none"
+            className="-ml-2 shrink-0 transition-[width] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none"
             style={{ width: out ? Math.max(0, clearSize + 6 - s.pad) : 0 }}
           />
           <button
@@ -302,7 +302,7 @@ export function GlassInput({
             tabIndex={out ? 0 : -1}
             onClick={clear}
             style={{ width: clearSize, height: clearSize, right: 6 }}
-            className={`absolute top-1/2 grid -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-black/[0.05] text-neutral-600 transition-[opacity,scale,background-color] duration-300 ease-[cubic-bezier(.2,1.3,.3,1)] outline-none hover:bg-black/[0.09] focus-visible:ring-2 focus-visible:ring-[#3291FF] dark:bg-white/10 dark:text-neutral-300 dark:hover:bg-white/[0.16] ${
+            className={`absolute top-1/2 grid -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-black/[0.05] text-neutral-600 transition-[opacity,scale,background-color] duration-200 ease-[cubic-bezier(.2,1.3,.3,1)] outline-none hover:bg-black/[0.09] focus-visible:ring-2 focus-visible:ring-[#3291FF] dark:bg-white/10 dark:text-neutral-300 dark:hover:bg-white/[0.16] ${
               out ? 'scale-100 opacity-100' : 'pointer-events-none scale-50 opacity-0 motion-reduce:scale-100'
             }`}
           >

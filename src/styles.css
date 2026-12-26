@@ -123,7 +123,7 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: auto; /* optimizeLegibility força kerning/ligaduras em todo o texto: caro em Android fraco */
-    overscroll-behavior-y: none;
+    overscroll-behavior: none;
     touch-action: manipulation;
     /* Zero overflow horizontal em qualquer ecrã (clip não quebra sticky). */
     overflow-x: clip;
@@ -281,8 +281,8 @@
   .ios-large-title { font-size: 2.125rem; line-height: 1.08; font-weight: 800; letter-spacing: -0.035em; }
   .ios-title { font-size: 1.375rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.03em; }
   .section-label { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: oklch(0 0 0 / 45%); }
-  .pressable { transition: transform .18s cubic-bezier(.32,.72,0,1), opacity .18s; }
-  .pressable:active { transform: scale(.97); opacity: .85; }
+  .pressable { transition: transform .14s cubic-bezier(.32,.72,0,1), opacity .14s; }
+  .pressable:active { transform: scale(1.02, .955); opacity: .9; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
   .no-scrollbar { scrollbar-width: none; }
   .content-auto-msg {
@@ -304,14 +304,14 @@
 }
 .skeleton-shimmer {
   background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,0.95) 50%, transparent 70%);
-  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  animation: skeleton-shimmer 1.15s ease-in-out infinite;
   will-change: transform;
 }
 @keyframes skeleton-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
 }
-.skeleton-pulse { animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.skeleton-pulse { animation: skeleton-pulse 1.15s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .skeleton-shimmer, .skeleton-pulse { animation: none; }
 }
@@ -326,8 +326,8 @@
 .search-card-in, .scroll-card-in {
   position: relative;
   transform-origin: center;
-  opacity: .38;
-  transform: translate3d(0, 0, 0) scale3d(1.1, 1.1, 1);
+  opacity: .5;
+  transform: translate3d(0, 0, 0) scale3d(.985, 1.07, 1);
   backface-visibility: hidden;
   /* Scrubbed pelo scroll (scroll-card-life.ts escreve transform/opacity
      por frame conforme a posição): SEM transição por tempo, senão a
@@ -338,8 +338,8 @@
   transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   z-index: 1;
 }
-.search-card-in.is-out-top, .scroll-card-in.is-out-top { opacity: .38; transform: translate3d(0, 0, 0) scale3d(.94, .94, 1); }
-.search-card-in.is-out-bottom, .scroll-card-in.is-out-bottom { opacity: .38; transform: translate3d(0, 0, 0) scale3d(1.1, 1.1, 1); }
+.search-card-in.is-out-top, .scroll-card-in.is-out-top { opacity: .38; transform: translate3d(0, 0, 0) scale3d(1.015, .94, 1); }
+.search-card-in.is-out-bottom, .scroll-card-in.is-out-bottom { opacity: .5; transform: translate3d(0, 0, 0) scale3d(.985, 1.07, 1); }
 @media (prefers-reduced-motion: reduce) {
   .search-card-in, .scroll-card-in { transition: none; opacity: 1; transform: none; }
 }
@@ -424,23 +424,39 @@
 }
 .glass-grow-inner[data-phase="open"] {
   will-change: transform, opacity;
-  animation: glass-grow-paper .22s cubic-bezier(.22, 1, .36, 1) both;
+  animation: glass-grow-paper .175s cubic-bezier(.22, 1, .36, 1) both;
 }
 .glass-grow-inner[data-phase="closing"] {
   will-change: transform, opacity;
-  animation: glass-grow-paper-out .18s cubic-bezier(.32, .72, 0, 1) both;
+  animation: glass-grow-paper-out .145s cubic-bezier(.32, .72, 0, 1) both;
 }
 @keyframes glass-grow-paper {
-  /* Abre por cima do card clicado e expande para a frente como um vidro físico. */
-  /* Colado ao líquido: sobe do lado do card clicado (--glass-grow-from-y),
-     só transform/opacity — nunca scale no centro nem layout. */
-  from { opacity: .72; transform: translate3d(0, calc(var(--glass-grow-from-y, 60px) * .18), 0) scale3d(.96, .96, 1); }
-  to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+  /* Gota a escapar do card (Zerox): vem esticada na vertical e estreita,
+     passa um toque do sítio achatada e assenta — só transform/opacity. */
+  from { opacity: .72; transform: translate3d(0, calc(var(--glass-grow-from-y, 60px) * .18), 0) scale3d(.93, 1.06, 1) skewX(-1deg); }
+  60% { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1.012, .99, 1) skewX(.35deg); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1) skewX(0deg); }
 }
 @keyframes glass-grow-paper-out {
-  from { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
-  to { opacity: .65; transform: translate3d(0, calc(var(--glass-grow-from-y, 60px) * .18), 0) scale3d(.96, .96, 1); }
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1) skewX(0deg); }
+  40% { opacity: .9; transform: translate3d(0, calc(var(--glass-grow-from-y, 60px) * .07), 0) scale3d(1.01, .985, 1) skewX(.3deg); }
+  to { opacity: .65; transform: translate3d(0, calc(var(--glass-grow-from-y, 60px) * .18), 0) scale3d(.93, 1.06, 1) skewX(-1deg); }
 }
+/* Página a abrir molinha (Zerox): slime rápido só transform, origem em
+   cima — estica um toque, achata e assenta firme em 300ms. */
+.page-slime-in {
+  transform-origin: 50% 0%;
+  animation: page-slime-in .3s cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes page-slime-in {
+  from { opacity: .55; transform: translate3d(0, 12px, 0) scale3d(1.012, .978, 1); }
+  55% { opacity: 1; transform: translate3d(0, -2px, 0) scale3d(.997, 1.005, 1); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-slime-in { animation: none; }
+}
+#root { overscroll-behavior: none; }
 /* Notificação: véu desfocado por baixo/ao redor da faixa superior,
    SÓ enquanto existe um toast real ([data-glass-toast]). Antes usava
    :has(> *), que casava sempre com o <ol> vazio do ToastRegion e deixava

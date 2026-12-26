@@ -74,7 +74,7 @@ function PickerSheet({ open, mode, title, draft, onDraftChange, onConfirm, onCan
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.22 }}
+          transition={{ duration: 0.18 }}
           role="dialog"
           aria-modal="true"
           aria-label={title}
@@ -89,7 +89,7 @@ function PickerSheet({ open, mode, title, draft, onDraftChange, onConfirm, onCan
             initial={{ opacity: 0, y: 44, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 32, scale: 0.96 }}
-            transition={{ type: "spring", stiffness: 380, damping: 32, mass: 0.9 }}
+            transition={{ type: "spring", stiffness: 540, damping: 38, mass: 0.9 }}
             className="glass-card relative w-full max-w-sm overflow-hidden px-5 pb-5 pt-5 text-neutral-900"
           >
             <div className="text-center">

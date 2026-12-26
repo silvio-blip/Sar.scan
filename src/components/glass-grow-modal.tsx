@@ -150,7 +150,7 @@ export function GlassGrowModal({
         const dx = seed.left + seed.width/2 - (r.left + r.width/2);
         const dy = seed.top + seed.height/2 - (r.top + r.height/2);
         const sc = Math.max(0.12, Math.min(seed.width/r.width, seed.height/r.height));
-        setFlip(`translate3d(${dx}px,${dy}px,0) scale(${sc})`);
+        setFlip(`translate3d(${dx}px,${dy}px,0) scale(${sc * 0.84},${sc * 1.16}) skewX(-1.5deg)`); // gota: estreita e esticada ao sair do card
         requestAnimationFrame(()=>requestAnimationFrame(()=>setFlip("none")));
       }
       setEntered(true);
@@ -159,8 +159,8 @@ export function GlassGrowModal({
     // Blur de fundo só depois do grow assentar: backdrop-blur de ecrã
     // inteiro durante a abertura era o maior custo e travava o líquido.
     // O botão X WebGL monta ~70ms depois para não disputar o mesmo frame.
-    const settleTimer = window.setTimeout(() => setSettled(true), 280);
-    const closeTimer = window.setTimeout(() => setCloseReady(true), 320);
+    const settleTimer = window.setTimeout(() => setSettled(true), 225);
+    const closeTimer = window.setTimeout(() => setCloseReady(true), 260);
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(settleTimer);
@@ -186,7 +186,7 @@ export function GlassGrowModal({
     };
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const animations: Animation[] = [];
-    const fallback = reduced ? 80 : 340;
+    const fallback = reduced ? 80 : 275;
     const timer = window.setTimeout(finish, fallback);
     if (animations.length && !reduced) {
       Promise.all(animations.map((a) => a.finished.catch(() => undefined))).then(
@@ -303,7 +303,7 @@ export function GlassGrowModal({
         data-glass-skip=""
         aria-label={closeLabel}
         onClick={requestClose}
-        className={`absolute inset-0 z-0 ${variant === "info" ? "bg-black/25" : "bg-black/[0.45]"} transition-opacity duration-200 will-change-[opacity] motion-reduce:transition-none ${
+        className={`absolute inset-0 z-0 ${variant === "info" ? "bg-black/25" : "bg-black/[0.45]"} transition-opacity duration-150 will-change-[opacity] motion-reduce:transition-none ${
           shown ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -316,8 +316,10 @@ export function GlassGrowModal({
         className={`relative z-40 flex max-h-[calc(100dvh-7rem)] w-full flex-col border-0 bg-transparent shadow-none outline-none ${panelClassName}`}
         style={
           {
-            transform: effectivePhase === "closing" && anchorRect && panelRef.current ? (()=>{const r=panelRef.current!.getBoundingClientRect();const dx=anchorRect.left+anchorRect.width/2-(r.left+r.width/2);const dy=anchorRect.top+anchorRect.height/2-(r.top+r.height/2);const sc=Math.max(0.12,Math.min(anchorRect.width/r.width,anchorRect.height/r.height));return `translate3d(${dx}px,${dy}px,0) scale(${sc})`;})() : flip,
-            transition: "transform 340ms cubic-bezier(.32,.72,0,1), opacity 220ms ease",
+            transform: effectivePhase === "closing" && anchorRect && panelRef.current ? (()=>{const r=panelRef.current!.getBoundingClientRect();const dx=anchorRect.left+anchorRect.width/2-(r.left+r.width/2);const dy=anchorRect.top+anchorRect.height/2-(r.top+r.height/2);const sc=Math.max(0.12,Math.min(anchorRect.width/r.width,anchorRect.height/r.height));return `translate3d(${dx}px,${dy}px,0) scale(${sc * 0.84},${sc * 1.16}) skewX(-1.5deg)`;})() : flip,
+            transition: "transform 270ms cubic-bezier(.32,.72,0,1), opacity 175ms ease, border-radius 270ms cubic-bezier(.32,.72,0,1)",
+            // Raio de gota enquanto nasce/volta ao card; assenta no raio do painel.
+            borderRadius: shown ? undefined : "48% 48% 52% 52% / 62% 62% 38% 38%",
             opacity: shown || effectivePhase === "open" ? 1 : 0,
             willChange: settled && effectivePhase === "open" ? "auto" : "transform", // GPU só durante o grow/fecho
             background: "transparent",

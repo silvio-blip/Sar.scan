@@ -54,15 +54,15 @@ export const DATE_REEL = {
   depth: 4,
   fade: 1.5,
   drag: 42,
-  friction: 3,
-  spring: { omega: 17.5, zeta: 1.04 },
-  set: { omega: 12.75, zeta: 1.04 },
+  friction: 3.8,
+  spring: { omega: 21.5, zeta: 1.04 },
+  set: { omega: 16, zeta: 1.04 },
   stretch: { limit: 3, resistance: 0.5 },
   wheel: 60,
-  wheelSpring: { omega: 52.5, zeta: 1.18 },
-  stagger: 0.07,
+  wheelSpring: { omega: 64, zeta: 1.18 },
+  stagger: 0.055,
   intro: 6,
-  reveal: { duration: 0.36, ease: 'cubic-bezier(.22,1,.36,1)', turn: 0.12 },
+  reveal: { duration: 0.29, ease: 'cubic-bezier(.22,1,.36,1)', turn: 0.095 },
 }
 
 const SIDE = 5

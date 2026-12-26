@@ -197,7 +197,7 @@ export function GlassSlideToConfirm({
       const r = root.getBoundingClientRect()
       if (r.bottom < 0 || r.top > innerHeight) return
       setPos(0.055)
-      setTimeout(() => { if (stateRef.current === 'idle' && !drag.current) setPos(0) }, 220)
+      setTimeout(() => { if (stateRef.current === 'idle' && !drag.current) setPos(0) }, 170)
     }, HINT_EVERY)
     return () => clearInterval(id)
   }, [hint, disabled])
@@ -312,7 +312,7 @@ export function GlassSlideToConfirm({
   const thumbX = pos * travel
   const transition = dragging || holdRaf.current
     ? 'none'
-    : 'transform 520ms cubic-bezier(.2,1.35,.3,1), width 520ms cubic-bezier(.2,1.35,.3,1)'
+    : 'transform 410ms cubic-bezier(.2,1.35,.3,1), width 410ms cubic-bezier(.2,1.35,.3,1)'
   const labelBox: CSSProperties = { left: s.labelLeft, right: 0 }
 
   return (
@@ -392,7 +392,7 @@ export function GlassSlideToConfirm({
         <motion.span
           className="absolute inset-0 grid place-items-center rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.14),0_3px_8px_rgb(0_0_0/0.12)]"
           animate={{ scale: pressed && !reduced() ? 1.07 : 1 }}
-          transition={{ type: 'spring', stiffness: 500, damping: 24 }}
+          transition={{ type: 'spring', stiffness: 700, damping: 28 }}
         >
           {state === 'pending' ? (
             <svg {...svg} strokeWidth="2.5" className="animate-spin">
@@ -402,7 +402,7 @@ export function GlassSlideToConfirm({
             <motion.span
               initial={reduced() ? false : { scale: 0.6, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+              transition={{ type: 'spring', stiffness: 600, damping: 26 }}
               className={`absolute inset-0 grid place-items-center rounded-full ${fillClassName}`}
             >
               <svg {...svg} strokeWidth="2.5">

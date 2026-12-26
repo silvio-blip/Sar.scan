@@ -741,8 +741,8 @@ export function PremiumPage() {
 
   return (
     <div className="space-y-9 pb-4 pt-2">
-      <div className="flex flex-col items-center gap-6 pt-6 text-center animate-in fade-in slide-in-from-top-2 duration-500 [animation-fill-mode:backwards]">
-        <div className="glass-card relative size-[88px] animate-in zoom-in-95 duration-500 [animation-fill-mode:backwards]">
+      <div className="flex flex-col items-center gap-6 pt-6 text-center animate-in fade-in slide-in-from-top-2 duration-[400ms] [animation-fill-mode:backwards]">
+        <div className="glass-card relative size-[88px] animate-in zoom-in-95 duration-[400ms] [animation-fill-mode:backwards]">
           <div className="flex h-full items-center justify-center">
             <Crown className="size-10 text-primary" />
           </div>
@@ -783,7 +783,7 @@ export function PremiumPage() {
       </div>
 
       {hasActiveSubscription && (
-        <div className="glass-card p-5 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:80ms] [animation-fill-mode:backwards]">
+        <div className="glass-card p-5 animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:60ms] [animation-fill-mode:backwards]">
           <div className="flex items-center gap-4">
           <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-[linear-gradient(160deg,#262626,#000000)] text-white shadow-[0_12px_28px_rgba(0,0,0,0.20)]">
             <Crown className="size-7" strokeWidth={2.5} />
@@ -971,7 +971,7 @@ export function PremiumPage() {
         <h2 className="px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           {t("shop.creditsPackTitle")}
         </h2>
-        <div className="glass-card group relative overflow-hidden p-6 text-left animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:200ms] [animation-fill-mode:backwards]">
+        <div className="glass-card group relative overflow-hidden p-6 text-left animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:160ms] [animation-fill-mode:backwards]">
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
               <div className="text-[13px] font-semibold uppercase tracking-wide text-black/55">
@@ -1020,7 +1020,7 @@ export function PremiumPage() {
         <h2 className="px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           {t("shop.whyPremium")}
         </h2>
-        <div className="glass-card overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:260ms] [animation-fill-mode:backwards]">
+        <div className="glass-card overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:205ms] [animation-fill-mode:backwards]">
           <div className="divide-y divide-black/[0.06]">
           {[
             {

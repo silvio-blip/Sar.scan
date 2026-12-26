@@ -10,7 +10,7 @@ import { useEffect, useRef } from 'react'
  * are its functions, line for line): a digit that changes turns through the numbers up to its
  * target, 130 ms a number, each column 90 ms after the one before it; the neighbours pass
  * smaller, dimmer and blurred; and the target pulls back (0.94), springs past its place (1.03)
- * and settles in 740 ms. A digit that does not change stays still.
+ * and settles in 590 ms. A digit that does not change stays still.
  *
  * What is ours, because this one is fed by a page (a slider being dragged) and not by its own
  * button:
@@ -28,9 +28,9 @@ import { useEffect, useRef } from 'react'
  */
 export const REEL = {
   /** Milliseconds a drum takes for one number. */
-  stepDur: 130,
+  stepDur: 105,
   /** Milliseconds between one column starting and the next. */
-  stagger: 90,
+  stagger: 70,
   ease: [0.35, -0.02, 0.43, 1] as const,
   /** The neighbours of the digit in the middle: how small, how far (em), how dim. */
   sideScale: 0.7,
@@ -40,22 +40,22 @@ export const REEL = {
   centerScale: 0.9,
   centerBlur: 0.042,
   /** The target pulling back before it lands: how long, how small, how far up (em). */
-  anticDur: 100,
+  anticDur: 80,
   anticScale: 0.94,
   anticLift: 0.125,
   /** The spring it lands on, and how far past its size it goes. */
-  landDur: 740,
+  landDur: 590,
   landPeak: 1.03,
 }
 /** The neighbours' blur in px at a font size: max(0.067em, 0.171em - 2.1px). */
 const sideBlur = (em: number) => Math.max(0.067 * em, 0.171 * em - 2.1)
 
 const STEP = (50 * Math.PI) / 180 // drum angle between two digits
-const ENTER_MS = 120 // rest to rolling
+const ENTER_MS = 95 // rest to rolling
 const FADE_END = 1.8 // steps from the middle where a digit is gone
 const LAND_AT = 0.6 // steps from the middle where the target starts landing
 const ARRIVE_AT = 0.29 // share of the spring where it reaches the middle
-const CLEAR_MS = 200 // blur + neighbours clearing at the start of the spring
+const CLEAR_MS = 160 // blur + neighbours clearing at the start of the spring
 
 const CSS = `
 .t-reel{--reel-cell:1.2em;display:inline-flex;align-items:center;height:var(--reel-cell);font-variant-numeric:tabular-nums;white-space:pre}

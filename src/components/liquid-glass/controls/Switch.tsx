@@ -87,8 +87,8 @@ export function Switch({
     }
     const controls = animate(pos, on ? 1 : 0, {
       type: 'spring',
-      stiffness: 420,
-      damping: 30 - Math.max(0, Math.min(0.6, knobBounce)) * 14,
+      stiffness: 600,
+      damping: 36 - Math.max(0, Math.min(0.6, knobBounce)) * 16,
       mass: 0.9,
     })
     return () => controls.stop()
@@ -120,7 +120,7 @@ export function Switch({
     setPressed(false)
     if (!d || disabled || e.type === 'pointercancel') {
       // Volta ao estado atual.
-      if (!reduced) animate(pos, on ? 1 : 0, { type: 'spring', stiffness: 420, damping: 28 })
+      if (!reduced) animate(pos, on ? 1 : 0, { type: 'spring', stiffness: 600, damping: 34 })
       else pos.set(on ? 1 : 0)
       return
     }
@@ -131,7 +131,7 @@ export function Switch({
     pointerToggled.current = true
     if (next === on) {
       // Arrastou mas voltou ao mesmo estado: spring de volta.
-      if (!reduced) animate(pos, on ? 1 : 0, { type: 'spring', stiffness: 420, damping: 24 })
+      if (!reduced) animate(pos, on ? 1 : 0, { type: 'spring', stiffness: 600, damping: 29 })
       else pos.set(on ? 1 : 0)
     }
     setOn(next)
@@ -178,7 +178,7 @@ export function Switch({
           x: knobX,
         }}
         animate={{ scale: pressed && !reduced ? pressScale : 1 }}
-        transition={{ type: 'spring', stiffness: 500, damping: 26 }}
+        transition={{ type: 'spring', stiffness: 700, damping: 31 }}
       />
     </button>
     {name && <input type="checkbox" name={name} checked={on} readOnly className="hidden" tabIndex={-1} aria-hidden />}

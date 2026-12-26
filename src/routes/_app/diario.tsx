@@ -369,7 +369,7 @@ export function DiarioPage() {
 
   return (
     <div className="space-y-6 select-none pb-8">
-      <header className="flex items-end justify-between gap-4 pt-1 animate-in fade-in slide-in-from-top-2 duration-500 [animation-fill-mode:backwards]">
+      <header className="flex items-end justify-between gap-4 pt-1 animate-in fade-in slide-in-from-top-2 duration-[400ms] [animation-fill-mode:backwards]">
         <div className="min-w-0">
           <p className="section-label capitalize">
             {format(new Date(), "EEEE, d MMMM", { locale: dateLocale })}
@@ -391,7 +391,7 @@ export function DiarioPage() {
       {entriesLoading ? (
         <DiarioSummarySkeleton />
       ) : (
-      <div className="glass-card p-6 text-center animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
+      <div className="glass-card p-6 text-center animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:45ms] [animation-fill-mode:backwards]">
         <p className="section-label">{t("home.todaySummary")}</p>
         <div className="text-[64px] leading-none font-extrabold tracking-tight text-black mt-3">
           <CountUp value={Math.round(totalCal)} />
@@ -431,7 +431,7 @@ export function DiarioPage() {
       </div>
       )}
 
-      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:120ms] [animation-fill-mode:backwards]">
+      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:90ms] [animation-fill-mode:backwards]">
         <div className="flex items-baseline justify-between px-2">
           <h2 className="section-label">{t("home.recentMeals")}</h2>
           {entriesLoading ? (
@@ -454,14 +454,14 @@ export function DiarioPage() {
             </div>
           </div>
         ) : (
-          <div className="glass-card px-6 py-12 text-center flex flex-col items-center gap-3 animate-in fade-in zoom-in-95 duration-500">
+          <div className="glass-card px-6 py-12 text-center flex flex-col items-center gap-3 animate-in fade-in zoom-in-95 duration-[400ms]">
             <div className="glass-pill flex size-12 items-center justify-center"><div className="size-2 rounded-full bg-primary/70 animate-pulse" /></div>
             <p className="text-sm text-black/55">{t("home.noMealsToday")}</p>
           </div>
         )}
       </section>
 
-      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:180ms] [animation-fill-mode:backwards]">
+      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:140ms] [animation-fill-mode:backwards]">
         <h2 className="section-label px-2">{t("home.calories")} (kcal)</h2>
         <div className="glass-card p-5">
           {weeklyLoading ? (
@@ -472,7 +472,7 @@ export function DiarioPage() {
         </div>
       </section>
 
-      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-500 [animation-delay:240ms] [animation-fill-mode:backwards]">
+      <section className="space-y-3 animate-in fade-in slide-in-from-bottom-3 duration-[400ms] [animation-delay:190ms] [animation-fill-mode:backwards]">
         <h2 className="section-label px-2">{t("home.water")} (ml)</h2>
         <div className="glass-card p-5">
           {weeklyWaterLoading ? (

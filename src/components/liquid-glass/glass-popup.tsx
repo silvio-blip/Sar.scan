@@ -82,17 +82,17 @@ export const OVER_CENTER =
 /** Classes that lay a popup edge on edge with its control, growing away from it. */
 export const OVER_EDGE = 'data-[side=bottom]:[transform:translateY(calc(var(--anchor-height)*-1))] data-[side=top]:[transform:translateY(var(--anchor-height))]'
 
-const OPEN_MS = 340
-const CLOSE_MS = 260
+const OPEN_MS = 270
+const CLOSE_MS = 210
 const EASE = 'cubic-bezier(.22,1,.36,1)'
 const EASE_IN = 'cubic-bezier(.32,.72,0,1)'
 
 const CSS = `
 [data-glass-popup]{isolation:isolate}
 [data-glass-popup]>[data-glass-card-shadow]{position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;box-shadow:0 22px 55px rgb(0 0 0/.16),0 4px 16px rgb(0 0 0/.08)}
-[data-glass-popup] :is([role=option],[role=menuitem],[data-glass-item]){animation:glass-popup-item .28s ${EASE} both;animation-delay:calc(min(var(--glass-i,0),8)*24ms)}
+[data-glass-popup] :is([role=option],[role=menuitem],[data-glass-item]){animation:glass-popup-item .22s ${EASE} both;animation-delay:calc(min(var(--glass-i,0),8)*18ms)}
 [data-glass-popup][data-ending-style] :is([role=option],[role=menuitem],[data-glass-item]){animation:none}
-@keyframes glass-popup-item{from{opacity:0;translate:0 6px}}
+@keyframes glass-popup-item{from{opacity:0;translate:0 6px;scale:.96 1.05}}
 [data-glass-char]{display:inline-block;animation:glass-popup-char .3s ${EASE} both;animation-delay:calc(var(--glass-at,0s) + var(--glass-c,0)*.012s)}
 @keyframes glass-popup-char{from{opacity:0;translate:0 4px}}
 @media (prefers-reduced-motion:reduce){[data-glass-popup] :is([role=option],[role=menuitem],[data-glass-item]),[data-glass-char]{animation:none}}
@@ -139,6 +139,7 @@ function createPopup(opening: GlassPopupOpening, from: GlassPopupFrom) {
 
     let start: Keyframe
     let end: Keyframe
+    let frames: Keyframe[] | null = null
     if (fromRect) {
       // FLIP: place the panel's centre on the anchor's centre, scaled to the
       // anchor's size (never below a readable floor), then let it grow home.
@@ -146,22 +147,37 @@ function createPopup(opening: GlassPopupOpening, from: GlassPopupFrom) {
       const dy = fromRect.top + fromRect.height / 2 - (rest.top + rest.height / 2)
       const sx = Math.max(0.12, Math.min(1, fromRect.width / rest.width))
       const sy = Math.max(0.12, Math.min(1, fromRect.height / rest.height))
-      const atAnchor = `${base}translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0) scale(${sx.toFixed(3)},${sy.toFixed(3)})`
-      const atRest = `${base}translate3d(0,0,0) scale(1,1)`
-      start = closing ? { transform: atRest, opacity: 1 } : { transform: atAnchor, opacity: 0.35 }
-      end = closing ? { transform: atAnchor, opacity: 0 } : { transform: atRest, opacity: 1 }
+      // Gota molinha: no card vem estreita/esticada com raio de gota,
+      // passa um toque achatada e assenta firme (só transform/raio).
+      const atAnchor = `${base}translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0) scale(${(sx * 0.86).toFixed(3)},${(sy * 1.14).toFixed(3)}) skewX(-1.2deg)`
+      const atRest = `${base}translate3d(0,0,0) scale(1,1) skewX(0deg)`
+      const blob = '48% 48% 52% 52% / 62% 62% 38% 38%'
+      const restRadius = getComputedStyle(panel).borderRadius || '24px'
+      const mid = {
+        transform: `${base}translate3d(0,0,0) scale(1.014,.99) skewX(.3deg)`,
+        opacity: 1,
+        borderRadius: restRadius,
+        offset: 0.62,
+      }
+      start = closing
+        ? { transform: atRest, opacity: 1, borderRadius: restRadius }
+        : { transform: atAnchor, opacity: 0.35, borderRadius: blob }
+      end = closing
+        ? { transform: atAnchor, opacity: 0, borderRadius: blob }
+        : { transform: atRest, opacity: 1, borderRadius: restRadius }
+      frames = closing ? [start, end] : [start, mid, end]
     } else {
       const lift = opening === 'morph' ? (from === 'bottom' ? -14 : 14) : 10
       start = closing
         ? { transform: `${base}translate3d(0,0,0) scale(1)`, opacity: 1 }
-        : { transform: `${base}translate3d(0,${lift}px,0) scale(.96)`, opacity: 0 }
+        : { transform: `${base}translate3d(0,${lift}px,0) scale(.94,1.05)`, opacity: 0 }
       end = closing
-        ? { transform: `${base}translate3d(0,${lift}px,0) scale(.96)`, opacity: 0 }
+        ? { transform: `${base}translate3d(0,${lift}px,0) scale(.94,1.05)`, opacity: 0 }
         : { transform: `${base}translate3d(0,0,0) scale(1)`, opacity: 1 }
     }
     const duration = Math.round((closing ? CLOSE_MS : OPEN_MS) * pace())
     panel.style.willChange = 'transform, opacity'
-    const anim = panel.animate([start, end], {
+    const anim = panel.animate(frames ?? [start, end], {
       duration,
       easing: closing ? EASE_IN : EASE,
       fill: closing ? 'forwards' : 'none',

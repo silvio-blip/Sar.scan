@@ -812,7 +812,7 @@ export function ChatPage() {
 
       {/* Campaign Expiry Banner */}
       {isCampaignAiActive && campaignAiExpirationDate && (
-        <div className="glass-card mx-4 mt-3 px-4 py-3 flex items-center justify-between gap-3 z-10 shrink-0 animate-in fade-in slide-in-from-top-2 duration-500">
+        <div className="glass-card mx-4 mt-3 px-4 py-3 flex items-center justify-between gap-3 z-10 shrink-0 animate-in fade-in slide-in-from-top-2 duration-[400ms]">
           <div className="flex items-center gap-2.5 min-w-0">
             <Gift className="size-4 text-primary shrink-0" />
             <p className="text-xs text-black/55 truncate">
@@ -837,8 +837,8 @@ export function ChatPage() {
       {/* Main Container */}
       {!canAccessAI ? (
         <div className="flex-1 flex flex-col items-center justify-center p-5">
-          <div className="glass-card p-8 text-center space-y-6 max-w-sm w-full animate-in fade-in zoom-in-95 duration-500 [animation-fill-mode:backwards]">
-            <div className="size-[72px] rounded-full bg-[linear-gradient(160deg,#262626,#000000)] mx-auto flex items-center justify-center shadow-[0_16px_40px_rgba(0,0,0,0.20)] text-white animate-in zoom-in-75 duration-500 [animation-delay:100ms] [animation-fill-mode:backwards]">
+          <div className="glass-card p-8 text-center space-y-6 max-w-sm w-full animate-in fade-in zoom-in-95 duration-[400ms] [animation-fill-mode:backwards]">
+            <div className="size-[72px] rounded-full bg-[linear-gradient(160deg,#262626,#000000)] mx-auto flex items-center justify-center shadow-[0_16px_40px_rgba(0,0,0,0.20)] text-white animate-in zoom-in-75 duration-[400ms] [animation-delay:75ms] [animation-fill-mode:backwards]">
               <Lock className="size-8" />
             </div>
             <div className="space-y-2">
@@ -882,7 +882,7 @@ export function ChatPage() {
                 className="flex flex-col items-center justify-center min-h-full text-center pt-6 space-y-6 animate-in fade-in duration-300"
               >
                 <div className="space-y-4">
-                  <SarAiAvatar size={84} withAura className="mx-auto animate-in fade-in zoom-in-90 duration-500 [animation-fill-mode:backwards]" />
+                  <SarAiAvatar size={84} withAura className="mx-auto animate-in fade-in zoom-in-90 duration-[400ms] [animation-fill-mode:backwards]" />
                   <div className="space-y-1.5 max-w-xs mx-auto">
                     <h3 className="ios-title text-black">
                       {t("chat.helloUser", { name: profile?.nome || "atleta" })}

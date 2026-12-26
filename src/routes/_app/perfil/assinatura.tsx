@@ -261,7 +261,7 @@ export function AssinaturaPage() {
   };
 
   return (
-    <div className="space-y-7 pb-4 animate-in fade-in duration-500">
+    <div className="space-y-7 pb-4 animate-in fade-in duration-[400ms]">
       {/* Header */}
       <header className="space-y-4 pt-1">
         <div className="flex items-center justify-between gap-4">

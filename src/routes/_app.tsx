@@ -71,11 +71,16 @@ const ROOT_ALLOWED_PATHS = new Set([
 // essa reconciliação síncrona no clique bloqueava a lente líquida.
 const PageArea = memo(function PageArea({ pathname, loading }: { pathname: string; loading: boolean }) {
   if (loading) return <RoutePageSkeleton pathname={pathname} />;
+  // Página a abrir molinha (slime só transform, 300ms); chat/scanner fora
+  // (fixed/câmara não podem ganhar um ancestral com transform).
+  const slime = !pathname.startsWith("/chat") && !pathname.startsWith("/scanner");
   return (
     <PageElastic resetKey={pathname}>
-      <Suspense fallback={<RoutePageSkeleton pathname={pathname} />}>
-        <Outlet />
-      </Suspense>
+      <div key={pathname} className={`flex min-h-0 w-full flex-1 flex-col ${slime ? "page-slime-in" : ""}`}>
+        <Suspense fallback={<RoutePageSkeleton pathname={pathname} />}>
+          <Outlet />
+        </Suspense>
+      </div>
     </PageElastic>
   );
 });
@@ -117,8 +122,8 @@ function AppLayout() {
 
   // Barra que agrupa com o scroll, PROPORCIONAL ao scroll (scrub, sem
   // gatilho liga/desliga nem histerese): o progresso p (0 expandida com
-  // texto, 1 agrupada só-ícones) acumula dy/120px em cada frame — a
-  // velocidade da animação é a velocidade do scroll a dividir por 120,
+  // texto, 1 agrupada só-ícones) acumula dy/92px em cada frame — a
+  // velocidade da animação é a velocidade do scroll a dividir por 92,
   // por isso scroll lento = animação lenta e fluida, e se o scroll parar
   // a meio a barra fica exatamente a meio. Sem transição CSS (atrasaria
   // o scrub), sem estado React por frame e sem reflow: listener passivo
@@ -188,11 +193,11 @@ function AppLayout() {
       if (reduced.matches) {
         p = y <= 24 || dy < 0 ? 0 : 1;
       } else {
-        p += dy / 120;
+        p += dy / 92;
         // Junto ao topo expande proporcionalmente até estar totalmente
         // expandida em y=0 (o teto y/48 nunca trava a descida: aí
         // p = y/120 fica sempre abaixo dele).
-        if (y < 48) p = Math.min(p, y / 48);
+        if (y < 40) p = Math.min(p, y / 40);
         p = Math.min(1, Math.max(0, p));
       }
       p = Math.round(p * 200) / 200; // quantizado: menos escritas de style/frame, mesmo visual
@@ -462,7 +467,7 @@ function AppLayout() {
         label,
         icon: (
           <Icon
-            className="size-[20px] transition-[stroke-width] duration-300"
+            className="size-[20px] transition-[stroke-width] duration-200"
             strokeWidth={to === activeTab ? 1.7 : 1.35}
           />
         ),
@@ -513,7 +518,7 @@ function AppLayout() {
       <motion.nav
         initial={false}
         animate={{ opacity: isNavVisible ? 1 : 0, pointerEvents: isNavVisible ? "auto" : "none" }}
-        transition={{ type: "spring", stiffness: 400, damping: 32, mass: 0.45 }}
+        transition={{ type: "spring", stiffness: 560, damping: 38, mass: 0.45 }}
         className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 isolate mx-auto w-full max-w-[500px] touch-manipulation transform-gpu px-3"
         style={{ paddingBottom: "calc(var(--android-nav-bottom, 12px) + var(--safe-bottom, 0px))" }}
       >

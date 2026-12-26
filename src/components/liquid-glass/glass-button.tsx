@@ -104,7 +104,7 @@ function Swap({ children, tempo }: { children: ReactNode; tempo?: GlassTempo }) 
         { opacity: 0, transform: 'translateY(4px) scale(0.96)' },
         { opacity: 1, transform: 'translateY(0) scale(1)' },
       ],
-      { duration: tempo === 'quick' ? 250 : 400, easing: 'cubic-bezier(.2,.8,.2,1)' },
+      { duration: tempo === 'quick' ? 200 : 320, easing: 'cubic-bezier(.2,.8,.2,1)' },
     )
   }, [key, tempo])
   if (children === null || children === undefined || children === '') return null
@@ -207,7 +207,7 @@ export function GlassButton({
     const d = drag.current
     if (d && event.pointerId === d.id) {
       drag.current = null
-      d.el.style.transition = 'transform 450ms cubic-bezier(.2,1.4,.3,1)'
+      d.el.style.transition = 'transform 360ms cubic-bezier(.2,1.4,.3,1)'
       d.el.style.transform = ''
     }
   }

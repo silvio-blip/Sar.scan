@@ -63,7 +63,7 @@ const LETTERS_CSS = `
 @media (prefers-reduced-motion:reduce){[data-glass-letter],[data-glass-in],[data-glass-swell]{animation:none}[data-glass-draw]{animation:none;stroke-dashoffset:0}}
 `
 
-const ease = 'duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none'
+const ease = 'duration-200 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none'
 const svg = {
   viewBox: '0 0 24 24',
   fill: 'none',

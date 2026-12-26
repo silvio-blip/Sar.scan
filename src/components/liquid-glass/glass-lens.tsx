@@ -255,14 +255,14 @@ export function GlassLens({ value, orientation, disabled = false, surface: _surf
       const dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000 || 0.016))
       last = now
       // A arrastar segue o dedo de perto; a viajar salta com um toque de overshoot.
-      const stiffness = dragging ? 900 : 340
-      const damping = dragging ? 55 : 27
+      const stiffness = dragging ? 1250 : 500
+      const damping = dragging ? 65 : 33
       let moving = false
       moving = step(px, goal.x, stiffness, damping, dt) || moving
       moving = step(py, goal.y, stiffness, damping, dt) || moving
       moving = step(pw, goal.w, stiffness, damping, dt) || moving
       moving = step(ph, goal.h, stiffness, damping, dt) || moving
-      moving = step(ps, goalScale, 420, 30, dt) || moving
+      moving = step(ps, goalScale, 600, 36, dt) || moving
       paint()
       if (moving || pressed || dragging) {
         raf = requestAnimationFrame(loop)
@@ -317,7 +317,7 @@ export function GlassLens({ value, orientation, disabled = false, surface: _surf
         // O inchaço é só da viagem: assenta no tamanho normal ao chegar.
         window.setTimeout(() => {
           if (!pressed && !dragging) { goalScale = 1; wake() }
-        }, 140)
+        }, 105)
       }
     }
     api.current = { sync }

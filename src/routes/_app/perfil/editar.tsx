@@ -141,7 +141,7 @@ function EditarPerfil() {
   };
 
   return (
-    <div className="space-y-7 pb-4 animate-in fade-in duration-500">
+    <div className="space-y-7 pb-4 animate-in fade-in duration-[400ms]">
       <header className="space-y-4 pt-1">
         <GlassButton asChild aria-label={t("common.back")} className="text-neutral-900" style={{ width: 44, height: 44, padding: 0 }}>
           <Link to="/perfil">

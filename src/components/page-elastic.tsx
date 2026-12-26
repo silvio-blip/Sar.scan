@@ -73,13 +73,13 @@ export function useClothTransform(y: MotionValue<number>) {
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const stretch = (v: number) => Math.min(Math.abs(v), v >= 0 ? MAX_STRETCH_TOP : MAX_STRETCH_BOTTOM);
   const translateY = useTransform(y, (v) => (reduced ? v : v * (v >= 0 ? 0.86 : 0.55)));
-  const scaleY = useTransform(y, (v) => (reduced ? 1 : 1 + stretch(v) * (v >= 0 ? 0.00033 : 0.00007)));
-  const scaleX = useTransform(y, (v) => (reduced ? 1 : 1 - stretch(v) * (v >= 0 ? 0.0004 : 0.00018)));
+  const scaleY = useTransform(y, (v) => (reduced ? 1 : 1 + stretch(v) * (v >= 0 ? 0.00008 : 0.00003)));
+  const scaleX = useTransform(y, (v) => (reduced ? 1 : 1 - stretch(v) * (v >= 0 ? 0.0001 : 0.00005)));
   const rotateX = useTransform(y, (v) =>
-    reduced ? 0 : Math.max(v>=0?-3:-1.2, Math.min(v>=0?3:1.2, -v * (v>=0?0.02:0.008))),
+    reduced ? 0 : Math.max(v>=0?-1:-0.5, Math.min(v>=0?1:0.5, -v * (v>=0?0.007:0.003))),
   );
   const skewX = useTransform(velocity, (v) =>
-    reduced ? 0 : Math.max(-0.8, Math.min(0.8, v * -0.0006)),
+    reduced ? 0 : Math.max(-0.35, Math.min(0.35, v * -0.00025)),
   );
   const transformOrigin = useTransform(y, (v) => (v >= 0 ? "50% 0%" : "50% 100%"));
   return {
@@ -93,10 +93,13 @@ export function useClothTransform(y: MotionValue<number>) {
   };
 }
 
-// Mola do tecido: subamortecida de propósito — ao largar, o pano volta,
-// passa ligeiramente do sítio e assenta com uma ondulação curta.
-export const CLOTH_SPRING = { type: "spring", stiffness: 90, damping: 22, mass: 1.1 } as const; // fundo: calma/pesada, retorno suave
-export const TOP_SPRING = { type: "spring", stiffness: 200, damping: 24, mass: 0.9 } as const; // topo: retorno mais suave, sem solavanco
+// Mola do tecido: RÍGIDA mas criticamente amortecida (Zerox): ao largar
+// desacelera progressivamente, equilibrada (nem agressiva nem lenta) e
+// NUNCA passa do sítio — sem overshoot, os elementos do topo jamais sobem
+// acima do limite superior da tela para depois descerem.
+// TOP: damping 39 ≈ 2·√(420·0,9)=38,9 (crítico). CLOTH: 34 > 2·√(220·1,1)=31,1.
+export const CLOTH_SPRING = { type: "spring", stiffness: 220, damping: 34, mass: 1.1 } as const; // fundo: calma/pesada, retorno suave
+export const TOP_SPRING = { type: "spring", stiffness: 420, damping: 39, mass: 0.9 } as const; // topo: rígida, desaceleração progressiva, zero overshoot
 
 // Mãozinha da criatura — animação APROVADA na prévia (Zerox, 2026-12-25,
 // workspace/sar-scan/preview-hand/index.html), aplicada tal e qual em
@@ -110,10 +113,14 @@ export const TOP_SPRING = { type: "spring", stiffness: 200, damping: 24, mass: 0
 //   1,042s pinch começa · 1,250s agarre fechado · 1,583s PRIMEIRO
 //   movimento claro para cima (puxão) · 3,250s mão larga/sai pelo topo,
 //   tecido assenta. Timeline praticamente idêntica à versão anterior.
-// A página ESPERA onde foi solta até 1,583s; só sobe a partir daí, pegada
-// 1:1 ao deslocamento medido da mão (mesma velocidade, nunca ultrapassa),
-// subtil. Ao largar (3,250s) assenta calmo (950ms, sem tremida) e no fim
-// dispara a confirmação Liquid Glass da biblioteca (sweepSuccess).
+// SCRUB SINCRONIZADO (Zerox, 2026-12-26): o vídeo NUNCA toca solto
+// (sem play). Posição E tempo da mão são uma só função do pull `y`:
+// puxar para baixo avança o currentTime proporcionalmente (a mão desce
+// pelo topo e agarra), largar inverte o scrub exatamente ao ritmo da
+// mola (a mão sobe com a página e solta-a) — sensação de que é a mão
+// no vídeo que puxa a tela para cima e também a solta, sem dessincronizar
+// nunca, porque pull e release usam o mesmo mapeamento t(y). No fim do
+// refresh dispara a confirmação Liquid Glass da biblioteca (sweepSuccess).
 // Vídeo: WebM VP9 com alfa real (RGB/iluminação originais da mão, sem
 // multiply/levels), MP4 de fundo branco como fallback Safari, máscara
 // feather em todas as bordas — funde-se com o branco, quase impercetível
@@ -125,8 +132,15 @@ export const HAND_T_RELEASE = 3.25;
 // uniforme para cima aplicado SÓ no transform do vídeo (GPU, sem layout).
 // É constante em todo o gesto, por isso não altera timing, pegada 1:1
 // (HAND_Y), gravidade nem colisões — só sobe onde a mão aparece.
-export const HAND_TOP_OFFSET_PX = 101; // Zerox 2026-12-26: descer +20px (121→101) p/ mostrar muito mais a mão a descer/puxar, pulso 100% visível
-export const HAND_RATE = 1.55; // um pouco mais rápida (Zerox); sync lê o tempo do vídeo, calibração proporcional
+export const HAND_TOP_OFFSET_PX = 101; // Zerox: 136 ainda alto — baixar mais um pouco p/ pulso/mão 100% visíveis (112 orig. < 121 < 136)
+export const HAND_RATE = 1.8; // legado: já não há play solto — scrub t(y) abaixo conduz o vídeo
+// Pull (px de `y`, já com rubber-band) em que a mão chega ao agarre
+// completo (HAND_T_PULL). Abaixo disso o tempo é proporcional ao pull.
+export const HAND_SCRUB_PULL_PX = 115;
+export function handTimeForPull(v: number) {
+  const u = Math.min(Math.max(v, 0) / HAND_SCRUB_PULL_PX, 1);
+  return u * HAND_T_PULL;
+}
 const HAND_Y: ReadonlyArray<readonly [number, number]> = [
   [1.583, 134], [1.667, 133], [1.75, 130], [1.833, 126], [1.917, 122],
   [2.0, 117], [2.167, 104], [2.333, 91], [2.5, 77], [2.667, 63],
@@ -249,11 +263,11 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
     return {
       el,
       // Diferença clara (referência): topo move quase tudo, fundo ~62%.
-      f: 1 - 0.38 * depth,
+      f: 1 - 0.3 * depth,
       depth,
-      // Fase: fundo começa ~110ms depois do topo — quando o topo já
+      // Fase: fundo começa ~45ms depois do topo — quando o topo já
       // desce/assenta, o fundo ainda está a subir (efeito dinâmico).
-      delayMs: depth * 110,
+      delayMs: depth * 45,
       pos: 0,
       vel: 0,
       origTransform: el.style.transform,
@@ -366,6 +380,13 @@ export function PageElastic({
   const [skeletonVisible, setSkeletonVisible] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const gravRef = useRef<GravEl[]>([]);
+  // Mão scrub: ativa durante pull de topo + retorno da mola (release).
+  const handScrubRef = useRef(false);
+  const handVisibleRef = useRef(false);
+  const handPendingTimeRef = useRef<number | null>(null);
+  // Clamp de topo: durante gesto/refresh de topo, y nunca fica negativo
+  // (página/elementos nunca acima do limite superior da tela).
+  const topClampRef = useRef(false);
   const physRef = useRef<{ on: boolean; raf: number; last: number; hist: { t: number; v: number }[] }>({ on: false, raf: 0, last: 0, hist: [] });
   const gestureActiveRef = useRef(false);
 
@@ -379,17 +400,71 @@ export function PageElastic({
   // garante que o esticão aparece mesmo onde o binding do motion era
   // sobrescrito (scanner/chat). pageY/scale acima ficam como registo.
   void pageY; void pageScaleY; void pageScaleX; void pageOrigin;
-  const setY = (v: number) => {
+  const scrubHand = (v: number) => {
+    if (!handEnabled || !handScrubRef.current) return;
+    const show = v > 2;
+    if (show !== handVisibleRef.current) {
+      handVisibleRef.current = show;
+      setHandVisible(show);
+    }
+    const video = videoRef.current;
+    if (!video || video.readyState < 1) return;
+    if (!video.paused) video.pause(); // nunca play solto: só scrub
+    const t = handTimeForPull(v);
+    // Coalesce seeks: enquanto um seek corre, guarda só o alvo mais
+    // recente e aplica-o no seeked — tempo sempre colado ao pull/mola.
+    if (video.seeking) { handPendingTimeRef.current = t; return; }
+    if (Math.abs(video.currentTime - t) > 1 / 30) {
+      try { video.currentTime = t; } catch { /* metadata ainda a chegar */ }
+    }
+  };
+  const ensureHandVideo = () => {
+    if (!handEnabled) return;
+    void preloadPullHandVideo().then((src) => {
+      const video = videoRef.current;
+      if (!video || !src) return;
+      if (video.dataset.handSrc !== src.slice(0, 64)) {
+        video.src = src;
+        video.dataset.handSrc = src.slice(0, 64);
+        video.addEventListener("seeked", () => {
+          const pending = handPendingTimeRef.current;
+          handPendingTimeRef.current = null;
+          if (pending !== null && handScrubRef.current && Math.abs(video.currentTime - pending) > 1 / 30) {
+            try { video.currentTime = pending; } catch { /* noop */ }
+          }
+        });
+        video.addEventListener("loadedmetadata", () => scrubHand(y.get()), { once: true });
+      }
+      video.pause();
+      scrubHand(y.get());
+    });
+  };
+  const endHandScrub = () => {
+    handScrubRef.current = false;
+    handPendingTimeRef.current = null;
+    if (handVisibleRef.current) { handVisibleRef.current = false; setHandVisible(false); }
+    const video = videoRef.current;
+    if (video) {
+      video.pause();
+      if (video.readyState >= 1 && video.currentTime !== 0) {
+        try { video.currentTime = 0; } catch { /* noop */ }
+      }
+    }
+  };
+  const setY = (rawV: number) => {
+    // CLAMP y>=0 no topo: a mola/refresh nunca leva a página (nem os
+    // elementos do topo) acima do limite superior da tela.
+    const v = topClampRef.current && rawV < 0 ? 0 : rawV;
     y.set(v);
+    scrubHand(v);
     // Mão ancorada ao topo do documento: compensa só o translate
     // elástico do wrapper (sync frame a frame intacto), mas como é
     // absolute dentro da página, scroll para cima leva a mão junto.
-    // Compensação com o offset: -HAND_TOP_OFFSET_PX (constante, mais
-    // alta) - v*0,86 (cancela o wrapper: líquido fica sempre a -101px do
-    // topo do documento). A derivada em v é a mesma de antes, por isso
-    // a pegada 1:1 com HAND_Y não muda: setY continua a descer
-    // releasedY-handDeltaPx e a mão no vídeo sobe como dantes, só que
-    // 101px mais alta em todos os frames.
+    // Compensação com o offset: -HAND_TOP_OFFSET_PX (101px, mão bem
+    // visível a descer/puxar) - v*0,86 (cancela o wrapper: líquido fica
+    // sempre a -101px do topo do documento). A mão dentro do frame é
+    // conduzida pelo scrub t(y): desce/agarra no pull, sobe/solta no
+    // release ao ritmo exato da mola.
     if (videoRef.current)
       videoRef.current.style.transform = `translate3d(-50%, ${(-HAND_TOP_OFFSET_PX - Math.max(v, 0) * 0.86).toFixed(2)}px, 0)`;
     const el = wrapRef.current;
@@ -400,10 +475,10 @@ export function PageElastic({
       return;
     }
     if (el.style.willChange !== "transform") el.style.willChange = "transform";
-    const top = v >= 0;
-    const s = top ? Math.min(Math.abs(v) / 3000, 0.05) : Math.min(Math.abs(v) / 2400, 0.018);
-    el.style.transformOrigin = top ? "50% 0%" : "50% 100%";
-    el.style.transform = `translate3d(0, ${(v * (top ? 0.86 : 0.58)).toFixed(2)}px, 0) scale3d(${(1 - s * 0.4).toFixed(4)}, ${(1 + s).toFixed(4)}, 1)`;
+    // SEM scale na pagina inteira: escalar o wrapper esticava texto/
+    // bordas/ecra todo no app nativo ("tela esticada", Zerox). So
+    // translate; a profundidade vem da gravidade por elemento + mao.
+    el.style.transform = `translate3d(0, ${(v * (v >= 0 ? 0.86 : 0.58)).toFixed(2)}px, 0)`;
   };
 
   // Física de gravidade: corre enquanto há gesto/refresh ou elementos a
@@ -419,7 +494,7 @@ export function PageElastic({
       // Histórico do alvo para o atraso de fase por profundidade.
       const hist = physRef.current.hist;
       hist.push({ t: now, v: targetD });
-      while (hist.length > 2 && now - hist[0].t > 320) hist.shift();
+      while (hist.length > 2 && now - hist[0].t > 240) hist.shift();
       const delayedTarget = (delayMs: number) => {
         const at = now - delayMs;
         let v = hist[0]?.v ?? targetD;
@@ -432,11 +507,11 @@ export function PageElastic({
         // (chega e para primeiro); atrás mais macia/pesada e subamortecida
         // (atrasa, passa um pouco e assenta depois, como peso real).
         const topDir = targetD >= 0;
-        const stiffness = ((topDir ? 60 : 30) + (topDir ? 240 : 120) * g.f) / g.weight;
-        // Todos subamortecidos q.b. para passar um bocadinho do sítio e
-        // descer/assentar; frente menos (para primeiro), trás mais.
-        const dampingRatio = topDir ? 0.65 + 0.09 * g.f : 0.82 + 0.14 * g.f;
-        const gTarget = (topDir ? (1.0 - 0.38 * g.depth) : (0.66 - 0.16 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
+        const stiffness = ((topDir ? 160 : 90) + (topDir ? 520 : 260) * g.f) / g.weight;
+        // Amortecimento ~crítico: desaceleração progressiva equilibrada,
+        // sem passar do sítio (a profundidade vem do atraso de fase).
+        const dampingRatio = topDir ? 0.98 + 0.04 * g.f : 1.0 + 0.03 * g.f;
+        const gTarget = (topDir ? (1.0 - 0.3 * g.depth) : (0.66 - 0.16 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
         const damping = 2 * Math.sqrt(stiffness * g.weight) * dampingRatio;
         // Subpassos: estável mesmo com frame lento, sem saltos.
         const steps = 2;
@@ -445,13 +520,14 @@ export function PageElastic({
           const acc = (stiffness * (gTarget - g.pos) - damping * g.vel) / g.weight;
           const vmax = topDir ? 2400 : 600; g.vel = Math.max(-vmax, Math.min(vmax, g.vel + acc * h));
           g.pos += g.vel * h;
-          // Passa só um bocadinho do sítio (overshoot natural da
-          // referência: sobe ligeiramente além e desce), nunca muito:
-          // teto suave de 7-15px além do alvo/página, conforme fundo.
-          const over = topDir ? 7 + 8 * g.depth : 2 + 3 * g.depth;
+          // CLAMP sem overshoot além da origem (Zerox): no topo pos>=0
+          // SEMPRE — elemento do topo nunca sobe acima do limite
+          // superior da tela ao largar; no fundo, simétrico pos<=0.
+          // Só pode passar um toque além do alvo no sentido do pull.
+          const over = topDir ? 2 + 2 * g.depth : 1 + 1 * g.depth;
           const capF = topDir ? 1 : 0.72;
-          const hi = Math.max(0, targetD * capF) + over;
-          const lo = Math.min(0, targetD * capF) - over;
+          const hi = topDir ? Math.max(0, targetD * capF) + over : 0;
+          const lo = topDir ? 0 : Math.min(0, targetD * capF) - over;
           if (g.pos > hi) { g.pos = hi; g.vel = Math.min(g.vel, 0); }
           else if (g.pos < lo) { g.pos = lo; g.vel = Math.max(g.vel, 0); }
         }
@@ -460,6 +536,12 @@ export function PageElastic({
       }
       // Colisões antes de desenhar: ordem/gaps sempre mantidos.
       resolveCollisions(gravRef.current);
+      // A passagem para trás das colisões também respeita o clamp:
+      // topo pos>=0, fundo pos<=0, sem velocidade para lá da origem.
+      for (const g of gravRef.current) {
+        if (targetD >= 0 && g.pos < 0) { g.pos = 0; g.vel = Math.max(g.vel, 0); }
+        if (targetD < 0 && g.pos > 0) { g.pos = 0; g.vel = Math.min(g.vel, 0); }
+      }
       for (const g of gravRef.current) {
         if (g.el.style.willChange !== "transform") g.el.style.willChange = "transform";
         const offset = g.pos - targetD * (targetD >= 0 ? 0.86 : 0.58);
@@ -522,7 +604,8 @@ export function PageElastic({
     setY(0);
     refreshingRef.current = false;
     setRefreshing(false);
-    setHandVisible(false);
+    topClampRef.current = false;
+    endHandScrub();
     setSkeletonVisible(false);
     gestureActiveRef.current = false;
   }, [resetKey, y]);
@@ -677,9 +760,16 @@ export function PageElastic({
         g.engaged = true;
         g.engagedAt = performance.now();
         g.moveCount = 0;
-        if (pull > 0 && handEnabled) void preloadPullHandVideo();
-        ensureGravity();
         g.dir = pull > 0 ? 1 : -1;
+        topClampRef.current = pull > 0;
+        if (pull > 0 && handEnabled) {
+          // Mão entra já no pull, em scrub: desce/agarra conforme puxa.
+          handScrubRef.current = true;
+          ensureHandVideo();
+        } else {
+          endHandScrub();
+        }
+        ensureGravity();
         // Começou já na extremidade: excesso = dy inteiro. Chegou à
         // extremidade a meio do gesto (scroll mexeu): excesso só do
         // incremento atual — antes dy gigante prendia/cancelava tudo.
@@ -699,6 +789,8 @@ export function PageElastic({
           g.startY = touch.clientY;
           g.startScrollTop = scrollTop();
           setY(0);
+          topClampRef.current = false;
+          endHandScrub();
           return;
         }
       }
@@ -748,6 +840,8 @@ export function PageElastic({
           window.dispatchEvent(new Event("sar:refresh-done"));
           refreshingRef.current = false;
           setRefreshing(false);
+          topClampRef.current = false;
+          endHandScrub();
           if (handEnabled)
             import("../lib/sweep-success").then((m) => m.sweepSuccess()).catch(() => {});
           kickPhysics();
@@ -756,7 +850,7 @@ export function PageElastic({
           if (dataReady) { finishRefresh(); return; }
           setSkeletonVisible(true); // skeleton atrás da barra intacta
           void dataDone.then(() => {
-            window.setTimeout(finishRefresh, 200);
+            window.setTimeout(finishRefresh, 120);
           });
         };
 
@@ -764,91 +858,49 @@ export function PageElastic({
           // Reduced-motion: elástico simples, skeleton atrás.
           setSkeletonVisible(true);
           controls.current = animate(y, 0, { ...TOP_SPRING, onUpdate: (v) => setY(v) });
-          void dataDone.then(() => window.setTimeout(finishRefresh, 200));
+          void dataDone.then(() => window.setTimeout(finishRefresh, 120));
           return;
         }
 
-        // Sequência da prévia: espera onde soltou até a mão agarrar
-        // (1,583s), sobe pegada 1:1 à mão, larga aos 3,250s e assenta
-        // calmo. Timeline por rAF+relógio com currentTime como correção
-        // (nunca só requestVideoFrameCallback, que pode não disparar).
-        const video = videoRef.current;
-        let startedAt: number | null = null;
-        let done = false;
-        const safety = window.setTimeout(
-          () => { if (!done) { done = true; settle(); } },
-          (HAND_T_RELEASE / HAND_RATE + 1.2) * 1000,
-        );
-        const settle = () => {
-          window.clearTimeout(safety);
-          setHandVisible(false);
-          video?.pause();
-          if (video) { try { video.currentTime = 0; } catch { /* noop */ } }
-          // Assentamento calmo: 950ms ease-out cúbico, sem tremida;
-          // gravidade faz a frente parar primeiro e trás assentar depois.
-          const from = y.get();
-          const t0 = performance.now();
-          const stepSettle = (now: number) => {
-            if (refreshGen.current !== gen) return;
-            const u = Math.min((now - t0) / 950, 1);
-            const e = 1 - Math.pow(1 - u, 3);
-            setY(from * (1 - e));
-            kickPhysics();
-            if (u < 1) requestAnimationFrame(stepSettle);
-            else { setY(0); waitDataThenFinish(); }
-          };
-          requestAnimationFrame(stepSettle);
+        // RELEASE sincronizado (Zerox): a mola rígida criticamente
+        // amortecida traz a página de volta com desaceleração
+        // progressiva e clamp y>=0 (nunca acima do topo), e o scrub
+        // do vídeo inverte ao MESMO ritmo via t(y) em setY — a mão
+        // sobe com a tela e solta-a, posição e tempo sempre colados,
+        // sem play solto nem espera. Dados/skeleton/sweep como antes:
+        // skeleton só se os dados ainda não chegaram no fim do retorno.
+        handScrubRef.current = true;
+        topClampRef.current = true;
+        ensureHandVideo();
+        scrubHand(releasedY);
+        let returned = false;
+        const onReturned = () => {
+          if (returned || refreshGen.current !== gen) return;
+          returned = true;
+          setY(0);
+          endHandScrub();
+          waitDataThenFinish();
         };
-        const loop = (now: number) => {
-          if (done || refreshGen.current !== gen) return;
-          if (startedAt === null) startedAt = now;
-          const tClock = ((now - startedAt) / 1000) * HAND_RATE;
-          const tVideo = video?.currentTime || 0;
-          const t = tVideo > 0 && tClock - tVideo < 0.4 ? tVideo : tClock;
-          if (t < HAND_T_PULL) {
-            setY(releasedY); // espera: bicho a chegar/apalpar/agarrar
-          } else if (t < HAND_T_RELEASE) {
-            // 1:1 com a mão: deslocamento medido escalado ao vídeo
-            // exibido (HAND_Y em frames de 320px => x4 em 1280).
-            const handDeltaPx =
-              (133 - handYAt(t)) * 4 * ((video?.clientHeight || 388) / 1280);
-            setY(releasedY - handDeltaPx); // 1:1 com a mão, frame a frame
-          } else {
-            done = true;
-            settle();
-            return;
-          }
-          kickPhysics();
-          requestAnimationFrame(loop);
-        };
-        const begin = () => {
-          setHandVisible(true);
-          requestAnimationFrame(loop);
-        };
-        void preloadPullHandVideo().then(async (src) => {
-          if (refreshGen.current !== gen) return;
-          if (!video || !src) { begin(); return; }
-          if (video.dataset.handSrc !== src.slice(0, 64)) { video.src = src; video.dataset.handSrc = src.slice(0, 64); }
-          video.playbackRate = HAND_RATE;
-          try {
-            video.pause();
-            if (video.readyState >= 1) video.currentTime = 0;
-            await Promise.race([
-              new Promise<void>((r) => {
-                if (video.readyState >= 1 && Math.abs(video.currentTime) < 0.01) r();
-                else {
-                  video.addEventListener("seeked", () => r(), { once: true });
-                  window.setTimeout(r, 180);
-                }
-              }),
-            ]);
-            await video.play();
-          } catch { /* relógio conduz a sequência */ }
-          begin();
+        window.setTimeout(onReturned, 1400); // segurança: nunca prende
+        controls.current = animate(y, 0, {
+          ...TOP_SPRING,
+          onUpdate: (v) => { setY(Math.max(v, 0)); kickPhysics(); },
+          onComplete: onReturned,
         });
         return;
       }
-      controls.current = animate(y, 0, { ...(g.dir > 0 ? TOP_SPRING : CLOTH_SPRING), onUpdate: (v) => setY(v) });
+      // Release sem refresh: mesma mola + scrub reverso sincronizado
+      // (t(y) em setY) e clamp y>=0 no topo; fundo simétrico y<=0.
+      if (g.dir > 0) { handScrubRef.current = true; topClampRef.current = true; }
+      controls.current = animate(y, 0, {
+        ...(g.dir > 0 ? TOP_SPRING : CLOTH_SPRING),
+        onUpdate: (v) => setY(g.dir > 0 ? Math.max(v, 0) : Math.min(v, 0)),
+        onComplete: () => {
+          setY(0);
+          topClampRef.current = false;
+          endHandScrub();
+        },
+      });
       kickPhysics();
     };
     const onTouchEnd = () => endGesture(true);
@@ -878,8 +930,9 @@ export function PageElastic({
 
   return (
     <>
-      {/* Mão só nas páginas internas, invisível enquanto puxa/segura;
-          aparece ao soltar além do limiar, fundida com o branco. */}
+      {/* Mão só nas páginas internas, em scrub sincronizado com o
+          pull/release (desce/agarra a puxar, sobe/solta na mola),
+          fundida com o branco. */}
       <div ref={wrapRef} className={`relative z-0 ${className}`}>
         {/* Mão ANCORADA ao topo do conteúdo (absolute, não fixed): faz
             parte da parte de cima da página — se o utilizador fizer
@@ -895,7 +948,7 @@ export function PageElastic({
           <motion.div data-elastic-skeleton="1"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 0.18, ease: "easeOut" }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
             className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[min(100%,100dvh)] overflow-hidden bg-white/[0.92]"
           >
             <RoutePageSkeleton pathname={resetKey} className="h-full" />

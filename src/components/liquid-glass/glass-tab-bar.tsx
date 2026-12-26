@@ -142,14 +142,14 @@ export function GlassTabBar<T extends string>({
       const tick = (now: number) => {
         const dt = Math.min(0.032, Math.max(0.001, (now - s.last) / 1000))
         s.last = now
-        // Critically-damped-ish spring (omega ~ 16, zeta ~ 0.82): a small
+        // Critically-damped-ish spring (omega ~ 20, zeta ~ 0.85): a small
         // overshoot, then centred exactly on the tab.
-        const omega = 16
-        const zeta = 0.82
+        const omega = 20
+        const zeta = 0.85
         const accel = omega * omega * (s.target - s.x) - 2 * zeta * omega * s.v
         s.v += accel * dt
         s.x += s.v * dt
-        s.lift += (liftTarget - s.lift) * Math.min(1, dt * 14)
+        s.lift += (liftTarget - s.lift) * Math.min(1, dt * 18)
         const settled = Math.abs(s.target - s.x) < 0.001 && Math.abs(s.v) < 0.01
         if (settled) {
           s.x = s.target

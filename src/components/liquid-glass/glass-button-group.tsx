@@ -212,13 +212,13 @@ export function GlassButtonGroupItem({
         onBlur: (event: FocusEvent<HTMLButtonElement>) => (onBlur?.(event), turn(false)),
       }
     : rest
-  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full ${items[size]} outline-none transition-[transform,background-color,padding] ${tempo === 'quick' ? 'duration-200' : 'duration-300'} ease-[cubic-bezier(.22,1,.36,1)] hover:bg-black/[0.05] active:scale-[0.96] dark:hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#3291FF] disabled:pointer-events-none disabled:opacity-40 aria-disabled:pointer-events-none aria-disabled:opacity-40 [&_svg]:shrink-0 motion-reduce:transition-none`
+  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full ${items[size]} outline-none transition-[transform,background-color,padding] ${tempo === 'quick' ? 'duration-160' : 'duration-220'} ease-[cubic-bezier(.22,1,.36,1)] hover:bg-black/[0.05] active:scale-[0.96] dark:hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#3291FF] disabled:pointer-events-none disabled:opacity-40 aria-disabled:pointer-events-none aria-disabled:opacity-40 [&_svg]:shrink-0 motion-reduce:transition-none`
   const face = opening ? (
     <>
       {children}
       <span
         aria-hidden
-        className="overflow-hidden whitespace-nowrap transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none"
+        className="overflow-hidden whitespace-nowrap transition-[max-width,opacity,margin] duration-220 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none"
         style={{
           maxWidth: open ? '12em' : 'calc(var(--glass-open, 0) * 12em)',
           opacity: open ? 1 : 'var(--glass-open, 0)',

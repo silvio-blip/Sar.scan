@@ -94,7 +94,7 @@ const FoodListItem = memo(function FoodListItem({
 function FoodListSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div
-      className="glass-card overflow-hidden animate-in fade-in duration-500"
+      className="glass-card overflow-hidden animate-in fade-in duration-[400ms]"
       aria-hidden
     >
       <div className="divide-y divide-black/[0.07]">
@@ -376,7 +376,7 @@ export function BuscarPage() {
 
   return (
     <div className="space-y-5 pb-8 select-none">
-      <header className="pt-1 animate-in fade-in slide-in-from-top-2 duration-500 [animation-fill-mode:backwards]">
+      <header className="pt-1 animate-in fade-in slide-in-from-top-2 duration-[400ms] [animation-fill-mode:backwards]">
         <h1 className="ios-large-title text-black">{t("search.title")}</h1>
         <p className="text-sm text-black/55 mt-1">
           {t("search.foodsCount", {
@@ -387,7 +387,7 @@ export function BuscarPage() {
       </header>
 
       {/* Sticky search, categories and AI action */}
-      <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 isolate space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-500 [animation-delay:60ms] [animation-fill-mode:backwards]">
+      <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 isolate space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-[400ms] [animation-delay:45ms] [animation-fill-mode:backwards]">
         {/* Blur atrás da pesquisa + categorias, igual ao de trás da barra
             de navegação: sem cor/linha, mascarado em gradiente — sobe até
             ao topo do ecrã (cobre o respiro do sticky) e estende-se 48px
@@ -503,7 +503,7 @@ export function BuscarPage() {
         <div className="text-center">
           <GlassButton
             size="lg"
-            className="animate-in fade-in duration-500"
+            className="animate-in fade-in duration-[400ms]"
             onClick={() => setDisplayLimit((prev) => prev + 30)}
           >
             {t("search.loadMore", { count: showList.length - displayLimit })}
@@ -512,7 +512,7 @@ export function BuscarPage() {
       )}
 
       {!isLoading && !aiBusy && showList.length === 0 && q.trim() && !variants && (
-        <div className="glass-card px-6 py-12 text-center animate-in fade-in zoom-in-95 duration-500">
+        <div className="glass-card px-6 py-12 text-center animate-in fade-in zoom-in-95 duration-[400ms]">
           <p className="text-sm text-black/55">{t("search.noResults")}</p>
         </div>
       )}

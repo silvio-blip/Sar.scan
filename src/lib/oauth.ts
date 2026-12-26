@@ -3,12 +3,16 @@ import { Browser } from "@capacitor/browser";
 import { supabase } from "@/integrations/supabase/client";
 
 // Google ZERO redirect (Zerox 2026-12-26): nunca sair da página/app.
-// Web: botão oficial GIS renderButton na própria página -> modal nativo
-// Google -> id_token -> signInWithIdToken. Sem prompt() (FedCM pode ser
-// suprimido) e SEM fallback OAuth/Supabase: se o GIS falhar, erro na
-// página e fica. APK: seletor nativo de contas Android (Credential
-// Manager via @capgo/capacitor-social-login) dentro da app -> id_token.
-// Microsoft mantém browser do sistema + deep link (sem picker nativo).
+// Web: pill NOSSA cujo clique chama GIS prompt() com FedCM
+// (use_fedcm_for_prompt) -> modal nativo de contas DENTRO da página
+// (Chrome Android) -> id_token -> signInWithIdToken. NÃO usar
+// renderButton: o fluxo de botão oficial abre popup/página
+// accounts.google.com no telemóvel (foi o que o Zerox viu). Sem
+// fallback OAuth/popup/redirect: se o prompt não aparecer/for
+// cancelado, erro na página e fica. APK: seletor nativo de contas
+// Android (Credential Manager via @capgo/capacitor-social-login)
+// dentro da app -> id_token. Microsoft mantém browser do sistema +
+// deep link (sem picker nativo).
 
 export type SocialProvider = "google" | "azure";
 export const OAUTH_DEEP_LINK = "com.sarscan.new://auth-callback";
@@ -20,11 +24,20 @@ const GOOGLE_CLIENT_ID =
 
 export const googleWebAvailable = () => !Capacitor.isNativePlatform() && !!GOOGLE_CLIENT_ID;
 
+type PromptNotification = {
+  isNotDisplayed: () => boolean;
+  isSkippedMoment: () => boolean;
+  isDismissedMoment: () => boolean;
+  getNotDisplayedReason: () => string;
+  getSkippedReason: () => string;
+  getDismissedReason: () => string;
+};
+
 declare global {
   interface Window {
     google?: { accounts: { id: {
       initialize: (c: Record<string, unknown>) => void;
-      renderButton: (el: HTMLElement, o: Record<string, unknown>) => void;
+      prompt: (cb: (n: PromptNotification) => void) => void;
       cancel: () => void;
     } } };
   }
@@ -53,36 +66,73 @@ async function exchangeGoogleToken(token: string, nonce: string) {
   if (error) throw error;
 }
 
-/** Monta o botão OFICIAL do Google (pill) no elemento; clique abre o
- *  modal nativo de contas na mesma página. onDone recebe erro ou null. */
-export async function mountGoogleButton(
-  el: HTMLElement,
-  opts: { iconOnly?: boolean },
-  onDone: (err: Error | null) => void,
-): Promise<void> {
+/** Pré-carrega o GIS ao montar a pill, para o clique chamar prompt()
+ *  ainda dentro do gesto do utilizador (FedCM exige ativação). */
+export function preloadGoogleSignIn(): Promise<void> {
+  return googleWebAvailable() ? loadGis() : Promise.resolve();
+}
+
+let googlePromptInFlight: Promise<void> | null = null;
+
+/** Web: abre o modal nativo de contas Google DENTRO da página via
+ *  GIS prompt() + FedCM. Resolve só depois de signInWithIdToken;
+ *  rejeita (erro para mostrar na página) se o prompt não for
+ *  mostrado, for saltado ou dispensado. Nunca popup/redirect. */
+export function signInGoogleWebPrompt(): Promise<void> {
+  // Um segundo prompt() cancelaria o primeiro (skipped/auto_cancel).
+  googlePromptInFlight ??= googlePromptOnce()
+    .finally(() => { googlePromptInFlight = null; });
+  return googlePromptInFlight;
+}
+
+async function googlePromptOnce(): Promise<void> {
   await loadGis();
   const gis = window.google?.accounts?.id;
   if (!gis || !GOOGLE_CLIENT_ID) throw new Error("Google indisponível nesta página.");
   const nonce = crypto.randomUUID().replace(/-/g, "");
-  gis.initialize({
-    client_id: GOOGLE_CLIENT_ID,
-    nonce: await sha256Hex(nonce),
-    auto_select: false,
-    cancel_on_tap_outside: true,
-    callback: async (res: { credential?: string }) => {
-      try {
-        if (!res.credential) throw new Error("Não foi possível entrar com o Google. Tenta outra vez.");
-        await exchangeGoogleToken(res.credential, nonce);
-        onDone(null);
-      } catch (e) { onDone(e as Error); }
-    },
+  const hashedNonce = await sha256Hex(nonce);
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const fail = (msg: string) => {
+      if (!settled) { settled = true; reject(new Error(msg)); }
+    };
+    gis.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      nonce: hashedNonce,
+      auto_select: false,
+      cancel_on_tap_outside: true,
+      use_fedcm_for_prompt: true,
+      itp_support: true,
+      callback: async (res: { credential?: string }) => {
+        try {
+          if (!res.credential) throw new Error("Não foi possível entrar com o Google. Tenta outra vez.");
+          await exchangeGoogleToken(res.credential, nonce);
+          if (!settled) { settled = true; resolve(); }
+        } catch (e: any) {
+          fail(e?.message || "Não foi possível entrar com o Google. Tenta outra vez.");
+        }
+      },
+    });
+    gis.prompt((n) => {
+      if (n.isNotDisplayed()) {
+        const reason = n.getNotDisplayedReason();
+        fail(reason === "suppressed_by_user" || reason === "opt_out_or_no_session"
+          ? "O Google não mostrou o seletor de contas neste browser. Confirma que tens sessão Google ativa e tenta outra vez."
+          : "Não foi possível abrir o seletor de contas do Google nesta página. Tenta outra vez.");
+      } else if (n.isSkippedMoment()) {
+        const reason = n.getSkippedReason();
+        fail(reason === "user_cancel" || reason === "tap_outside"
+          ? "Login com Google cancelado."
+          : "Não foi possível abrir o seletor de contas do Google nesta página. Tenta outra vez.");
+      } else if (n.isDismissedMoment()) {
+        // credential_returned = sucesso: quem resolve é o callback
+        // acima, depois do signInWithIdToken. O resto é cancelamento.
+        if (n.getDismissedReason() !== "credential_returned") {
+          fail("Login com Google cancelado.");
+        }
+      }
+    });
   });
-  el.innerHTML = "";
-  gis.renderButton(el, opts.iconOnly
-    ? { type: "icon", shape: "circle", theme: "outline", size: "large" }
-    : { type: "standard", theme: "outline", size: "large", shape: "pill",
-        text: "continue_with", logo_alignment: "left",
-        width: Math.min(el.clientWidth || 320, 400) });
 }
 
 /** APK: picker nativo Android (Credential Manager), sem browser/página. */
@@ -113,10 +163,10 @@ export function signInWithProvider(provider: SocialProvider): Promise<SocialSign
 async function signInOnce(provider: SocialProvider): Promise<SocialSignInResult> {
   const isNative = Capacitor.isNativePlatform();
   if (provider === "google") {
-    // Web usa mountGoogleButton (botão oficial). Aqui só APK; na web,
-    // sem redirect de fallback — erro fica na página.
+    // Web usa signInGoogleWebPrompt (modal FedCM na página). Aqui só
+    // APK; na web, sem redirect de fallback — erro fica na página.
     if (isNative) return signInGoogleNative();
-    throw new Error("Usa o botão do Google na página para entrar.");
+    throw new Error("Google indisponível nesta página.");
   }
   const redirectTo = isNative ? OAUTH_DEEP_LINK : `${window.location.origin}/`;
   const { data, error } = await supabase.auth.signInWithOAuth({

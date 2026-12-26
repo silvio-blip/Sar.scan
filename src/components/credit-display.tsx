@@ -57,7 +57,7 @@ export function CreditDisplay({ value }: CreditDisplayProps) {
           initial={{ y: diff < 0 ? -10 : 10, opacity: 0, scale: 0.8 }}
           animate={{ y: 0, opacity: 1, scale: 1 }}
           exit={{ y: diff < 0 ? 10 : -10, opacity: 0, scale: 0.8 }}
-          transition={{ type: "spring", stiffness: 300, damping: 20 }}
+          transition={{ type: "spring", stiffness: 450, damping: 25 }}
           className="text-inherit font-inherit"
         >
           {isUnlimited ? "∞" : value}
@@ -70,7 +70,7 @@ export function CreditDisplay({ value }: CreditDisplayProps) {
             initial={{ opacity: 0, scale: 1, y: 0 }}
             animate={{ opacity: [0, 1, 0], scale: [1, 1.5, 2], y: diff < 0 ? 20 : -20 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.8, ease: "easeOut" }}
+            transition={{ duration: 0.65, ease: "easeOut" }}
             className={`absolute pointer-events-none whitespace-nowrap font-black text-[10px] ${
               diff < 0 ? "text-red-500" : "text-green-500"
             }`}

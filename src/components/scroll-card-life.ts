@@ -82,27 +82,32 @@ export function useScrollCardLife(
       raf = 0;
       const vh = window.innerHeight || 1;
       const sy = window.scrollY;
-      const active = cards.filter((el) => near.has(el));
-      for (let i = 0; i < active.length; i++) {
-        const el = active[i];
+      // Iterar o Set diretamente: sem array/objeto novos por frame.
+      for (const el of near) {
         const g = geo.get(el);
         if (!g) continue;
-        const r = { top: g.top - sy, bottom: g.top + g.height - sy };
-        // Longe do ecrã: estado final de entrada, sem escrever sempre.
-        // Entrada: topo do card de 115% do ecrã -> 82% = progresso 0->1.
-        const enter = clamp01((vh * 1.15 - r.top) / (vh * 0.33));
-        // Saída por cima: fundo do card de 18% do ecrã -> -5% = 0->1.
-        const exit = clamp01((vh * 0.18 - r.bottom) / (vh * 0.23));
-        let scale: number;
+        const top = g.top - sy;
+        const bottom = top + g.height;
+        // Entrada: topo do card de 108% do ecrã -> 82% = progresso 0->1
+        // (assenta com ~21% menos rolagem; scrub direto, sem atraso).
+        const enter = clamp01((vh * 1.08 - top) / (vh * 0.26));
+        // Saída por cima: fundo do card de 18% do ecrã -> 0% = 0->1.
+        const exit = clamp01((vh * 0.18 - bottom) / (vh * 0.18));
+        let scaleX: number;
+        let scaleY: number;
         let opacity: number;
         if (exit > 0) {
-          scale = 1 - 0.06 * exit;
+          // Slime a sair por cima: achata e alarga (volume conservado).
+          scaleY = 1 - 0.06 * exit;
+          scaleX = 1 + 0.015 * exit;
           opacity = 1 - 0.62 * exit;
         } else {
           // ease-out suave sobre o progresso do scroll (continua scrub).
+          // Slime a entrar: vem esticado na vertical, assenta firme.
           const e = 1 - (1 - enter) * (1 - enter);
-          scale = 1.1 - 0.1 * e;
-          opacity = 0.38 + 0.62 * e;
+          scaleY = 1.07 - 0.07 * e;
+          scaleX = 0.985 + 0.015 * e;
+          opacity = 0.5 + 0.5 * e;
         }
         const settled = enter >= 1 && exit === 0;
         // Classes só quando o estado muda (toggle x3/card/frame pesava).
@@ -115,7 +120,7 @@ export function useScrollCardLife(
         }
         const transform = settled
           ? ""
-          : `translate3d(0,0,0) scale3d(${scale.toFixed(4)},${scale.toFixed(4)},1)`;
+          : `translate3d(0,0,0) scale3d(${scaleX.toFixed(4)},${scaleY.toFixed(4)},1)`;
         if (el.style.transform !== transform) el.style.transform = transform;
         const op = settled ? "" : opacity.toFixed(3);
         if (el.style.opacity !== op) el.style.opacity = op;
