@@ -187,11 +187,16 @@
 
   /* Apple-like glass system (páginas internas; não altera home/login) */
   .glass-card {
+    /* Otimização sem tocar no visual: layout/style contidos e stacking
+       próprio — repintar o vidro não invalida o resto da página.
+       (contain:paint NÃO: cortava sombras/overflow dos filhos.) */
+    contain: layout style;
+    isolation: isolate;
     background: linear-gradient(160deg, oklch(1 0 0 / 52%), oklch(1 0 0 / 34%));
     /* Blur leve de propósito: sobre fundo branco o efeito é quase igual e
        blur 20px em cartões grandes travava o scroll em Android médio. */
-    backdrop-filter: blur(var(--glass-card-blur,8px)) saturate(155%);
-    -webkit-backdrop-filter: blur(var(--glass-card-blur,8px)) saturate(155%);
+    backdrop-filter: blur(var(--glass-card-blur,14px)) saturate(160%);
+    -webkit-backdrop-filter: blur(var(--glass-card-blur,14px)) saturate(160%);
     border: none;
     border-radius: 28px;
     box-shadow: 0 18px 44px oklch(0 0 0 / 8%), inset 0 -14px 24px -18px oklch(0 0 0 / 18%);
@@ -206,12 +211,65 @@
     /* Gémeo CSS do Liquid Glass (chips inativos no nível fraco):
        qualidade máxima — blur/saturação plenos, luz de borda e
        espessura interior como a biblioteca, sem instância WebGL. */
+    contain: layout style;
+    isolation: isolate;
     background: linear-gradient(160deg, oklch(1 0 0 / 78%), oklch(1 0 0 / 52%));
-    backdrop-filter: blur(var(--glass-pill-blur,8px)) saturate(165%);
-    -webkit-backdrop-filter: blur(var(--glass-pill-blur,8px)) saturate(165%);
+    backdrop-filter: blur(var(--glass-pill-blur,18px)) saturate(175%);
+    -webkit-backdrop-filter: blur(var(--glass-pill-blur,18px)) saturate(175%);
     border: none;
     border-radius: 999px;
     box-shadow: inset 0 -10px 16px -12px oklch(0 0 0 / 22%), 0 6px 18px oklch(0 0 0 / 7%);
+  }
+  /* Vidro tingido (chip ativo, botão principal dos modais): mesma
+     espessura/blur da pill, cor primária translúcida — sem borda. */
+  .glass-pill-tinted {
+    contain: layout style;
+    isolation: isolate;
+    background: linear-gradient(160deg, oklch(0.36 0.05 135 / 92%), oklch(0.36 0.05 135 / 76%));
+    backdrop-filter: blur(var(--glass-pill-blur,18px)) saturate(175%);
+    -webkit-backdrop-filter: blur(var(--glass-pill-blur,18px)) saturate(175%);
+    border: none;
+    box-shadow: inset 0 -10px 16px -12px oklch(0 0 0 / 30%), 0 6px 18px oklch(0.36 0.05 135 / 22%);
+  }
+  /* Refração partilhada (chips/tag/botões repetidos): visual do Liquid
+     Glass sem instância WebGL por elemento. Luz especular + fio de luz
+     na borda (espessura do vidro) em ::before — só gradientes/sombras
+     internas, zero custo por frame; onde o browser suporta, o fundo é
+     ainda deslocado pelo filtro SVG #sar-glass-refract (__root.tsx),
+     como a refração da biblioteca. Safari/WebKit ignora o url() e fica
+     com o blur/saturação plenos da classe base — mesmo aspeto. */
+  .glass-refract {
+    position: relative;
+    isolation: isolate;
+    contain: layout style;
+  }
+  .glass-refract::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(180deg, oklch(1 0 0 / 50%), oklch(1 0 0 / 10%) 42%, transparent 62%, oklch(0 0 0 / 6%));
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 80%),
+      inset 0 -1px 0 oklch(0 0 0 / 10%),
+      inset 1px 0 0 oklch(1 0 0 / 32%),
+      inset -1px 0 0 oklch(1 0 0 / 32%);
+  }
+  @supports (backdrop-filter: url("#sar-glass-refract")) {
+    .glass-refract {
+      backdrop-filter: url("#sar-glass-refract") blur(var(--glass-refract-blur,18px)) saturate(175%);
+    }
+  }
+  /* will-change só em elementos interativos e só quando vão animar
+     (hover/toque/foco) — vidro estático nunca reserva camada. */
+  button.glass-refract:hover,
+  button.glass-refract:active,
+  button.glass-refract:focus-visible,
+  a.glass-refract:hover,
+  a.glass-refract:active,
+  a.glass-refract:focus-visible {
+    will-change: transform;
   }
   .ios-large-title { font-size: 2.125rem; line-height: 1.08; font-weight: 800; letter-spacing: -0.035em; }
   .ios-title { font-size: 1.375rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.03em; }
@@ -350,12 +408,14 @@
 }
 @keyframes glass-grow-paper {
   /* Abre por cima do card clicado e expande para a frente como um vidro físico. */
-  from { opacity: .72; transform: translate3d(0, 0, 0) scale3d(.9, .9, 1); }
+  /* Colado ao líquido: sobe do lado do card clicado (--glass-grow-from-y),
+     só transform/opacity — nunca scale no centro nem layout. */
+  from { opacity: .72; transform: translate3d(0, calc(var(--glass-grow-from-y, 60px) * .18), 0) scale3d(.96, .96, 1); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
 }
 @keyframes glass-grow-paper-out {
   from { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
-  to { opacity: .65; transform: translate3d(0, 0, 0) scale3d(.9, .9, 1); }
+  to { opacity: .65; transform: translate3d(0, calc(var(--glass-grow-from-y, 60px) * .18), 0) scale3d(.96, .96, 1); }
 }
 /* Notificação: véu desfocado por baixo/ao redor da faixa superior,
    SÓ enquanto existe um toast real ([data-glass-toast]). Antes usava
@@ -402,8 +462,10 @@
   45%, 100% { transform: translate3d(420%, 0, 0) skewX(-12deg); opacity: 0; }
 }
 .liquid-tag {
-  /* Gémeo CSS da tag Liquid (nível fraco): mesma qualidade visual do
-     GlassBadge — blur/saturação plenos e espessura de vidro. */
+  /* Gémeo CSS da tag Liquid (todos os telemóveis): mesma qualidade
+     visual do GlassBadge — blur/saturação plenos, espessura de vidro
+     e refração SVG via .glass-refract, sem 6 instâncias WebGL. */
+  --glass-refract-blur: 14px;
   background: linear-gradient(160deg, oklch(0.36 0.05 135 / 88%), oklch(0.36 0.05 135 / 68%));
   -webkit-backdrop-filter: blur(14px) saturate(175%);
   backdrop-filter: blur(14px) saturate(175%);

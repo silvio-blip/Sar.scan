@@ -55,10 +55,12 @@ function DeferredGlassButton(props: GlassButtonProps) {
     "aria-label": ariaLabel,
   } = props;
   const corners = /(^|\s)!?rounded-/.test(className) ? "" : "rounded-full";
+  // Gémeo CSS/SVG idêntico (.glass-pill/.glass-pill-tinted + refração
+  // partilhada), sem borda branca nem blur cortado durante a abertura.
   const surfaceCls =
     material === "tinted"
-      ? "shadow-[0_6px_18px_rgba(0,0,0,0.14)]"
-      : "border border-white/40 bg-white/60 text-neutral-900 shadow-sm backdrop-blur-md";
+      ? "glass-pill-tinted glass-refract text-white"
+      : "glass-pill glass-refract text-neutral-900";
   return (
     <button
       type={type}

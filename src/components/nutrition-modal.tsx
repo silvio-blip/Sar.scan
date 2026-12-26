@@ -281,8 +281,8 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                 <Button
                   type="button"
                   size="sm"
-                  variant="secondary"
-                  className="rounded-full h-8 bg-background/90 text-foreground hover:bg-background border border-border/80 shadow-sm gap-1.5 px-3 active:scale-95 transition-all text-xs font-semibold backdrop-blur-md"
+                  variant="ghost"
+                  className="glass-pill glass-refract pressable rounded-full h-8 border-0 text-foreground hover:bg-transparent gap-1.5 px-3 text-xs font-semibold"
                   onClick={handleTakeLivePhoto}
                   disabled={uploading}
                   title={t("scanner.takePhoto")}
@@ -298,8 +298,8 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                 <Button
                   type="button"
                   size="sm"
-                  variant="secondary"
-                  className="rounded-full h-8 bg-background/90 text-foreground hover:bg-background border border-border/80 shadow-sm gap-1.5 px-3 active:scale-95 transition-all text-xs font-semibold backdrop-blur-md"
+                  variant="ghost"
+                  className="glass-pill glass-refract pressable rounded-full h-8 border-0 text-foreground hover:bg-transparent gap-1.5 px-3 text-xs font-semibold"
                   onClick={handleSelectGalleryPhoto}
                   disabled={uploading}
                   title={t("scanner.gallery")}
@@ -388,15 +388,16 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
 
               <div className="grid grid-cols-2 gap-3 pt-2">
                 <Button
-                  variant="outline"
-                  className="h-14 rounded-[24px] border border-border bg-secondary font-bold uppercase tracking-widest text-[10px] hover:bg-muted text-foreground"
+                  variant="ghost"
+                  className="glass-card glass-refract pressable h-14 rounded-[24px]! border-0 font-bold uppercase tracking-widest text-[10px] hover:bg-transparent text-foreground"
                   onClick={requestClose}
                   disabled={busy}
                 >
                   {t("common.cancel")}
                 </Button>
                 <Button
-                  className="h-14 rounded-[24px] bg-primary text-primary-foreground hover:bg-primary/95 font-bold uppercase tracking-widest text-[10px] shadow-sm"
+                  variant="ghost"
+                  className="glass-pill-tinted glass-refract pressable h-14 rounded-[24px]! border-0 text-white hover:bg-transparent font-bold uppercase tracking-widest text-[10px]"
                   onClick={handleAdd}
                   disabled={busy}
                 >

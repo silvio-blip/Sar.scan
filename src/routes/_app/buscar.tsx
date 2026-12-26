@@ -435,39 +435,22 @@ export function BuscarPage() {
         >
           {FOOD_CATEGORIES.map((cat) => {
             const active = selectedCategory === cat.id;
-            // Só o chip ativo monta camada WebGL completa; os inativos na faixa
-            // horizontal usam o gémeo CSS .glass-pill (10 camadas WebGL -> 1),
-            // mantendo toque e scroll horizontal instantâneos em qualquer ecrã.
-            if (!active) {
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  aria-pressed={false}
-                  onClick={(e) => selectCategory(cat.id, e.currentTarget)}
-                  className="glass-pill pressable flex h-10 shrink-0 touch-pan-x items-center gap-2 px-4 text-sm font-semibold text-black"
-                >
-                  <span className="text-sm leading-none">{cat.emoji}</span>
-                  {t(`search.categories.${cat.id}`) || cat.label}
-                </button>
-              );
-            }
+            // Todos os telemóveis: vidro CSS/SVG (.glass-pill +
+            // .glass-refract, ativo tingido) indistinguível do Liquid
+            // Glass — 10 chips sem 10 instâncias WebGL. Altura 44px.
             return (
-              <GlassButton
+              <button
                 key={cat.id}
-                pull={false}
-                size="md"
-                material={active ? "tinted" : "clear"}
+                type="button"
                 aria-pressed={active}
                 onClick={(e) => selectCategory(cat.id, e.currentTarget)}
-                icon={<span className="text-sm leading-none">{cat.emoji}</span>}
-                iconPosition="start"
-                className={`shrink-0 touch-pan-x ${
-                  active ? "bg-primary text-white" : "text-black"
+                className={`glass-pill glass-refract pressable flex h-11 shrink-0 touch-pan-x items-center gap-2 px-4 text-sm font-semibold ${
+                  active ? "glass-pill-tinted text-white" : "text-black"
                 }`}
               >
+                <span className="text-sm leading-none">{cat.emoji}</span>
                 {t(`search.categories.${cat.id}`) || cat.label}
-              </GlassButton>
+              </button>
             );
           })}
         </div>
@@ -500,7 +483,7 @@ export function BuscarPage() {
       {(isLoading || aiBusy) && <FoodListSkeleton rows={aiBusy ? 3 : 5} />}
 
       {!aiBusy && visibleList.length > 0 && (
-        <div ref={listRef} key={`${selectedCategory}|${q}|${variants ? "ai" : ""}|${replay}`} className="overflow-visible rounded-[28px] bg-white/90 shadow-[0_14px_38px_rgba(0,0,0,0.06)]">
+        <div ref={listRef} key={`${selectedCategory}|${q}|${variants ? "ai" : ""}|${replay}`} className="glass-card overflow-visible">
           <div className="divide-y divide-black/[0.07]">
             {visibleList.map((f, i) => (
               <FoodListItem

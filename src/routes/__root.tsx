@@ -76,6 +76,17 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <CallProvider>
+          {/* Filtro de refração partilhado do vidro CSS (.glass-refract):
+              desloca só o fundo atrás de chips/tag/botões, como a
+              refração do Liquid Glass, sem WebGL por elemento. */}
+          <svg aria-hidden="true" focusable="false" style={{ position: "absolute", width: 0, height: 0 }}>
+            <defs>
+              <filter id="sar-glass-refract" x="-5%" y="-5%" width="110%" height="110%">
+                <feTurbulence type="fractalNoise" baseFrequency="0.012 0.09" numOctaves="2" seed="7" result="noise" />
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="7" xChannelSelector="R" yChannelSelector="G" />
+              </filter>
+            </defs>
+          </svg>
           <Outlet />
           {/* Notificação interna: bolha Liquid Glass a sair do topo, só faixa superior. */}
           <GlassToaster side="top" align="center" offset={10} labels={{ less: "Mostrar menos", clear: "Limpar" }} className="sar-toast-veil w-[min(26rem,calc(100vw-1.25rem))]" />

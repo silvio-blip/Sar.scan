@@ -925,7 +925,7 @@ export function ScannerPage() {
                 type="button"
                 onClick={toggleCamera}
                 disabled={isSwitching}
-                className="group/btn absolute top-4 right-4 z-30 flex size-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white shadow-lg backdrop-blur-md transition-transform duration-200 active:scale-90 disabled:cursor-wait disabled:opacity-75"
+                className="group/btn absolute top-4 right-4 z-30 flex size-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white shadow-lg backdrop-blur-xl transition-transform duration-200 active:scale-90 disabled:cursor-wait disabled:opacity-75"
                 title={isSwitching ? "Virando câmera..." : "Alternar câmera frontal/traseira"}
               >
                 <RefreshCw
@@ -1154,20 +1154,23 @@ export function ScannerPage() {
                       <span className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-black">
                         {displayName}
                       </span>
-                      {/* Única tag do card: gémeo CSS Liquid com marquee GPU (0 WebGL em repouso) */}
-                      {(() => {
-                        const macroText = `${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g`;
-                        return (
-                          <span className="liquid-tag mt-2 flex h-6 w-full max-w-full items-center overflow-hidden rounded-full text-[11px] font-semibold whitespace-nowrap text-white [mask-image:linear-gradient(to_right,transparent,#000_12%,#000_88%,transparent)]">
-                            <span className="suggestion-marquee items-center">
-                              <span className="px-2">{macroText}</span>
-                              <span className="size-1 shrink-0 rounded-full bg-white/80" aria-hidden />
-                              <span className="px-2" aria-hidden>{macroText}</span>
-                              <span className="size-1 shrink-0 rounded-full bg-white/80" aria-hidden />
+                      {/* Única tag do card: vidro CSS/SVG (.liquid-tag +
+                          .glass-refract) com kcal/macros a passar —
+                          mesmo aspeto/animação do GlassBadge, sem 6
+                          instâncias WebGL na grelha. */}
+                      <span className="liquid-tag glass-refract mt-2 flex h-6 w-full max-w-full items-center overflow-hidden rounded-full text-[11px] font-semibold whitespace-nowrap text-white">
+                        <span className="sr-only">
+                          {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g`}
+                        </span>
+                        <span aria-hidden className="suggestion-marquee">
+                          {[0, 1].map((copy) => (
+                            <span key={copy} className="flex items-center">
+                              {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g`}
+                              <span className="mx-1.5 size-1 shrink-0 rounded-full bg-white/80" />
                             </span>
-                          </span>
-                        );
-                      })()}
+                          ))}
+                        </span>
+                      </span>
                     </span>
                   </button>
                 );

@@ -177,9 +177,9 @@ export function MultiFoodModal({
                 </div>
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant="ghost"
                   onClick={speakFeedback}
-                  className="h-7 px-2.5 rounded-xl text-xs gap-1.5 border-primary/30 bg-background hover:bg-primary/10 text-primary transition-all"
+                  className="glass-pill glass-refract pressable h-7 px-2.5 rounded-full border-0 text-xs gap-1.5 hover:bg-transparent text-primary"
                   title={isPlayingAudio ? t("diario.stopAudio") : t("diario.speakNutrients")}
                 >
                   {isPlayingAudio ? (
@@ -298,17 +298,18 @@ export function MultiFoodModal({
 
           <div className="grid grid-cols-2 gap-2 pt-2">
             <Button
-              variant="outline"
+              variant="ghost"
               onClick={requestClose}
               disabled={busy}
-              className="h-11 rounded-2xl border-border bg-transparent text-xs font-bold"
+              className="glass-card glass-refract pressable h-11 rounded-2xl! border-0 hover:bg-transparent text-xs font-bold"
             >
               {t("common.cancel")}
             </Button>
             <Button
+              variant="ghost"
               onClick={handle}
               disabled={busy || list.length === 0}
-              className="h-11 rounded-2xl bg-sage text-background hover:bg-sage/90 text-xs font-bold"
+              className="glass-pill-tinted glass-refract pressable h-11 rounded-2xl! border-0 text-white hover:bg-transparent text-xs font-bold"
             >
               {busy && <Loader2 className="size-4 animate-spin mr-2" />}
               {t("scanner.adjust")}

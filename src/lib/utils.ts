@@ -48,8 +48,7 @@ export function getApiUrl(path: string): string {
   // 3. Fallback no aplicativo Android / APK Nativo:
   // Como o WebView local do celular não possui um servidor backend rodando na porta 80 do aparelho,
   // direcionamos as chamadas para o backend na nuvem onde as APIs (/api/*) e Webhooks estão disponíveis.
-  const remoteProductionApi =
-    "https://ais-pre-ngxxvimnf4y47ehcqvxib7-112028348065.europe-west2.run.app";
+  const remoteProductionApi = "https://sar-scan.vercel.app";
   return `${remoteProductionApi}${cleanPath}`;
 }
 

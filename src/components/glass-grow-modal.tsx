@@ -87,7 +87,6 @@ export function GlassGrowModal({
   const [phase, setPhase] = useState<"closed" | "open" | "closing">(
     open ? "open" : "closed",
   );
-  const [contentIn, setContentIn] = useState(open);
   const [entered, setEntered] = useState(false);
   const [settled, setSettled] = useState(false);
   const [closeReady, setCloseReady] = useState(false);
@@ -122,7 +121,6 @@ export function GlassGrowModal({
       if (origin) setAnchorRect(origin);
       if (phaseRef.current !== "open") {
         externalCloseRef.current = false;
-        setContentIn(true); // conteúdo colado desde o 1.º frame, sem render extra do efeito
         setPhase("open");
       }
     } else if (phaseRef.current === "open") {
@@ -166,7 +164,6 @@ export function GlassGrowModal({
       if (cancelled) return;
       cancelled = true;
       setPhase("closed");
-      setContentIn(false);
       const prev = previouslyFocusedRef.current;
       if (prev instanceof HTMLElement && prev.isConnected) {
         prev.focus({ preventScroll: true });
@@ -210,9 +207,23 @@ export function GlassGrowModal({
     if (open) snapshotRef.current = liveNode;
   });
 
-  if (phase === "closed") return null;
+  // Fase efetiva JÁ neste render (sem esperar pelo efeito): quando o pai
+  // põe open=true, portal+âncora+painel+conteúdo montam no mesmo commit
+  // do clique — o líquido nasce dentro do card clicado com o conteúdo
+  // colado no 1.º frame, sem um frame vazio/branco pelo meio. Fecho
+  // externo (open=false) também entra em "closing" já neste render.
+  // O estado `phase` sincroniza logo a seguir pelo efeito acima e é ele
+  // que conduz timers/foco/fecho; fecho interno (open=true + closing)
+  // fica como está.
+  const effectivePhase =
+    open && phase === "closed"
+      ? "open"
+      : !open && phase === "open"
+        ? "closing"
+        : phase;
+  if (effectivePhase === "closed") return null;
   const node = open ? liveNode : snapshotRef.current;
-  const shown = entered && phase === "open";
+  const shown = entered && effectivePhase === "open";
 
   // Origem efetiva já neste render (sem esperar pelo efeito): o primeiro
   // frame do líquido já está dentro do card clicado, nunca no centro.
@@ -274,6 +285,11 @@ export function GlassGrowModal({
     }
   };
 
+  // REGRA (Zerox): o modal nasce POR CIMA da camada do card exato desde o
+  // 1.º frame — nunca por baixo dos cards para depois saltar para a frente.
+  // Portal em document.body, z-[200] isolado (acima de cards e navegação),
+  // seed = retângulo exato do card clicado, grow só transform/opacity,
+  // blur de fundo só depois de assentar, conteúdo colado desde o início.
   // Portal: fora de contentores com transform (prenderiam o fixed).
   return createPortal(
     <div
@@ -281,7 +297,7 @@ export function GlassGrowModal({
       aria-modal="true"
       aria-label={ariaLabel}
       onKeyDown={onKeyDown}
-      className="fixed inset-0 z-[120] flex touch-manipulation items-center justify-center px-4 pb-4 pt-[max(5.5rem,env(safe-area-inset-top))]"
+      className="fixed inset-0 z-[200] isolate flex touch-manipulation items-center justify-center px-4 pb-4 pt-[max(5.5rem,env(safe-area-inset-top))]"
     >
       {/* Fundo: toque fora fecha. Fora da fotografia do vidro (data-glass-skip),
           como no GlassDialog da biblioteca: o vidro refrata a página, não o véu. */}
@@ -290,7 +306,7 @@ export function GlassGrowModal({
         data-glass-skip=""
         aria-label={closeLabel}
         onClick={requestClose}
-        className={`absolute inset-0 z-0 bg-black/[0.45] transition-opacity duration-200 motion-reduce:transition-none ${
+        className={`absolute inset-0 z-0 bg-black/[0.45] transition-opacity duration-200 will-change-[opacity] motion-reduce:transition-none ${
           shown ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -298,7 +314,7 @@ export function GlassGrowModal({
         <div
           aria-hidden="true"
           data-glass-skip=""
-          className="pointer-events-none absolute inset-0 z-10 backdrop-blur-[10px] backdrop-saturate-125 animate-in fade-in duration-200 motion-reduce:animate-none"
+          className="pointer-events-none absolute inset-0 z-10 backdrop-blur-[14px] backdrop-saturate-125 animate-in fade-in duration-200 motion-reduce:animate-none"
         />
       )}
 
@@ -332,12 +348,15 @@ export function GlassGrowModal({
         tabIndex={-1}
         data-glass-popup=""
         data-glass-skip=""
-        {...(phase === "open" ? { "data-open": "" } : { "data-ending-style": "" })}
-        className={`relative z-40 flex max-h-[calc(100dvh-7rem)] w-full flex-col outline-none ${panelClassName}`}
+        {...(effectivePhase === "open" ? { "data-open": "" } : { "data-ending-style": "" })}
+        className={`relative z-40 flex max-h-[calc(100dvh-7rem)] w-full flex-col border-0 bg-transparent shadow-none outline-none ${panelClassName}`}
         style={
           {
             transform: `translate3d(${panelShift.x}px, ${panelShift.y}px, 0)`,
-            willChange: "transform",
+            willChange: settled && effectivePhase === "open" ? "auto" : "transform", // GPU só durante o grow/fecho
+            background: "transparent",
+            border: "none",
+            boxShadow: "none",
             "--glass-grow-from-y": `${contentFromY}px`,
           } as CSSProperties
         }
@@ -346,9 +365,10 @@ export function GlassGrowModal({
         <div
           data-glass-list-root=""
           data-glass-list=""
-          className={`glass-grow-content relative min-h-0 overflow-y-auto overscroll-contain ${contentClassName}`}
+          className={`glass-grow-content relative min-h-0 overflow-y-auto overscroll-contain border-0 bg-transparent ${contentClassName}`}
+          style={{ borderRadius: "inherit" }}
         >
-          <div className="glass-grow-inner" data-in={contentIn ? "true" : "false"} data-phase={phase}>
+          <div className="glass-grow-inner" data-in="true" data-phase={effectivePhase}>
             <GlassGrowSettledContext.Provider value={settled}>
               {node}
             </GlassGrowSettledContext.Provider>
