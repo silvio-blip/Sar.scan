@@ -60,7 +60,7 @@
 
 import { Children, createContext, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 
-import { drawAround, drawDom, isSame, noting } from './dom-snapshot'
+import { drawAround, drawDom, getFrameSeen, isSame, noting } from './dom-snapshot'
 import { GLOW, GLOW_SMALL, GOOEY, HANDED_ON, MENU, MORPH, MORPH_GLOW, MORPH_GLOW_SMALL, QUICK, SPRINGS, TEMPO_CSS, clamp, getGlassEngine, lerp, mixRgb, rgbCss, smooth, stepSpring, surfaceColorOf, tempoOf, type GlassEngine, type GlassTempo, type GlassLens, type GlassView, type Rgb, type Spring } from './engine'
 import { GlassStyles, whenSettled, type GlassOptics } from './glass-layer'
 import { DEFAULT_SURFACE, FROSTED, faceOf, frameOf, useGlassSurface, type GlassSurface } from './glass-surface'
@@ -946,7 +946,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
           // Never re-read the page mid-flight: that would drop frames. Nor for its age while the
           // page scrolls and the glass rides along (as in GlassLayer): nothing behind it changes
           // then, and it takes one picture once the scroll has ended, in its turn.
-          const aged = now - page.at > 120
+          const aged = now - page.at > 600
           const carried = rides && page.scrolled
           page.scrolled = false
           let same = false
@@ -997,6 +997,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
                 repaint()
               },
               found,
+              seen: getFrameSeen(),
             })
             same = isSame()
             page.pinned = found.pinned
