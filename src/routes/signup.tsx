@@ -94,9 +94,7 @@ function SignupPage() {
         }
       }
       toast.success(t("auth.accountCreated"));
-      // Sem sessão = confirmação por e-mail pendente: não manda para o
-      // quiz, que devolveria ao login. Com sessão, quiz -> inicial.
-      if (data?.session) nav({ to: "/onboarding" });
+      if (data?.session) nav({ to: "/scanner" });
       else nav({ to: "/login" });
     } finally {
       setLoading(false);

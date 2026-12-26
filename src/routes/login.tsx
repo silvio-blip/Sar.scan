@@ -46,7 +46,7 @@ function GoogleIcon() {
 const ACTIONS_BOTTOM = "pb-[max(1.25rem,env(safe-area-inset-bottom))]";
 function LoginPage() {
   const nav = useNavigate();
-  const { user, loading: authLoading, profileLoading, needsOnboarding } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { t } = useTranslation();
   const [emailOpen, setEmailOpen] = useState(false);
   const [email, setEmail] = useState("");
@@ -54,13 +54,10 @@ function LoginPage() {
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // Verificação de utilizador novo em tempo real desde o login:
-  // só redireciona depois de saber se falta o quiz — nunca passa
-  // primeiro pela página inicial para verificar depois.
   useEffect(() => {
-    if (authLoading || !user || profileLoading || needsOnboarding === null) return;
-    nav({ to: needsOnboarding ? "/onboarding" : "/scanner", replace: true });
-  }, [user, authLoading, profileLoading, needsOnboarding, nav]);
+    if (authLoading || !user) return;
+    nav({ to: "/scanner", replace: true });
+  }, [user, authLoading, nav]);
 
   // Entrar é pressionar e arrastar (mesmo GlassSlideToConfirm partilhado
   // do criar conta). Falha de validação/login lança erro: o thumb volta.
@@ -77,8 +74,7 @@ function LoginPage() {
         throw error;
       }
       toast.success(t("auth.welcomeBack"));
-      // Sem nav imediato: o efeito acima espera a verificação do
-      // perfil e manda direto para o quiz ou para o scanner.
+      // Sem nav imediato: o efeito acima manda direto para o scanner.
     } finally {
       setLoading(false);
     }

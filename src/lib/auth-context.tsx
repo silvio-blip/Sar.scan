@@ -63,10 +63,7 @@ type AuthCtx = {
     freeAiDays: number;
   };
   loading: boolean;
-  /** Verificação de utilizador novo/onboarding ainda a decorrer para a sessão atual. */
   profileLoading: boolean;
-  /** null enquanto a verificação não terminou; true = falta fazer o quiz. */
-  needsOnboarding: boolean | null;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -719,7 +716,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canAccessAI = Boolean(isAdmin || hasPlan || isCampaignAiActive);
 
   const profileLoading = !!user && (profileReadyUid !== user.id || profileCheckingUid === user.id && profileReadyUid !== user.id);
-  const needsOnboarding = !user || profileLoading ? null : !profile?.onboarding_done;
 
   const value = useMemo(
     () => ({
@@ -736,7 +732,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       campaignSettings,
       loading,
       profileLoading,
-      needsOnboarding,
       refresh,
       signOut,
     }),
@@ -754,7 +749,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       campaignSettings,
       loading,
       profileLoading,
-      needsOnboarding,
       refresh,
       signOut,
     ],
