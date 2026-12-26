@@ -224,6 +224,7 @@ type GravEl = {
   left: number;
   width: number;
   lastOffset?: number;
+  parent?: GravEl; // aninhado: movimento relativo pequeno, nunca sai do card
 };
 
 function collectGravityElements(wrap: HTMLElement): GravEl[] {
@@ -238,7 +239,7 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
   // elementos dentro dos cards movem soltos a velocidades diferentes.
   const seen = new Set<Element>(level);
   for (const el of wrap.querySelectorAll(
-    ".glass-card,.search-card-in,.scroll-card-in,[class*='card'],section,article,li,button,[data-elastic-item],h1,h2,h3,p",
+    "[data-elastic-sticky],.glass-card,.search-card-in,.scroll-card-in,[class*='card'],section,article,li,button,[data-elastic-item],h1,h2,h3,p",
   )) {
     if (!seen.has(el)) { seen.add(el); level.push(el); }
   }
@@ -249,12 +250,18 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
       const r = c.getBoundingClientRect();
       if (r.height < 8 || r.width < 8) return false;
       const pos = window.getComputedStyle(c).position;
-      if (pos === "fixed" || pos === "absolute" || pos === "sticky") return false;
-      if (c.closest("[data-no-elastic],.sticky")) return false;
+      const stickyUnit = c.hasAttribute("data-elastic-sticky");
+      if (pos === "fixed" || pos === "absolute") return false;
+      if (pos === "sticky" && !stickyUnit) return false;
+      // Descendentes do bloco sticky (input/categorias Busca) não entram:
+      // o bloco inteiro move como uma unidade própria, sem entrar nos cards.
+      if (!stickyUnit && c.closest("[data-elastic-sticky]")) return false;
+      if (c.closest("[data-no-elastic]")) return false;
       rects.set(c, r);
       return true;
     })
     .filter((c) => { const r = rects.get(c)!; return r.bottom > -160 && r.top < window.innerHeight + 320; })
+    .sort((a, b) => rects.get(a)!.top - rects.get(b)!.top)
     .slice(0, 110);
   const vh = window.innerHeight || 800;
   const scrollY = window.scrollY;
@@ -263,7 +270,7 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
     // Profundidade pela posição real: topo/frente f=1, fundo/atrás f→0,74.
     const depth = Math.min(Math.max((r.top + r.height / 2) / vh, 0), 1.15) / 1.15;
     // Peso natural: blocos grandes/pesados respondem mais devagar.
-    const weight = Math.min(Math.max((r.width * r.height) / (360 * 220), 0.55), 2.4);
+    const weight = Math.min(Math.max((r.width * r.height) / (360 * 220), 0.55), 1.35); // cards grandes (Loja) não ficam duros
     return {
       el,
       // Diferença clara (referência): topo move quase tudo, fundo ~62%.
@@ -283,8 +290,18 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
       width: r.width,
     };
   });
-  // Ordem visual estável para a cadeia de colisões.
-  return collected.sort((a, b) => a.top - b.top || a.left - b.left);
+  const sorted = collected.sort((a, b) => a.top - b.top || a.left - b.left);
+  // Pai aninhado mais próximo: texto/ícones dentro de um card movem só
+  // um diferencial pequeno face ao card — nunca somam o movimento inteiro
+  // outra vez nem ficam por cima/fora do card (Perfil).
+  for (const g of sorted) {
+    let best: GravEl | undefined;
+    for (const o of sorted) {
+      if (o !== g && o.el.contains(g.el) && (!best || best.el.contains(o.el))) best = o;
+    }
+    g.parent = best;
+  }
+  return sorted;
 }
 
 // Colisões entre elementos da gravidade: nunca se sobrepõem nem se
@@ -472,13 +489,19 @@ export function PageElastic({
         // (chega e para primeiro); atrás mais macia/pesada e subamortecida
         // (atrasa, passa um pouco e assenta depois, como peso real).
         const topDir = targetD >= 0;
-        const stiffness = ((topDir ? 240 : 140) + (topDir ? 1150 : 560) * Math.max(g.f, 0.25)) / g.weight; // gravidade: uns elementos bem mais rapidos que outros
+        const stiffness = (topDir ? 240 : 140) + (topDir ? 1150 : 560) * Math.max(g.f, 0.25); // gravidade: uns elementos bem mais rapidos que outros
         // Amortecimento ~crítico: desaceleração progressiva equilibrada,
         // sem passar do sítio (a profundidade vem do atraso de fase).
         const dampingRatio = topDir ? 0.42 + 0.3 * g.depth : 0.6 + 0.2 * g.depth; // subamortecido: elástico visível, clamp mantém limites
         let gTarget = (topDir ? (1.18 - 0.78 * g.depth) : (0.72 - 0.3 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
+        if (g.parent) {
+          // Dentro do card: segue o pai + diferencial elástico pequeno
+          // (máx ~10px), contido no card em todas as páginas como no Início.
+          const diff = Math.max(-0.1, Math.min(0.1, (g.depth - g.parent.depth) * -0.35));
+          gTarget = g.parent.pos + diff * delayedTarget(g.delayMs);
+        }
         const jelly = jellyRef.current;
-        if (jelly && topDir) {
+        if (jelly && topDir && !g.parent) {
           const jt = (now - jelly.start) / 1000;
           if (jt < 0.95) {
             // Página sobe, elementos descem um bocadinho e tremem mole:
@@ -521,7 +544,7 @@ export function PageElastic({
       }
       for (const g of gravRef.current) {
         if (g.el.style.willChange !== "transform") g.el.style.willChange = "transform";
-        const offset = g.pos - targetD * (targetD >= 0 ? 0.86 : 0.58);
+        const offset = g.pos - (g.parent ? g.parent.pos : targetD * (targetD >= 0 ? 0.86 : 0.58));
         // Sem escrita se o offset não mexeu (frame assentado): escrever
         // transform igual invalida a camada na mesma.
         if (Math.abs(offset - (g.lastOffset ?? Infinity)) < 0.01) continue;

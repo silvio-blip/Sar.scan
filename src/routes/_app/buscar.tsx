@@ -387,7 +387,7 @@ export function BuscarPage() {
       </header>
 
       {/* Sticky search, categories and AI action */}
-      <div data-no-elastic className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 isolate space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-[260ms] [animation-delay:25ms] [animation-fill-mode:backwards]">
+      <div data-elastic-sticky className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 isolate space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-[260ms] [animation-delay:25ms] [animation-fill-mode:backwards]">
         {/* Blur atrás da pesquisa + categorias, igual ao de trás da barra
             de navegação: sem cor/linha, mascarado em gradiente — sobe até
             ao topo do ecrã (cobre o respiro do sticky) e estende-se 48px

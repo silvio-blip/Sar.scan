@@ -31,12 +31,7 @@ export function PlanetBackground() {
     };
     sync();
     document.addEventListener("visibilitychange", sync);
-    const io = new IntersectionObserver(
-      ([e]) => { if (e.isIntersecting && !document.hidden) sync(); else v.pause(); },
-      { threshold: 0.05 },
-    );
-    io.observe(v);
-    return () => { document.removeEventListener("visibilitychange", sync); io.disconnect(); };
+    return () => document.removeEventListener("visibilitychange", sync);
   }, [ready, src]);
 
   return (
@@ -62,7 +57,7 @@ export function PlanetBackground() {
           preload="auto"
           aria-hidden="true"
           onCanPlay={() => setReady(true)}
-          className="absolute inset-0 h-full w-full object-cover transition-opacity duration-700"
+          className="absolute inset-0 h-full w-full object-cover transition-opacity duration-300"
           style={{ objectPosition: "center top", opacity: ready ? 1 : 0 }}
         />
       )}
