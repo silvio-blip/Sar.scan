@@ -44,8 +44,8 @@ export const PULL_INTENT_MIN_MS = 110;
 // Divisão (Zerox): TOPO (puxar p/ baixo, refresh) = agressividade/timing
 // originais sincronizados com o vídeo; FUNDO (puxar p/ cima no fim) =
 // pesado/subtil. Só o fundo ficou suave.
-const MAX_STRETCH_TOP = 150;
-const DAMPING_TOP = 0.62;
+const MAX_STRETCH_TOP = 175;
+const DAMPING_TOP = 0.8; // Zerox: pagina reage mais rapido/visivel ao puxar
 const MAX_STRETCH_BOTTOM = 72;
 const DAMPING_BOTTOM = 0.42;
 const DIRECTION_LOCK_PX = 6;
@@ -98,8 +98,8 @@ export function useClothTransform(y: MotionValue<number>) {
 // NUNCA passa do sítio — sem overshoot, os elementos do topo jamais sobem
 // acima do limite superior da tela para depois descerem.
 // TOP: damping 39 ≈ 2·√(420·0,9)=38,9 (crítico). CLOTH: 34 > 2·√(220·1,1)=31,1.
-export const CLOTH_SPRING = { type: "spring", stiffness: 220, damping: 34, mass: 1.1 } as const; // fundo: calma/pesada, retorno suave
-export const TOP_SPRING = { type: "spring", stiffness: 420, damping: 39, mass: 0.9 } as const; // topo: rígida, desaceleração progressiva, zero overshoot
+export const CLOTH_SPRING = { type: "spring", stiffness: 360, damping: 25, mass: 1.0 } as const; // fundo: mola visivel, vai e volta e encaixa
+export const TOP_SPRING = { type: "spring", stiffness: 680, damping: 29, mass: 0.9 } as const; // topo: mola esticada e solta (subamortecida, vai-e-volta visivel); clamp y>=0 impede passar do topo
 
 // Mãozinha da criatura — animação APROVADA na prévia (Zerox, 2026-12-25,
 // workspace/sar-scan/preview-hand/index.html), aplicada tal e qual em
@@ -385,7 +385,7 @@ export function PageElastic({
   const triggerJelly = (amp: number) => {
     if (reducedMotion || amp <= 0) return;
     ensureGravity();
-    jellyRef.current = { start: performance.now(), amp: Math.min(amp, 11) };
+    jellyRef.current = { start: performance.now(), amp: Math.min(amp, 16) };
     kickPhysics();
   };
 
@@ -459,10 +459,10 @@ export function PageElastic({
         // (chega e para primeiro); atrás mais macia/pesada e subamortecida
         // (atrasa, passa um pouco e assenta depois, como peso real).
         const topDir = targetD >= 0;
-        const stiffness = ((topDir ? 160 : 90) + (topDir ? 520 : 260) * g.f) / g.weight;
+        const stiffness = ((topDir ? 280 : 150) + (topDir ? 820 : 420) * g.f) / g.weight; // gravidade: uns elementos bem mais rapidos que outros
         // Amortecimento ~crítico: desaceleração progressiva equilibrada,
         // sem passar do sítio (a profundidade vem do atraso de fase).
-        const dampingRatio = topDir ? 0.98 + 0.04 * g.f : 1.0 + 0.03 * g.f;
+        const dampingRatio = topDir ? 0.7 + 0.2 * g.f : 0.78 + 0.15 * g.f; // subamortecido: elástico visível, clamp mantém limites
         let gTarget = (topDir ? (1.0 - 0.3 * g.depth) : (0.66 - 0.16 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
         const jelly = jellyRef.current;
         if (jelly && topDir) {
@@ -482,7 +482,7 @@ export function PageElastic({
         const h = dt / steps;
         for (let i = 0; i < steps; i++) {
           const acc = (stiffness * (gTarget - g.pos) - damping * g.vel) / g.weight;
-          const vmax = topDir ? 2400 : 600; g.vel = Math.max(-vmax, Math.min(vmax, g.vel + acc * h));
+          const vmax = topDir ? 3600 : 1100; g.vel = Math.max(-vmax, Math.min(vmax, g.vel + acc * h));
           g.pos += g.vel * h;
           // CLAMP sem overshoot além da origem (Zerox): no topo pos>=0
           // SEMPRE — elemento do topo nunca sobe acima do limite
@@ -854,14 +854,16 @@ export function PageElastic({
           if (video) { try { video.currentTime = 0; } catch { /* noop */ } }
           // Largou o pano: gelatina nos elementos + assentamento rápido
           // (430ms) para o sweep vir logo a seguir, sem espera.
-          triggerJelly(4 + releasedY * 0.06);
+          triggerJelly(7 + releasedY * 0.1);
           const from = y.get();
           const t0 = performance.now();
           const stepSettle = (now: number) => {
             if (refreshGen.current !== gen) return;
-            const u = Math.min((now - t0) / 430, 1);
-            const e = 1 - Math.pow(1 - u, 3);
-            setY(from * (1 - e));
+            const u = Math.min((now - t0) / 560, 1);
+            // Mola esticada e solta: desce rapido, passa um toque,
+            // volta e encaixa (clamp >=0: nunca acima do topo).
+            const e = 1 - Math.exp(-5.2 * u) * Math.cos(9.5 * u);
+            setY(Math.max(0, from * (1 - e)));
             kickPhysics();
             if (u < 1) requestAnimationFrame(stepSettle);
             else { setY(0); waitDataThenFinish(); }
@@ -919,7 +921,7 @@ export function PageElastic({
       }
       // Release sem refresh: mola rígida criticamente amortecida +
       // clamp y>=0 no topo (fundo simétrico y<=0), sem mão (11f1396).
-      if (g.dir > 0) { topClampRef.current = true; triggerJelly(2.5 + Math.abs(y.get()) * 0.04); }
+      if (g.dir > 0) { topClampRef.current = true; triggerJelly(5 + Math.abs(y.get()) * 0.08); }
       controls.current = animate(y, 0, {
         ...(g.dir > 0 ? TOP_SPRING : CLOTH_SPRING),
         onUpdate: (v) => setY(g.dir > 0 ? Math.max(v, 0) : Math.min(v, 0)),

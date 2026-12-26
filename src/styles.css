@@ -344,19 +344,24 @@
   .search-card-in, .scroll-card-in { transition: none; opacity: 1; transform: none; }
 }
 
-/* Véu de blur FRACO atrás das secções superiores (Busca/chat): só
-   2,5px — vê-se o que passa por trás — sem cor/linha, a desvanecer
-   quase invisível em TODAS as bordas (topo, fundo e lados, máscaras
-   intersectadas), nunca cortado. */
+/* Véus de blur desvanecentes (topo/baixo): separam texto/conteúdo das
+   barras sem vidro pesado. pointer-events:none sempre — nunca roubam
+   cliques (categorias da Busca, composer do chat). */
 .top-blur-veil {
-  -webkit-mask-image:
-    linear-gradient(to bottom, transparent 0, black 30px, black calc(100% - 64px), rgba(0,0,0,.35) calc(100% - 22px), transparent 100%),
-    linear-gradient(to right, transparent 0, black 28px, black calc(100% - 28px), transparent 100%);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(to bottom, transparent 0, black 30px, black calc(100% - 64px), rgba(0,0,0,.35) calc(100% - 22px), transparent 100%),
-    linear-gradient(to right, transparent 0, black 28px, black calc(100% - 28px), transparent 100%);
-  mask-composite: intersect;
+  pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in oklab, var(--card) 88%, transparent) 0%, color-mix(in oklab, var(--card) 55%, transparent) 45%, transparent 100%);
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  backdrop-filter: blur(10px) saturate(1.4);
+  -webkit-mask-image: linear-gradient(to bottom, black 0, black 55%, rgba(0,0,0,.35) 82%, transparent 100%);
+  mask-image: linear-gradient(to bottom, black 0, black 55%, rgba(0,0,0,.35) 82%, transparent 100%);
+}
+.bottom-blur-veil {
+  pointer-events: none;
+  background: linear-gradient(to top, color-mix(in oklab, var(--card) 92%, transparent) 0%, color-mix(in oklab, var(--card) 60%, transparent) 45%, transparent 100%);
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  backdrop-filter: blur(10px) saturate(1.4);
+  -webkit-mask-image: linear-gradient(to top, black 0, black 55%, rgba(0,0,0,.35) 82%, transparent 100%);
+  mask-image: linear-gradient(to top, black 0, black 55%, rgba(0,0,0,.35) 82%, transparent 100%);
 }
 
 /* Dispositivo fraco (src/lib/perf-tier.ts): qualidade do vidro IGUAL ao

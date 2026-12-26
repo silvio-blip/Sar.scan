@@ -979,7 +979,7 @@ export function ChatPage() {
             aria-hidden="true"
             data-glass-skip=""
             style={{ height: `calc(104px + ${composerClearance})` }}
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] transform-gpu [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)]"
+            className="bottom-blur-veil pointer-events-none absolute inset-x-0 bottom-0 z-[5] transform-gpu [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.35)_55%,rgba(0,0,0,0.8)_100%)]"
           />
 
           {/* Composer flutuante SEM fundo: só botão de imagem, campo de

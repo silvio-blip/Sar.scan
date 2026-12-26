@@ -488,6 +488,9 @@ function AppLayout() {
         isChatRoute ? "h-[100dvh] overflow-hidden" : "min-h-screen"
       }`}
     >
+      {!isChatRoute && (
+        <div aria-hidden="true" data-glass-skip="" className="top-blur-veil pointer-events-none fixed inset-x-0 top-0 z-20 mx-auto h-[calc(var(--safe-top,28px)+72px)] w-full max-w-[500px]" />
+      )}
       <main
         ref={mainRef}
         onTouchStart={handleTouchStart}
@@ -533,7 +536,7 @@ function AppLayout() {
           <div
             aria-hidden="true"
             data-glass-skip=""
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[calc(100%+76px)]"
+            className="bottom-blur-veil pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[calc(100%+76px)]"
             style={{
               backgroundImage:
                 "linear-gradient(to bottom, transparent 40%, color-mix(in oklab, var(--card) 55%, transparent) 62%, var(--card) 82%, var(--card) 100%)",
