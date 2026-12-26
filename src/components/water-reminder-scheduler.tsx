@@ -72,7 +72,21 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
     localStorage.setItem("water_reminder_active", active ? "true" : "false");
     localStorage.setItem("water_reminder_times", JSON.stringify(times));
     syncNativeNotifications(active, times);
-  }, [active, times]);
+    // Preferências na BD: o servidor envia push Firebase automático
+    // mesmo com a app fechada (cron /api/notifications/water-cron).
+    if (userId) {
+      void import("@/integrations/supabase/client").then(({ supabase }) =>
+        supabase
+          .from("profiles")
+          .update({
+            water_reminder_active: active,
+            water_reminder_times: times,
+            water_reminder_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          } as never)
+          .eq("id", userId),
+      ).catch(() => {});
+    }
+  }, [active, times, userId]);
 
   const syncNativeNotifications = async (isReminderActive: boolean, scheduleTimes: string[]) => {
     if (!isNativePlatform()) return;

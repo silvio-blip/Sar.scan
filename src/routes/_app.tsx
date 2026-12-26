@@ -346,79 +346,14 @@ function AppLayout() {
     }
   }, []);
 
+  // Push Firebase: regista o token na BD (profiles.fcm_token) para o
+  // servidor acordar o telemóvel com a app fechada. Ligado por omissão;
+  // só o toggle do perfil desliga ("false").
   useEffect(() => {
-    if (!user) return;
-
-    const requestCorePermissions = async () => {
-      const isCap = typeof window !== "undefined" && (window as any).Capacitor !== undefined;
-      const cap = isCap ? (window as any).Capacitor : null;
-
-      // Só tenta registrar notificações se o utilizador ativou explicitamente
-      if (localStorage.getItem("push_notifications_active") !== "true") {
-        return;
-      }
-      if (isCap) {
-        const { PushNotifications } = cap.Plugins || {};
-        if (PushNotifications && typeof PushNotifications.checkPermissions === "function") {
-          try {
-            const check = await PushNotifications.checkPermissions();
-            if (check?.receive === "granted") {
-              await PushNotifications.register().catch((err: any) => {
-                console.warn("[Push] FCM registration skipped:", err);
-              });
-            }
-          } catch (err) {
-            console.warn("[Push] Notificações Push não configuradas:", err);
-          }
-        }
-      }
-    };
-
-    requestCorePermissions();
-  }, [user]);
-
-  useEffect(() => {
-    const isCapacitor = typeof window !== "undefined" && (window as any).Capacitor !== undefined;
-    let receivedHandle: any = null;
-    let actionHandle: any = null;
-
-    if (isCapacitor && localStorage.getItem("push_notifications_active") === "true") {
-      const cap = (window as any).Capacitor;
-      const { PushNotifications } = cap.Plugins || {};
-      if (PushNotifications && typeof PushNotifications.addListener === "function") {
-        PushNotifications.addListener("pushNotificationReceived", (notification: any) => {
-          toast.message(`💬 ${notification.title || "Nova mensagem"}`, {
-            description: notification.body || "Toque para visualizar",
-          });
-        })
-          .then((h: any) => {
-            receivedHandle = h;
-          })
-          .catch((err: any) => console.warn("[Push] listener error:", err));
-
-        PushNotifications.addListener("pushNotificationActionPerformed", () => {
-          try {
-            router.navigate({ to: "/chat" });
-          } catch (routeErr) {
-            console.error("[Push] Erro ao redirecionar para o chat:", routeErr);
-          }
-        })
-          .then((h: any) => {
-            actionHandle = h;
-          })
-          .catch((err: any) => console.warn("[Push] action error:", err));
-      }
-    }
-
-    return () => {
-      if (receivedHandle && typeof receivedHandle.remove === "function") {
-        receivedHandle.remove();
-      }
-      if (actionHandle && typeof actionHandle.remove === "function") {
-        actionHandle.remove();
-      }
-    };
-  }, [user, router]);
+    if (!user?.id) return;
+    if (localStorage.getItem("push_notifications_active") === "false") return;
+    void import("@/lib/push").then((m) => m.registerPush(user.id)).catch(() => {});
+  }, [user?.id]);
 
   usePrefetchPopularFoods(!!user && !!profile?.onboarding_done);
 

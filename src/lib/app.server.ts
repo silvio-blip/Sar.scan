@@ -19,6 +19,7 @@ import { supabaseAdmin } from "../integrations/supabase/client.server.js";
 import { visionJsonCall } from "./ai-rotation.server.js";
 import { scanQueue } from "./scan-queue.server.js";
 import { requireUser, isAdminUser } from "./auth.server.js";
+import { sendFcmPush, type PushType } from "./push.server.js";
 
 loadEnv();
 
@@ -501,46 +502,83 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         });
       }
 
-      const serverKey = process.env.FCM_SERVER_KEY;
-      let fcmResultLog = null;
-
-      if (!serverKey) {
-        console.warn("[Push] FCM_SERVER_KEY não configurada no servidor.");
-      } else {
-        const fcmResponse = await fetch("https://fcm.googleapis.com/fcm/send", {
-          method: "POST",
-          headers: {
-            Authorization: `key=${serverKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            to: fcmToken,
-            notification: {
-              title,
-              body,
-              sound: "default",
-              badge: 1,
-            },
-            data: fcmPayloadData,
-          }),
-        });
-
-        if (!fcmResponse.ok) {
-          const errorText = await fcmResponse.text();
-          console.error("[Push] Erro ao disparar FCM:", errorText);
-          throw new Error(`FCM API responded with status ${fcmResponse.status}: ${errorText}`);
-        }
-
-        const fcmResult = await fcmResponse.json();
-        console.log("[Push] Notificação disparada com sucesso via FCM:", fcmResult);
-        fcmResultLog = fcmResult;
+      const type = (fcmPayloadData.type as PushType) || "bell";
+      const sent = await sendFcmPush({
+        token: fcmToken,
+        title: title || "Sar Scan",
+        body: body || "",
+        type,
+        url: typeof fcmPayloadData.url === "string" ? fcmPayloadData.url : "/",
+        data: Object.fromEntries(
+          Object.entries(fcmPayloadData).map(([k, v]) => [k, String(v)]),
+        ),
+      });
+      if (!sent.configured) {
+        return res.json({ success: false, message: "Push Firebase não configurado no servidor (FIREBASE_SERVICE_ACCOUNT_JSON)." });
       }
-
+      const fcmResultLog = sent;
       res.json({ success: true, fcmResult: fcmResultLog });
     } catch (error: unknown) {
       console.error("[Push] Erro crítico no envio da notificação:", error);
       const msg = error instanceof Error ? error.message : "Erro desconhecido";
       res.status(500).json({ error: msg });
+    }
+  });
+
+  // Push automático de água (servidor, app fechada): cron Vercel a cada
+  // 5 min; envia aos perfis com lembrete ativo cuja hora local cai na
+  // janela, uma vez por slot (last_water_push_slot faz dedupe).
+  app.get("/api/notifications/water-cron", async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    if (secret && req.headers.authorization !== `Bearer ${secret}`) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    try {
+      const admin = supabaseAdmin as any;
+      if (!admin) return res.status(500).json({ error: "Supabase Admin não disponível." });
+      const { data: rows, error } = await admin
+        .from("profiles")
+        .select("id, fcm_token, water_reminder_times, water_reminder_timezone, last_water_push_slot")
+        .eq("water_reminder_active", true)
+        .not("fcm_token", "is", null);
+      if (error) return res.json({ success: false, message: error.message });
+      let sentCount = 0;
+      for (const row of rows ?? []) {
+        const tz = row.water_reminder_timezone || "Europe/Lisbon";
+        const now = new Date();
+        const parts = new Intl.DateTimeFormat("en-GB", {
+          timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false,
+          year: "numeric", month: "2-digit", day: "2-digit",
+        }).formatToParts(now);
+        const get = (t: string) => parts.find((x) => x.type === t)?.value ?? "";
+        const hhmm = `${get("hour")}:${get("minute")}`;
+        const today = `${get("year")}-${get("month")}-${get("day")}`;
+        const times: string[] = Array.isArray(row.water_reminder_times) ? row.water_reminder_times : [];
+        const slot = times.find((t) => {
+          const [h, m] = t.split(":").map(Number);
+          const [ch, cm] = hhmm.split(":").map(Number);
+          const diff = ch * 60 + cm - (h * 60 + m);
+          return diff >= 0 && diff < 5;
+        });
+        if (!slot) continue;
+        const slotKey = `${today} ${slot}`;
+        if (row.last_water_push_slot === slotKey) continue;
+        const sent = await sendFcmPush({
+          token: row.fcm_token,
+          title: "Hora de beber água!",
+          body: "Mantenha o corpo hidratado para acelerar o metabolismo.",
+          type: "water",
+          url: "/perfil",
+        });
+        if (sent.success) {
+          sentCount += 1;
+          await admin.from("profiles").update({ last_water_push_slot: slotKey }).eq("id", row.id);
+        }
+      }
+      res.json({ success: true, sent: sentCount });
+    } catch (error: unknown) {
+      console.error("[Push] water-cron erro:", error);
+      res.status(500).json({ error: "water-cron failed" });
     }
   });
 

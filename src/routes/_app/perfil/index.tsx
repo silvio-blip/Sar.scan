@@ -163,6 +163,11 @@ export function PerfilPage() {
             onChange={(checked) => {
               setPushActive(checked);
               localStorage.setItem("push_notifications_active", checked ? "true" : "false");
+              if (user?.id) {
+                void import("@/lib/push").then((m) =>
+                  checked ? m.registerPush(user.id) : m.unregisterPush(user.id),
+                );
+              }
             }}
           />
         </div>
