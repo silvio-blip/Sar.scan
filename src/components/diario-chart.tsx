@@ -27,8 +27,7 @@ export default function DiarioBarChart({
           <Tooltip
             cursor={{ fill: "rgba(0,0,0,0.05)", radius: [8, 8, 8, 8] }}
             contentStyle={{
-              backgroundColor: "rgba(255,255,255,0.82)",
-              backdropFilter: "blur(16px) saturate(150%)",
+              backgroundColor: "rgba(255,255,255,0.96)",
               borderRadius: "16px",
               border: "1px solid rgba(0,0,0,0.08)",
               fontSize: "12px",
