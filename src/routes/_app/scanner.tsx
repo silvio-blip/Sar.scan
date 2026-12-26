@@ -263,7 +263,7 @@ export function ScannerPage() {
         .from("foods_basic")
         .select("nome, cal, carb, prot, gord, foto_url")
         .order("nome")
-        .limit(30);
+        .limit(2);
       return (data ?? []) as NutritionFood[];
     },
   });
@@ -1104,7 +1104,7 @@ export function ScannerPage() {
         </div>
       </section>
 
-      {/* Sugestões — grelha 2 colunas, cards mais quadrados e arrumados */}
+      {/* Sugestões — só 2 cards (Zerox 2026-12-26, organização/otimização) */}
       <section className="w-full space-y-4 pt-2" aria-busy={sugestoesLoading}>
         <motion.div {...rise(0.3)} className="flex items-end justify-between px-1">
           <h2 className="ios-title text-black">{t("home.suggestions")}</h2>
@@ -1115,7 +1115,7 @@ export function ScannerPage() {
         <div className="grid grid-cols-2 gap-3">
           {sugestoesLoading
             ? /* Skeleton: mesma estrutura dos cards (ícone, nome, badge, macros) */
-              Array.from({ length: 6 }).map((_, i) => (
+              Array.from({ length: 2 }).map((_, i) => (
                 <div
                   key={i}
                   aria-hidden
@@ -1129,7 +1129,7 @@ export function ScannerPage() {
                   </div>
                 </div>
               ))
-            : sugestoes?.slice(0, 6).map((f, i) => {
+            : sugestoes?.slice(0, 2).map((f, i) => {
                 const displayName = translateFoodName(f.nome, lang);
                 return (
                   <button
@@ -1156,8 +1156,8 @@ export function ScannerPage() {
                       </span>
                       {/* Única tag do card: vidro CSS/SVG (.liquid-tag +
                           .glass-refract) com kcal/macros a passar —
-                          mesmo aspeto/animação do GlassBadge, sem 6
-                          instâncias WebGL na grelha. */}
+                          mesmo aspeto/animação do GlassBadge, sem instâncias
+                          WebGL na grelha. */}
                       <span className="liquid-tag glass-refract mt-2 flex h-6 w-full max-w-full items-center overflow-hidden rounded-full text-[11px] font-semibold whitespace-nowrap text-white">
                         <span className="sr-only">
                           {`${Math.round(f.cal)} kcal · P ${Math.round(f.prot)}g · C ${Math.round(f.carb)}g · G ${Math.round(f.gord)}g`}

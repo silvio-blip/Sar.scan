@@ -317,7 +317,7 @@ function InicialSkeleton() {
       {/* Sugestões */}
       <SkeletonBlock className="ml-1 h-3 w-32 rounded-full" tone="soft" />
       <div className="grid grid-cols-2 gap-3">
-        {[0, 1, 2, 3].map((i) => (
+        {[0, 1].map((i) => (
           <div key={i} className="glass-card space-y-3 p-4">
             <SkeletonBlock className="size-11 rounded-[14px]" tone={i === 0 ? "green" : "dark"} />
             <SkeletonBlock className="h-4 w-4/5 rounded-full" />

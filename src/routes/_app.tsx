@@ -6,7 +6,7 @@ import {
   Navigate,
   useRouter,
 } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState, Suspense } from "react";
+import { memo, startTransition, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
@@ -65,6 +65,20 @@ const ROOT_ALLOWED_PATHS = new Set([
 // estrutura REAL dessa página (RoutePageSkeleton) e shimmer a passar.
 // A barra de navegação NUNCA entra em skeleton nem recarrega: é sempre a
 // barra real do shell; o skeleton vive só na área da página, atrás dela.
+
+// Área da página memoizada por rota: mudar de aba (optimisticTab) re-renderiza
+// o shell, mas NÃO reconcilia a árvore inteira da página atual outra vez —
+// essa reconciliação síncrona no clique bloqueava a lente líquida.
+const PageArea = memo(function PageArea({ pathname, loading }: { pathname: string; loading: boolean }) {
+  if (loading) return <RoutePageSkeleton pathname={pathname} />;
+  return (
+    <PageElastic resetKey={pathname}>
+      <Suspense fallback={<RoutePageSkeleton pathname={pathname} />}>
+        <Outlet />
+      </Suspense>
+    </PageElastic>
+  );
+});
 
 function AppLayout() {
   const { user, profile, loading } = useAuth();
@@ -131,24 +145,26 @@ function AppLayout() {
       };
       navPartsRef.current = parts;
     }
-    const sx = 1 - 0.06 * p;
-    const sy = 1 - 0.16 * p;
-    wrap.style.transform = p === 0 ? "" : `scale3d(${sx.toFixed(4)},${sy.toFixed(4)},1)`;
-    // Labels desvanecem e descem para dentro da cápsula; ícones descem
-    // para o centro da barra agrupada e contra-escalam para não ficarem
-    // achatados pela escala vertical do wrapper.
+    // Encolhe PROPORCIONALMENTE (Zerox 2026-12-26): mesma escala nos dois
+    // eixos, nunca achatar. Ícones ficam MAIORES (+18% no fim) e agrupam
+    // para o centro, tudo scrubbed pela posição do scroll.
+    const s = 1 - 0.1 * p;
+    wrap.style.transform = p === 0 ? "" : `scale3d(${s.toFixed(4)},${s.toFixed(4)},1)`;
     const labelOpacity = Math.max(0, 1 - 1.5 * p);
     const labelTransform =
       p === 0 ? "" : `translate3d(0,${(3 * p).toFixed(2)}px,0) scale(${(1 - 0.08 * p).toFixed(4)})`;
-    const iconTransform =
-      p === 0
-        ? ""
-        : `translate3d(0,${(5 * p).toFixed(2)}px,0) scale(${((1 - 0.02 * p) / sx).toFixed(4)},${((1 - 0.02 * p) / sy).toFixed(4)})`;
+    const iconScale = (1 + 0.18 * p) / s;
+    const mid = (parts.icons.length - 1) / 2;
     for (const label of parts.labels) {
       label.style.opacity = p === 0 ? "" : labelOpacity.toFixed(3);
       label.style.transform = labelTransform;
     }
-    for (const icon of parts.icons) icon.style.transform = iconTransform;
+    parts.icons.forEach((icon, i) => {
+      icon.style.transform =
+        p === 0
+          ? ""
+          : `translate3d(${((mid - i) * 7 * p).toFixed(2)}px,${(6 * p).toFixed(2)}px,0) scale(${iconScale.toFixed(4)})`;
+    });
   };
   useEffect(() => {
     // Nova secção (e chat, onde a barra está escondida) começa expandida.
@@ -291,7 +307,7 @@ function AppLayout() {
   useEffect(() => {
     const testDiv = document.createElement("div");
     testDiv.style.position = "fixed";
-    testDiv.style.bottom = "env(safe-area-inset-bottom, 0px)";
+    testDiv.style.bottom = "var(--safe-bottom, 0px)";
     document.body.appendChild(testDiv);
     const bottomVal = window.getComputedStyle(testDiv).bottom;
     document.body.removeChild(testDiv);
@@ -433,10 +449,23 @@ function AppLayout() {
   // Aba otimista: a bolha move-se no clique, sem esperar pelo chunk/loader.
   const [optimisticTab, setOptimisticTab] = useState<string | null>(null);
   useEffect(() => { setOptimisticTab(null); }, [loc.pathname]);
+  const activeTab = optimisticTab ?? (currentTabIdx === -1 ? tabs[2].to : tabs[currentTabIdx].to);
+  // Ícones (Zerox 2026-12-26): contorno fino fora da secção, grosso dentro
+  // dela — muda já no clique (optimisticTab), sincronizado com a lente.
   const tabItems = useMemo(
-    () => tabs.map(({ to, label, Icon }) => ({ value: to, label, icon: <Icon className="size-[22px]" strokeWidth={2.2} /> })),
+    () =>
+      tabs.map(({ to, label, Icon }) => ({
+        value: to,
+        label,
+        icon: (
+          <Icon
+            className="size-[22px] transition-[stroke-width] duration-300"
+            strokeWidth={to === activeTab ? 2.7 : 1.6}
+          />
+        ),
+      })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t],
+    [t, activeTab],
   );
 
   if (!loading && !user) return <Navigate to="/login" />;
@@ -456,10 +485,10 @@ function AppLayout() {
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         style={{
-          paddingTop: isChatRoute ? "0px" : "max(1.75rem, env(safe-area-inset-top, 28px))",
+          paddingTop: isChatRoute ? "0px" : "max(1.75rem, var(--safe-top, 28px))",
           paddingBottom: isChatRoute
             ? "0px"
-            : "max(var(--main-padding-bottom, 120px), calc(var(--main-padding-bottom, 120px) + env(safe-area-inset-bottom, 0px)))",
+            : "calc(var(--main-padding-bottom, 120px) + var(--safe-bottom, 0px))",
         }}
         className={`flex-1 w-full max-w-[500px] bg-card ${
           isChatRoute
@@ -470,17 +499,7 @@ function AppLayout() {
         <div
           className={`w-full flex-1 flex flex-col min-h-0 ${isChatRoute ? "px-0" : "px-3.5 sm:px-5"}`}
         >
-          {loading ? (
-            /* A carregar: skeleton da página atual atrás da barra real. */
-            <RoutePageSkeleton pathname={loc.pathname} />
-          ) : (
-            <PageElastic resetKey={loc.pathname}>
-              {/* Página a carregar: skeleton da rota, não spin. */}
-              <Suspense fallback={<RoutePageSkeleton pathname={loc.pathname} />}>
-                <Outlet />
-              </Suspense>
-            </PageElastic>
-          )}
+          <PageArea pathname={loc.pathname} loading={loading} />
         </div>
       </main>
 
@@ -493,7 +512,7 @@ function AppLayout() {
         animate={{ opacity: isNavVisible ? 1 : 0, pointerEvents: isNavVisible ? "auto" : "none" }}
         transition={{ type: "spring", stiffness: 400, damping: 32, mass: 0.45 }}
         className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 isolate mx-auto w-full max-w-[500px] touch-manipulation transform-gpu px-3"
-        style={{ paddingBottom: "calc(var(--android-nav-bottom, 12px) + env(safe-area-inset-bottom, 0px))" }}
+        style={{ paddingBottom: "calc(var(--android-nav-bottom, 12px) + var(--safe-bottom, 0px))" }}
       >
         {/* Fundo + blur ATRÁS da barra, fora do wrapper que escala (não
             encolhe nem se mexe com o scrub) e a cobrir até à borda
@@ -546,8 +565,8 @@ function AppLayout() {
             aria-label="Navegação"
             solid
             lens="liquid"
-            value={(optimisticTab ?? (currentTabIdx === -1 ? tabs[2].to : tabs[currentTabIdx].to)) as (typeof tabs)[number]["to"]}
-            onValueChange={(to) => { if (to !== loc.pathname) { setOptimisticTab(to); navigate({ to }); } }}
+            value={activeTab as (typeof tabs)[number]["to"]}
+            onValueChange={(to) => { if (to !== loc.pathname) { setOptimisticTab(to); startTransition(() => { navigate({ to }); }); } }}
             items={tabItems}
           />
         </div>

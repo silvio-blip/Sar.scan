@@ -46,6 +46,15 @@
 
 :root {
   --radius: 1.5rem;
+  /* Safe-area real em todo o lado: no APK (Capacitor 8) o inset nativo
+     chega como variável --safe-area-inset-* injetada pelo SystemBars,
+     NÃO como env() — env() sozinho dava 0 e a barra inferior ficava
+     debaixo da navegação nativa do telemóvel. Na web/iOS vale o env().
+     max() dos dois cobre os dois mundos sem duplicar. */
+  --safe-top: max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px));
+  --safe-bottom: max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  --safe-left: max(var(--safe-area-inset-left, 0px), env(safe-area-inset-left, 0px));
+  --safe-right: max(var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px));
 
   /* Premium Humanized Organic Moss & Cream Palette */
   --background: oklch(0.98 0.01 75); /* Soft premium warm linen cream `#FAF7F2` */
@@ -334,15 +343,13 @@
   opacity: .38;
   transform: translate3d(0, 0, 0) scale3d(1.1, 1.1, 1);
   backface-visibility: hidden;
-  /* Tempo real: --card-dur vem da velocidade do scroll
-     (scroll-card-life.ts): rápido 130ms, lento 300ms. */
-  transition: transform var(--card-dur, .26s) cubic-bezier(.22, 1.12, .36, 1), opacity calc(var(--card-dur, .26s) * .7) ease-out;
+  /* Scrubbed pelo scroll (scroll-card-life.ts escreve transform/opacity
+     por frame conforme a posição): SEM transição por tempo, senão a
+     animação atrasava em relação ao dedo. */
 }
 .search-card-in.is-in, .scroll-card-in.is-in {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
-  /* A rolar, stagger a zero: nenhum card espera pela sua vez. */
-  transition-delay: calc(var(--card-delay, 0ms) * var(--card-stagger-scale, 1));
   z-index: 1;
 }
 .search-card-in.is-out-top, .scroll-card-in.is-out-top { opacity: .38; transform: translate3d(0, 0, 0) scale3d(.94, .94, 1); }

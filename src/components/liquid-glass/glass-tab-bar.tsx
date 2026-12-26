@@ -153,6 +153,18 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
     }
     const takePage = () => {
       page.stale = false
+      // Solid bar (Zerox 2026-12-26): the lens refracts the bar's own solid
+      // background only. Photographing the page (drawDom walk of document.body
+      // with getComputedStyle/getBoundingClientRect per element) on the press
+      // frame was a main-thread block that froze the lens on tab switch.
+      if (solid) {
+        const sc = engine.resolveColor(surfaceColorOf(host.parentElement))
+        surface = [sc[0], sc[1], sc[2]]
+        const pc = fit(page.canvas, size.w + 2 * (PAD.x + ROOM), size.h + 2 * (PAD.bottom + ROOM))
+        pc.fillStyle = rgbCss(surface)
+        pc.fillRect(0, 0, size.w + 2 * (PAD.x + ROOM), size.h + 2 * (PAD.bottom + ROOM))
+        return
+      }
       const s = engine.resolveColor(surfaceColorOf(host.parentElement))
       surface = [s[0], s[1], s[2]]
       const x = PAD.x + ROOM
@@ -324,7 +336,8 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
             frost: 0,
           },
           // What the lens's rim mirrors: the page around the bar.
-          reflection: {
+          // Solid: no surroundings picture either (another full DOM walk).
+          reflection: solid ? undefined : {
             height: size.h,
             paint: (around, reach) => {
               drawAround(around, document.body, { left: at.left - PAD.x, top: at.top - PAD.top, width, height }, reach, {
