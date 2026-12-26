@@ -36,7 +36,10 @@ function createSupabaseClient() {
       // PKCE: necessário para o retorno OAuth por deep link no Capacitor
       // (exchangeCodeForSession) e seguro também na web.
       flowType: "pkce",
-      detectSessionInUrl: true,
+      // false: a troca do ?code= é manual (auth-context). Com true, o
+      // gotrue e a troca manual competiam pelo mesmo código/verifier
+      // PKCE e a sessão acabada de criar era limpa (deslogava sozinho).
+      detectSessionInUrl: false,
     },
   });
 }

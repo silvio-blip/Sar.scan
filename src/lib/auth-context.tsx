@@ -114,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isSyncingRef = useRef<boolean>(false);
   const isExecutingRef = useRef<boolean>(false);
   const hasPendingRef = useRef<boolean>(false);
+  const userSignOutRef = useRef<boolean>(false);
 
   const loadUserData = async (uid: string) => {
     if (isExecutingRef.current) {
@@ -368,6 +369,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Só um SIGNED_OUT real limpa uma sessão já entregue.
     let hasSession = false;
     let signedOutSeen = false;
+    let recovering = false;
     // Anti-spinner infinito: se getSession/loadUserData pendurar
     // (rede/lock do Supabase/campanha), liberta o loading em 5s.
     const loadingGuard = setTimeout(() => setLoading(false), 5000);
@@ -379,6 +381,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSession(s);
         setUser(s.user);
         setTimeout(() => loadUserData(s.user.id), 0);
+      } else if (event === "SIGNED_OUT" && hasSession && !userSignOutRef.current && !recovering) {
+        // SIGNED_OUT não pedido pelo utilizador (refresh falhou por
+        // lock/rede/rotação entre abas): tentar recuperar a sessão
+        // antes de deslogar — sessão não pode cair sozinha.
+        recovering = true;
+        void supabase.auth.refreshSession().then(({ data, error }) => {
+          recovering = false;
+          if (!error && data.session?.user) {
+            hasSession = true;
+            setSession(data.session);
+            setUser(data.session.user);
+          } else {
+            signedOutSeen = true;
+            hasSession = false;
+            setSession(null); setUser(null); setProfile(null);
+            setProfileReadyUid(null); setProfileCheckingUid(null);
+            setSubscription(null); setIsAdmin(false);
+          }
+        }).catch(() => { recovering = false; });
       } else if (event === "SIGNED_OUT" || !hasSession) {
         if (event === "SIGNED_OUT") signedOutSeen = true;
         hasSession = false;
@@ -539,6 +560,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const signOut = useCallback(async () => {
+    userSignOutRef.current = true;
     // 1. Instantly unlock DOM and pointer events in case modal dialogs were open
     if (typeof document !== "undefined") {
       document.body.style.pointerEvents = "auto";
