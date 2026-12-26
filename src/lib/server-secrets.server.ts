@@ -1,7 +1,9 @@
 // Chaves de fornecedores: SÓ na BD Supabase privada (regra Zerox — nenhuma
 // chave no projeto Vercel). Lidas no servidor via RPCs service-role:
-// private.server_secrets (get_server_secrets) e, por compatibilidade,
-// private.ai_provider_keys (get_ai_provider_keys). Nunca env, nunca cliente.
+// private.ai_provider_keys (get_ai_provider_keys, tabela existente live —
+// é onde FIREBASE_SERVICE_ACCOUNT_JSON/CRON_SECRET são guardados) e,
+// como fallback, private.server_secrets (get_server_secrets).
+// Nunca env/Vercel, nunca cliente.
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
 
 let cache: { secrets: Record<string, string>; at: number } | null = null;
@@ -10,7 +12,7 @@ const TTL_MS = 60 * 1000;
 async function loadSecrets(): Promise<Record<string, string>> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.secrets;
   const secrets: Record<string, string> = {};
-  for (const rpc of ["get_server_secrets", "get_ai_provider_keys"]) {
+  for (const rpc of ["get_ai_provider_keys", "get_server_secrets"]) {
     try {
       const { data, error } = await (supabaseAdmin as any).rpc(rpc);
       if (error) throw error;

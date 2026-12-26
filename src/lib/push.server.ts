@@ -1,6 +1,6 @@
 // Envio push Firebase (FCM HTTP v1) — a API legacy fcm/send foi
 // desligada pela Google. Credencial: FIREBASE_SERVICE_ACCOUNT_JSON guardada
-// SÓ na BD Supabase privada (private.server_secrets), lida no servidor via
+// SÓ na BD Supabase privada (private.ai_provider_keys), lida no servidor via
 // RPC service-role. NENHUMA chave no projeto Vercel (regra Zerox), nunca
 // no cliente. Prioridade alta + canal urgente = acorda o telemóvel com a
 // app fechada, como uma chamada.
@@ -50,7 +50,7 @@ export async function sendFcmPush(opts: {
   data?: Record<string, string>;
 }): Promise<{ success: boolean; configured: boolean; error?: string }> {
   const sa = await serviceAccount();
-  if (!sa) return { success: false, configured: false, error: "FIREBASE_SERVICE_ACCOUNT_JSON em falta na BD privada (private.server_secrets)" };
+  if (!sa) return { success: false, configured: false, error: "FIREBASE_SERVICE_ACCOUNT_JSON em falta na BD privada (private.ai_provider_keys)" };
   const type = opts.type ?? "bell";
   const origin = process.env.PUBLIC_APP_URL || "https://sar-scan.vercel.app";
   const icon = `${origin}${ICONS[type]}`;
