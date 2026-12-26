@@ -39,7 +39,7 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 import { useEffect, useRef, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
 
-import { drawAround, drawDom, getFrameSeen } from './dom-snapshot'
+import { drawAround, drawDom } from './dom-snapshot'
 import { getGlassEngine, rgbCss, settled, surfaceColorOf, type GlassView, type Rgb } from './engine'
 import { GlassLayer, stretchGlass, type GlassOptics } from './glass-layer'
 import { paintOptions } from './glass-lens'
@@ -75,6 +75,9 @@ export type GlassTabBarProps<T extends string> = {
   optics?: GlassOptics
   /** Set it when something moves behind the bar by itself: the glass then reads the page on every frame. */
   live?: boolean
+  /** Solid bar: opaque background, no glass layer / no continuous WebGL rendering.
+      The lens still lifts and animates on press/drag/select, then sleeps. */
+  solid?: boolean
   /** Classes of the bar's place: its position and width. Each tab asks for 86 px, and they share less evenly. */
   className?: string
   style?: CSSProperties
@@ -101,7 +104,7 @@ const PAD = { x: 32, top: 20, bottom: 44 }
 /** From here on the lens covers what is under it, and the tabs read as unchosen around it. */
 const COVERS = 0.25
 /** Runs the lens and the bar's stretch on the host (the tab list). */
-function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject<HTMLSpanElement | null>, canvasRef: RefObject<HTMLCanvasElement | null>, index: number, count: number, live: boolean, lensGlass: GlassTabBarLens) {
+function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject<HTMLSpanElement | null>, canvasRef: RefObject<HTMLCanvasElement | null>, index: number, count: number, live: boolean, lensGlass: GlassTabBarLens, solid = false) {
   const selectRef = useRef<((i: number) => void) | null>(null)
   const liveRef = useRef(live)
   liveRef.current = live
@@ -129,7 +132,7 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
     let lost = false
 
     // What the lens shows: the page behind the bar and the tabs, each pictured once a press.
-    const page = { canvas: document.createElement('canvas'), stale: true, at: 0, sy: -1 }
+    const page = { canvas: document.createElement('canvas'), stale: true }
     /** (`shown`: they have been handed to the engine since they were taken.) */
     const labels = { canvas: document.createElement('canvas'), stale: true, shown: false }
     let surface: Rgb = [1, 1, 1]
@@ -150,8 +153,6 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
     }
     const takePage = () => {
       page.stale = false
-      page.at = performance.now()
-      page.sy = scrollY
       const s = engine.resolveColor(surfaceColorOf(host.parentElement))
       surface = [s[0], s[1], s[2]]
       const x = PAD.x + ROOM
@@ -168,7 +169,6 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
           page.stale = true
           again()
         },
-        seen: getFrameSeen(),
       })
     }
     const takeLabels = () => {
@@ -298,6 +298,7 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
               back.drawImage(page.canvas, -bar.x - PAD.x - ROOM, -bar.y - PAD.bottom - ROOM, w + 2 * (PAD.x + ROOM), tall + 2 * (PAD.bottom + ROOM))
               const glass = host.querySelector<HTMLCanvasElement>(':scope > canvas')
               if (glass && glass !== canvas && glass.width > 1) back.drawImage(settled(glass), parseFloat(glass.style.left), parseFloat(glass.style.top), parseFloat(glass.style.width), parseFloat(glass.style.height))
+              else if (solid) { back.fillStyle = rgbCss(surface); back.beginPath(); back.roundRect(0, 0, w, tall, tall / 2); back.fill() }
               back.restore()
               if (up < 1) {
                 back.globalAlpha = 1 - up
@@ -403,8 +404,7 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
         motion.rest(Math.max(0, chosen()))
       }
       rest = restAt()
-      if (!page.canvas.width || performance.now() - page.at > 800 || page.sy !== scrollY) page.stale = true
-      if (!labels.canvas.width) labels.stale = true
+      page.stale = labels.stale = true
       if (!motion.press(local(e))) return
       finger = e.pointerId
       addEventListener('pointermove', onMove)
@@ -471,24 +471,25 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
   }, [index])
 }
 
-function Bar<T extends string>({ items, value, surface, lens, tint, blur, optics, live = false, 'aria-label': label }: Pick<GlassTabBarProps<T>, 'items' | 'surface' | 'lens' | 'tint' | 'blur' | 'optics' | 'live' | 'aria-label'> & { value: T | null }) {
+function Bar<T extends string>({ items, value, surface, lens, tint, blur, optics, live = false, solid = false, 'aria-label': label }: Pick<GlassTabBarProps<T>, 'items' | 'surface' | 'lens' | 'tint' | 'blur' | 'optics' | 'live' | 'solid' | 'aria-label'> & { value: T | null }) {
   const host = useRef<HTMLDivElement>(null)
   const pill = useRef<HTMLSpanElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const glass = useGlassSurface(surface, tint === undefined && blur === undefined && !optics ? DEFAULT_SURFACE : 'liquid') // (A tint, a frost or optics of yours are those of `liquid`.)
   const index = items.findIndex((item) => item.value === value)
-  useTabBar(host, pill, canvas, index, items.length, live, lens ?? (glass === 'liquid' ? 'liquid' : 'frosted'))
+  useTabBar(host, pill, canvas, index, items.length, solid ? false : live, lens ?? (glass === 'liquid' ? 'liquid' : 'frosted'), solid)
   const column = `(100% - ${2 * ROW_IN}px) / ${items.length}`
   return (
     <TabsList
       ref={host}
       aria-label={label}
       data-glass-host=""
-      className="relative isolate flex h-[62px] w-full touch-pan-y rounded-full bg-white/70 text-neutral-900 ring-1 ring-black/10 backdrop-blur-md ring-inset select-none [-webkit-tap-highlight-color:transparent] dark:bg-neutral-900/70 dark:text-white dark:ring-white/15 data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
+      className={`relative isolate flex h-[62px] w-full touch-pan-y rounded-full text-neutral-900 ring-1 ring-inset select-none [-webkit-tap-highlight-color:transparent] dark:text-white ${solid ? 'bg-white shadow-[0_8px_28px_rgba(0,0,0,0.14)] ring-black/[0.06] dark:bg-neutral-900 dark:ring-white/10' : 'bg-white/70 ring-transparent backdrop-blur-md dark:bg-neutral-900/70 dark:ring-transparent data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'}`}
       style={{ padding: `4px ${ROW_IN}px` }}
     >
-      {/* The glass layer must be the host's first child. */}
-      <GlassLayer surface={glass} floating tint={tint} blur={blur} live={live} swell={false} flash={FLASH} slack={{ x: 40, y: 40, fixedWidth: true }} optics={optics ? { ...OPTICS, ...optics } : OPTICS} />
+      {/* The glass layer must be the host's first child. Solid bars skip it
+          entirely: zero WebGL/snapshot work while resting or scrolling. */}
+      {!solid && <GlassLayer surface={glass} floating tint={tint} blur={blur} live={live} swell={false} flash={FLASH} slack={{ x: 40, y: 40, fixedWidth: true }} optics={optics ? { ...OPTICS, ...optics } : OPTICS} />}
       {/* The resting selection. Its width is a variable, so that the motion can write `width` and take it away again. While it moves its place is written by the motion, and it fades as the lens takes over. */}
       <span
         ref={pill}

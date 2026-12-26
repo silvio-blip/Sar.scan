@@ -114,13 +114,8 @@ function AppLayout() {
   // borda inferior da cápsula nunca se mexe — a barra nunca sobe nem
   // revela o que está por baixo ao agrupar/expandir.
   const navWrapRef = useRef<HTMLDivElement>(null);
-  // Vidro da barra "live" enquanto a página rola (+350ms): sem isto a
-  // fotografia WebGL ficava velha/deslocada e o texto da página aparecia
-  // duplicado dentro da cápsula (Perfil/Diário no vídeo). Parado, dorme.
-  const [navLive, setNavLive] = useState(false);
-  const navLiveTimerRef = useRef(0);
-  const navLiveRef = useRef(false);
-  const navLiveTimerAtRef = useRef(0);
+  // Barra sólida (pedido Zerox 2026-12-26): sem vidro/fotografia WebGL
+  // contínua nem "live" no scroll — a lente só anima no clique/arrasto.
   const navProgressRef = useRef(0);
   const navHeldRef = useRef(false);
   const navPartsRef = useRef<{ icons: HTMLElement[]; labels: HTMLElement[] } | null>(null);
@@ -189,19 +184,8 @@ function AppLayout() {
       }
     };
     const onScroll = () => {
-      // Guard: sem isto cada evento de scroll fazia setState e re-render
-      // da árvore inteira da app (causa principal do scroll travado).
-      if (!navLiveRef.current) { navLiveRef.current = true; setNavLive(true); }
-      // Timer só reagendado 4x/s no máximo: clear/setTimeout por evento de
-      // scroll (dezenas/s) era churn puro; a cauda de 1400ms mantém-se.
-      const nowMs = performance.now();
-      if (nowMs - navLiveTimerAtRef.current < 250) { if (!raf) raf = window.requestAnimationFrame(frame); return; }
-      navLiveTimerAtRef.current = nowMs;
-      window.clearTimeout(navLiveTimerRef.current);
-      // Cauda longa: o settle elástico/gravidade continua ~950ms depois do
-      // último scroll; desligar aos 350ms congelava a fotografia da barra
-      // deslocada (texto duplicado dentro da cápsula no Premium).
-      navLiveTimerRef.current = window.setTimeout(() => { navLiveRef.current = false; setNavLive(false); }, 1400);
+      // Só o scrub proporcional (rAF, escrita direta de transform).
+      // Nada de setState por evento de scroll (causa principal do travamento).
       if (!raf) raf = window.requestAnimationFrame(frame);
     };
     const releaseHold = () => {
@@ -522,10 +506,10 @@ function AppLayout() {
           <div
             aria-hidden="true"
             data-glass-skip=""
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[calc(100%+76px)] transform-gpu backdrop-blur-[2.5px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.3)_34%,black_56%,black_72%,rgba(0,0,0,0.25)_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgba(0,0,0,0.3)_34%,black_56%,black_72%,rgba(0,0,0,0.25)_100%)]"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[calc(100%+76px)]"
             style={{
               backgroundImage:
-                "linear-gradient(to bottom, transparent 40%, color-mix(in oklab, var(--card) 32%, transparent) 62%, color-mix(in oklab, var(--card) 45%, transparent) 78%, color-mix(in oklab, var(--card) 18%, transparent) 100%)",
+                "linear-gradient(to bottom, transparent 40%, color-mix(in oklab, var(--card) 55%, transparent) 62%, var(--card) 82%, var(--card) 100%)",
             }}
           />
         )}
@@ -560,11 +544,8 @@ function AppLayout() {
         >
           <GlassTabBar
             aria-label="Navegação"
-            surface="liquid"
+            solid
             lens="liquid"
-            live={navLive}
-            tint={0.45}
-            blur={0}
             value={(optimisticTab ?? (currentTabIdx === -1 ? tabs[2].to : tabs[currentTabIdx].to)) as (typeof tabs)[number]["to"]}
             onValueChange={(to) => { if (to !== loc.pathname) { setOptimisticTab(to); navigate({ to }); } }}
             items={tabItems}
