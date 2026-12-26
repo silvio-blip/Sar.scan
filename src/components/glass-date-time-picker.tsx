@@ -83,14 +83,14 @@ function PickerSheet({ open, mode, title, draft, onDraftChange, onConfirm, onCan
             type="button"
             aria-label={t("common.cancel")}
             onClick={onCancel}
-            className="absolute inset-0 bg-black/25"
+            className="absolute inset-0 touch-none overscroll-none bg-black/25"
           />
           <motion.div
             initial={{ opacity: 0, y: 44, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 32, scale: 0.96 }}
             transition={{ type: "spring", stiffness: 540, damping: 38, mass: 0.9 }}
-            className="glass-card relative w-full max-w-sm overflow-hidden px-5 pb-5 pt-5 text-neutral-900"
+            className="glass-card modal-opaque-surface relative w-full max-w-sm overflow-hidden px-5 pb-5 pt-5 text-neutral-900"
           >
             <div className="text-center">
               <div className="section-label">{title}</div>

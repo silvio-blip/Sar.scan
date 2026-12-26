@@ -45,9 +45,10 @@ type Props = {
   /** Superfície visível: fundo de vidro CSS, altura máxima e scroll. */
   contentClassName?: string;
   /** X de fechar do próprio modal (desligar se o conteúdo já traz o seu). */
-  /** Dois tipos de modal (Zerox): "food" = alimentos, véu claro fosco
-   *  para texto/macros nítidos sobre qualquer fundo; "info" = informação
-   *  rápida (sair, apagar, confirmar), líquido transparente sem véu opaco. */
+  /** Dois tipos de modal (Zerox): "food" = alimentos; "info" = informação
+   *  rápida (sair, apagar, confirmar). Ambos com superfície 100% opaca
+   *  sólida (branco do tema, .glass-grow-content) — a página nunca se vê
+   *  através do modal, nem no scroll interior; só a animação é liquid. */
   variant?: "food" | "info";
   showClose?: boolean;
   /** X por cima/fora do topo do modal (mesma posição horizontal), não dentro. */
@@ -303,7 +304,7 @@ export function GlassGrowModal({
         data-glass-skip=""
         aria-label={closeLabel}
         onClick={requestClose}
-        className={`absolute inset-0 z-0 ${variant === "info" ? "bg-black/25" : "bg-black/[0.45]"} transition-opacity duration-150 will-change-[opacity] motion-reduce:transition-none ${
+        className={`absolute inset-0 z-0 touch-none overscroll-none ${variant === "info" ? "bg-black/25" : "bg-black/[0.45]"} transition-opacity duration-150 will-change-[opacity] motion-reduce:transition-none ${
           shown ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -346,7 +347,7 @@ export function GlassGrowModal({
               type="button"
               aria-label={closeLabel}
               onClick={requestClose}
-              className="absolute right-4 top-4 z-30 flex size-8 items-center justify-center rounded-full bg-white/70 text-black/60 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-colors hover:text-black"
+              className="absolute right-4 top-4 z-30 flex size-8 items-center justify-center rounded-full bg-white text-black/60 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-colors hover:text-black"
             >
               <X className="size-4" />
             </button>

@@ -229,7 +229,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
       ariaLabel={displayedFoodName || t("scanner.adjust")}
       closeLabel={t("common.close")}
       panelClassName="max-w-sm rounded-[32px]"
-      contentClassName="bg-white/[0.92] max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-zinc-900 shadow-[0_28px_70px_rgba(0,0,0,0.28)]"
+      contentClassName="bg-white max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-zinc-900 shadow-[0_28px_70px_rgba(0,0,0,0.28)]"
     >
       {(requestClose) => {
         const handleAdd = async () => {

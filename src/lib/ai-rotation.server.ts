@@ -263,7 +263,7 @@ export async function textCall(params:{prompt:string;systemInstruction?:string;h
   let url=pr.url;
   if(pr.name==="cloudflare"){const acc=await getAiKey("CLOUDFLARE_ACCOUNT_ID"); if(!acc){errors.push("cloudflare: sem account");continue;} url=`https://api.cloudflare.com/client/v4/accounts/${acc}/ai/v1/chat/completions`;}
   try{
-   const res=await fetch(url,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Content-Type":"application/json",Authorization:`Bearer ${key}`},body:JSON.stringify({model:pr.model,messages:msgs,temperature:0.4,max_tokens:params.maxTokens??1024,...(params.json?{response_format:{type:"json_object"}}:{})})});
+   const res=await fetch(url,{method:"POST",signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json",Authorization:`Bearer ${key}`},body:JSON.stringify({model:pr.model,messages:msgs,temperature:0.4,max_tokens:params.maxTokens??1024,...(params.json?{response_format:{type:"json_object"}}:{})})});
    if(!res.ok)throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0,200)}`);
    const j:any=await res.json(); const text=j.choices?.[0]?.message?.content??"";
    if(!text)throw new Error("resposta vazia");

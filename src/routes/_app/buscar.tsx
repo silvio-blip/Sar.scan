@@ -139,9 +139,12 @@ export function BuscarPage() {
   }, []);
   const [variants, setVariants] = useState<Food[] | null>(null);
 
-  const { data: popular, isLoading } = useQuery({
+  const { data: popular } = useQuery({
     queryKey: ["foods_popular"],
     staleTime: 1000 * 60 * 60 * 24,
+    // Lista local já no primeiro render enquanto a query de 1000 linhas
+    // do Supabase não volta — sem skeleton a esconder a lista.
+    placeholderData: WORLD_FOOD_DATABASE as Food[],
     queryFn: async () => {
       const { data: cached } = await supabase
         .from("foods_basic")
@@ -172,16 +175,27 @@ export function BuscarPage() {
     return Array.from(map.values());
   }, [popular]);
 
-  // Pré-calcula nome em minúsculas e traduzido uma só vez (evita 1000+ traduções por tecla)
+  // Sem acentos + minúsculas: "acai" encontra "Açaí", "pao" encontra "Pão".
+  const normalize = useCallback(
+    (v: string) =>
+      v
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim(),
+    [],
+  );
+
+  // Pré-calcula nome normalizado e traduzido uma só vez (evita 1000+ traduções por tecla)
   const indexedFoods = useMemo(
     () =>
       allFoods.map((f) => ({
         food: f,
-        nameLower: f.nome.toLowerCase(),
-        translatedLower: translateFoodName(f.nome, lang).toLowerCase(),
-        portionLower: f.porcao?.toLowerCase() ?? "",
+        nameNorm: normalize(f.nome),
+        translatedNorm: normalize(translateFoodName(f.nome, lang)),
+        portionNorm: normalize(f.porcao ?? ""),
       })),
-    [allFoods, lang, translateFoodName],
+    [allFoods, lang, translateFoodName, normalize],
   );
 
   const filtered = useMemo(() => {
@@ -192,18 +206,37 @@ export function BuscarPage() {
       list = list.filter((entry) => matchesCategory(entry.food.nome, selectedCategory));
     }
 
-    // Filtra pela busca textual (deferred para digitação instantânea)
-    const query = deferredQ.toLowerCase().trim();
+    // Busca textual sem acentos (deferred para digitação instantânea),
+    // ordenada: começa pelo termo > palavra começa pelo termo > contém.
+    const query = normalize(deferredQ);
     if (query) {
-      list = list.filter(
-        (entry) =>
-          entry.nameLower.includes(query) ||
-          entry.translatedLower.includes(query) ||
-          entry.portionLower.includes(query),
-      );
+      const rank = (entry: (typeof list)[number]) => {
+        if (entry.nameNorm.startsWith(query) || entry.translatedNorm.startsWith(query))
+          return 0;
+        const words = `${entry.nameNorm} ${entry.translatedNorm}`.split(/[\s\-/()]+/);
+        if (words.some((w) => w.startsWith(query))) return 1;
+        if (entry.nameNorm.includes(query) || entry.translatedNorm.includes(query))
+          return 2;
+        return 3; // só bateu na porção
+      };
+      list = list
+        .filter(
+          (entry) =>
+            entry.nameNorm.includes(query) ||
+            entry.translatedNorm.includes(query) ||
+            entry.portionNorm.includes(query),
+        )
+        .map((entry, i) => ({ entry, i, r: rank(entry) }))
+        .sort(
+          (a, b) =>
+            a.r - b.r ||
+            a.entry.nameNorm.length - b.entry.nameNorm.length ||
+            a.i - b.i,
+        )
+        .map(({ entry }) => entry);
     }
     return list.map((entry) => entry.food);
-  }, [indexedFoods, selectedCategory, deferredQ]);
+  }, [indexedFoods, selectedCategory, deferredQ, normalize]);
 
   const showList = useMemo(() => variants ?? filtered, [variants, filtered]);
 
@@ -289,10 +322,12 @@ export function BuscarPage() {
         } catch {
           // ignore
         }
-        // Invalida a query do banco para refletir os novos itens inseridos pela IA
-        await qc.invalidateQueries({ queryKey: ["foods_popular"] });
       }
+      // Mostrar já; refetch das 1000 linhas em background (antes o await
+      // segurava os resultados da IA até a query voltar).
       setVariants(alimentos);
+      if (alimentos.length > 0)
+        void qc.invalidateQueries({ queryKey: ["foods_popular"] });
     } catch (e: any) {
       console.error("AI Search error:", e);
       toast.error(e instanceof Error ? `${t("search.aiSearch")}: ${e.message}` : t("common.error"));
@@ -480,9 +515,9 @@ export function BuscarPage() {
         )}
       </div>
 
-      {(isLoading || aiBusy) && <FoodListSkeleton rows={aiBusy ? 3 : 5} />}
+      {aiBusy && visibleList.length === 0 && <FoodListSkeleton rows={3} />}
 
-      {!aiBusy && visibleList.length > 0 && (
+      {visibleList.length > 0 && (
         <div ref={listRef} key={`${selectedCategory}|${q}|${variants ? "ai" : ""}|${replay}`} className="glass-card overflow-visible">
           <div className="divide-y divide-black/[0.07]">
             {visibleList.map((f, i) => (
@@ -499,7 +534,7 @@ export function BuscarPage() {
         </div>
       )}
 
-      {!aiBusy && displayLimit < showList.length && (
+      {displayLimit < showList.length && (
         <div className="text-center">
           <GlassButton
             size="lg"
@@ -511,7 +546,7 @@ export function BuscarPage() {
         </div>
       )}
 
-      {!isLoading && !aiBusy && showList.length === 0 && q.trim() && !variants && (
+      {!aiBusy && showList.length === 0 && q.trim() && !variants && (
         <div className="glass-card px-6 py-12 text-center animate-in fade-in zoom-in-95 duration-[260ms]">
           <p className="text-sm text-black/55">{t("search.noResults")}</p>
         </div>

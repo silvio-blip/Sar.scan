@@ -147,7 +147,7 @@ export function MultiFoodModal({
       ariaLabel={t("scanner.recentScans")}
       closeLabel={t("common.close")}
       panelClassName="max-w-md rounded-[28px]"
-      contentClassName="bg-white/[0.92] text-zinc-900 max-h-[92dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[28px] shadow-[0_28px_70px_rgba(0,0,0,0.28)]"
+      contentClassName="bg-white text-zinc-900 max-h-[92dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[28px] shadow-[0_28px_70px_rgba(0,0,0,0.28)]"
     >
       {(requestClose) => (
         <div className="p-4 sm:p-5 space-y-4">

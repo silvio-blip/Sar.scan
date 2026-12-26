@@ -46,56 +46,9 @@ async function getGroqKey() {
   return cleanApiKey(await getAiKey("GROQ_API_KEY"));
 }
 
-let cachedGroqModels: { models: string[]; fetchedAt: number } | null = null;
-
-async function getActiveGroqModels(apiKey: string): Promise<string[]> {
-  const now = Date.now();
-  if (cachedGroqModels && now - cachedGroqModels.fetchedAt < 60 * 60 * 1000) {
-    return cachedGroqModels.models;
-  }
-
-  const preferredModels = [
-    "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
-    "qwen/qwen3.8-27b",
-    "allam-2-7b",
-  ];
-
-  try {
-    const res = await fetch("https://api.groq.com/openai/v1/models", {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    if (res.ok) {
-      const data = (await res.json()) as any;
-      const apiModels: string[] = (data.data || [])
-        .map((m: any) => m.id)
-        .filter((id: string) => {
-          const lower = id.toLowerCase();
-          return (
-            !lower.includes("whisper") &&
-            !lower.includes("guard") &&
-            !lower.includes("safeguard") &&
-            !lower.includes("orpheus")
-          );
-        });
-
-      // Ordenar priorizando modelos recomendados
-      const sorted = [
-        ...preferredModels.filter((m) => apiModels.includes(m)),
-        ...apiModels.filter((m) => !preferredModels.includes(m)),
-      ];
-
-      if (sorted.length > 0) {
-        cachedGroqModels = { models: sorted, fetchedAt: now };
-        return sorted;
-      }
-    }
-  } catch (fetchErr) {
-    console.debug("[Groq] Aviso ao buscar lista dinâmica de modelos:", fetchErr);
-  }
-
-  return preferredModels;
-}
+// Rápido primeiro, máximo 2 modelos: sem fetch à lista de modelos e sem
+// tentar modelos enormes em sequência (era a principal espera do chat).
+const GROQ_MODELS = ["llama-3.1-8b-instant", "openai/gpt-oss-20b"] as const;
 
 async function groqCall(opts: {
   systemInstruction?: string;
@@ -123,19 +76,12 @@ async function groqCall(opts: {
     }
   }
 
-  const groqModels = await getActiveGroqModels(apiKey);
-
   let lastError: any = null;
-  for (const model of groqModels) {
+  for (const model of GROQ_MODELS) {
     try {
-      console.log(`[Groq Call] Utilizando modelo ativo: ${model}`);
-      // Modelos como qwen no tier gratuito possuem limite estrito de 1000 OTPM (output tokens/min)
-      const tokenLimit = model.toLowerCase().includes("qwen")
-        ? Math.min(opts.maxTokens || 650, 650)
-        : opts.maxTokens || 1200;
-
       const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
+        signal: AbortSignal.timeout(12000),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
@@ -144,7 +90,7 @@ async function groqCall(opts: {
           model,
           messages,
           temperature: 0.7,
-          max_tokens: tokenLimit,
+          max_tokens: Math.min(opts.maxTokens ?? 650, 650),
         }),
       });
 
@@ -155,6 +101,7 @@ async function groqCall(opts: {
 
       const data = (await response.json()) as any;
       const replyText = data.choices?.[0]?.message?.content || "";
+      if (!replyText) throw new Error("Groq devolveu resposta vazia");
       return { text: replyText };
     } catch (err: any) {
       lastError = err;
@@ -272,15 +219,16 @@ async function handleSearchFoodAi(body: Body) {
         role: "user",
         parts: [
           {
-            text: `Pesquise no mundo inteiro por alimentos, pratos (ex: hambúrgueres, massas, sushi, fast food, pratos típicos de qualquer país) ou marcas cujo nome corresponda ou seja semelhante a "${query}". Liste até 8 opções comuns com nome, porção comum (ex.: "100g", "1 unidade"), calorias e macros (carb, prot, gord em gramas) por porção.`,
+            text: `Pesquise no mundo inteiro por alimentos, pratos (ex: hambúrgueres, massas, sushi, fast food, pratos típicos de qualquer país) ou marcas cujo nome corresponda ou seja semelhante a "${query}". Liste até 6 opções comuns com nome, porção comum (ex.: "100g", "1 unidade"), calorias e macros (carb, prot, gord em gramas) por porção.`,
           },
         ],
       },
     ],
     responseSchema: ALIMENTOS_SCHEMA,
+    maxTokens: 512,
   });
   const parsed = safeJson<{ alimentos?: Array<Record<string, unknown>> }>(text);
-  const alimentos = (parsed?.alimentos ?? [])
+  const alimentos = (parsed?.alimentos ?? []).slice(0, 6)
     .filter((a) => a && typeof a.nome === "string" && a.nome.trim().length > 0)
     .map((a) => ({
       nome: String(a.nome ?? "").trim(),
@@ -332,8 +280,35 @@ async function handleNutritionChat(body: Body) {
   let chatHistory: any[] = [];
   const admin = getAdminSafe();
 
+  let usageData: any = null;
   if (userId) {
-    const status = await getUserStatus(userId);
+    // Uma só ronda à BD em paralelo (antes: status → usage → perfil →
+    // histórico em sequência). Limites/planos exatamente os mesmos.
+    const [status, usageRes, profRes, histRes] = await Promise.all([
+      getUserStatus(userId),
+      admin
+        ? (admin as any)
+            .from("chat_usage")
+            .select("usage_count, last_message_at")
+            .eq("user_id", userId)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      admin
+        ? (admin as any).from("profiles").select("*").eq("id", userId).maybeSingle()
+        : Promise.resolve({ data: null }),
+      admin
+        ? (admin as any)
+            .from("chat_messages")
+            .select("role, content")
+            .eq("user_id", userId)
+            .order("created_at", { ascending: false })
+            .limit(10)
+        : Promise.resolve({ data: null }),
+    ]);
+    usageData = usageRes?.data ?? null;
+    userProfile = profRes?.data ?? null;
+    if (histRes?.data) chatHistory = [...histRes.data].reverse();
+
     if (!status?.isAdmin) {
       const planKey = (status?.plan || "free").replace("_cancelled", "").toLowerCase();
       let limit = 30;
@@ -348,14 +323,7 @@ async function handleNutritionChat(body: Body) {
       }
 
       if (admin) {
-        const { data: usageData } = await (admin as any)
-          .from("chat_usage")
-          .select("usage_count, last_message_at")
-          .eq("user_id", userId)
-          .maybeSingle();
-
         let currentUsage = usageData?.usage_count ?? 0;
-
         if (usageData?.last_message_at) {
           const lastDate = new Date(usageData.last_message_at).toDateString();
           const today = new Date().toDateString();
@@ -363,33 +331,11 @@ async function handleNutritionChat(body: Body) {
             currentUsage = 0;
           }
         }
-
         if (currentUsage >= limit) {
           throw new Error(
             `Você atingiu o limite diário de ${limit} mensagens do seu plano. O limite será renovado amanhã!`,
           );
         }
-      }
-    }
-
-    if (admin) {
-      try {
-        const { data: prof } = await (admin as any)
-          .from("profiles")
-          .select("*")
-          .eq("id", userId)
-          .maybeSingle();
-        userProfile = prof;
-
-        const { data: hist } = await (admin as any)
-          .from("chat_messages")
-          .select("role, content")
-          .eq("user_id", userId)
-          .order("created_at", { ascending: false })
-          .limit(10);
-        if (hist) chatHistory = [...hist].reverse();
-      } catch (err) {
-        console.warn("[Nutrition Chat] Failed to fetch profile or history:", err);
       }
     }
   }
@@ -440,7 +386,7 @@ DIRETRIZES DE ESCOPO ABSOLUTAS (OBRIGATÓRIO):
   if (!hasImage) {
     try {
       console.log("[Nutrition Chat] Tentando disparar agente Groq (texto puro)...");
-      const groqRes = await groqCall({ systemInstruction, contents });
+      const groqRes = await groqCall({ systemInstruction, contents, maxTokens: 650 });
       text = groqRes.text;
       console.log("[Nutrition Chat] Resposta obtida via Groq com sucesso.");
     } catch (groqErr: any) {
@@ -448,7 +394,7 @@ DIRETRIZES DE ESCOPO ABSOLUTAS (OBRIGATÓRIO):
         "[Nutrition Chat] Groq falhou ou indisponível, fallback automático para rotação de texto:",
         groqErr?.message,
       );
-      const geminiRes = await geminiCall({ systemInstruction, contents });
+      const geminiRes = await geminiCall({ systemInstruction, contents, maxTokens: 650 });
       text = geminiRes.text;
     }
   } else {
@@ -471,7 +417,7 @@ DIRETRIZES DE ESCOPO ABSOLUTAS (OBRIGATÓRIO):
         })),
         mimeType: imgPart.inlineData.mimeType,
         data: imgPart.inlineData.data,
-        maxTokens: 1024,
+        maxTokens: 650,
       });
       console.log(`[Nutrition Chat] Imagem analisada via ${visionRes.provider}.`);
       text = visionRes.text;
@@ -486,39 +432,34 @@ DIRETRIZES DE ESCOPO ABSOLUTAS (OBRIGATÓRIO):
   const reply = text || "Não consegui responder agora.";
 
   if (userId && admin) {
-    try {
-      await (admin as any).from("chat_messages").insert([
+    // Mensagens + contagem diária em paralelo, reutilizando o usage lido
+    // no início (antes: insert → reler usage → upsert, tudo em sequência).
+    // Contagem feita no servidor (cliente já não escreve em chat_usage;
+    // RLS fecha essa escrita para não resetarem o limite).
+    let currentCount = usageData?.usage_count ?? 0;
+    if (
+      usageData?.last_message_at &&
+      new Date(usageData.last_message_at).toDateString() !== new Date().toDateString()
+    ) {
+      currentCount = 0;
+    }
+    const results = await Promise.allSettled([
+      (admin as any).from("chat_messages").insert([
         { user_id: userId, role: "user", content: message },
         { user_id: userId, role: "assistant", content: reply },
-      ]);
-    } catch (e) {
-      console.error("chat persist failed", e);
-    }
-    // Contagem diária de chat feita no servidor (cliente já não escreve
-    // em chat_usage; RLS fecha essa escrita para não resetarem o limite).
-    try {
-      const { data: usageData } = await (admin as any)
-        .from("chat_usage")
-        .select("usage_count, last_message_at")
-        .eq("user_id", userId)
-        .maybeSingle();
-      let currentCount = usageData?.usage_count ?? 0;
-      if (
-        usageData?.last_message_at &&
-        new Date(usageData.last_message_at).toDateString() !== new Date().toDateString()
-      ) {
-        currentCount = 0;
-      }
-      await (admin as any).from("chat_usage").upsert(
+      ]),
+      (admin as any).from("chat_usage").upsert(
         {
           user_id: userId,
           usage_count: currentCount + 1,
           last_message_at: new Date().toISOString(),
         },
         { onConflict: "user_id" },
-      );
-    } catch (e) {
-      console.warn("chat usage increment failed", e);
+      ),
+    ]);
+    for (const r of results) {
+      if (r.status === "rejected") console.error("chat persist failed", r.reason);
+      else if (r.value?.error) console.error("chat persist failed", r.value.error);
     }
   }
   return { reply };

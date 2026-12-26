@@ -277,7 +277,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
       closeLabel={t("common.close")}
       closeOutside
       panelClassName="max-w-sm rounded-[32px]"
-      contentClassName="max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-black [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      contentClassName="bg-white max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-black [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {(requestClose) => {
         const handleAdd = async () => {

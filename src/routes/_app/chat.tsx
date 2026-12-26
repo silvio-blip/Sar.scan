@@ -649,9 +649,31 @@ export function ChatPage() {
         );
       }
 
-      if (!isAdmin) refetchUsage();
-
-      await qc.invalidateQueries({ queryKey: ["ai_chat", user.id] });
+      // Reply imediato: mostrar já o data.reply (antes era ignorado e o
+      // utilizador esperava o refetch de TODAS as mensagens). User+reply
+      // entram otimistas na cache; o invalidate corre em background e,
+      // quando volta, substitui pelos registos reais sem duplicar.
+      const replyText = typeof data?.reply === "string" ? data.reply : "";
+      const nowIso = new Date().toISOString();
+      qc.setQueryData<Message[]>(["ai_chat", user.id], (old) => [
+        ...(old ?? []),
+        { ...optimisticMsg, is_sending: false },
+        ...(replyText
+          ? [
+              {
+                id: `temp-reply-${tempId}`,
+                user_id: user.id,
+                role: "assistant" as const,
+                content: replyText,
+                created_at: nowIso,
+              },
+            ]
+          : []),
+      ]);
+      setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setSending(false);
+      if (!isAdmin) void refetchUsage();
+      void qc.invalidateQueries({ queryKey: ["ai_chat", user.id] });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Erro ao enviar mensagem.";
       toast.error(msg);
