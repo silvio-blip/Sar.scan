@@ -3,7 +3,8 @@ import { motion } from "motion/react";
 import { useAuth } from "./auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
-import { isInstalledApp } from "@/lib/utils";
+import { getApiUrl, isInstalledApp } from "@/lib/utils";
+import { apiAuthHeaders } from "@/lib/api-auth";
 import type Peer from "peerjs";
 import type { MediaConnection } from "peerjs";
 import { toast } from "@/lib/toast";
@@ -304,10 +305,47 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return `${mins}:${secs.toString().padStart(2, "0")}`;
   };
 
-  const startCall = useCallback(async (targetId: string) => {
-    console.log("Chamadas de voz desativadas:", targetId);
-    toast.info("As chamadas de voz foram desativadas.");
-  }, []);
+  const startCall = useCallback(
+    async (targetId: string) => {
+      if (!user?.id || targetId === user.id) return;
+      if (statusRef.current.type !== "idle") {
+        toast.info("Já estás numa chamada.");
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        setLocalStream(stream);
+        localStreamRef.current = stream;
+        await fetchOtherUserProfile(targetId);
+        setStatus({ type: "calling" });
+        dialingAudioRef.current?.play().catch(() => {});
+        // Registo da chamada (realtime acorda o outro dispositivo com app aberta)
+        await (supabase as any)
+          .from("active_calls")
+          .insert({ caller_id: user.id, receiver_id: targetId, status: "ringing" })
+          .then(() => {}, () => {});
+        // Handshake PeerJS via broadcast
+        sendCallSignal(targetId, "CALL_REQUEST");
+        // Push FCM prioridade alta: acorda o telemóvel com a app fechada
+        // (credencial Firebase só na BD privada, lida no servidor).
+        fetch(getApiUrl("/api/community/notify"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
+          body: JSON.stringify({
+            targetUserId: targetId,
+            kind: "call",
+            title: "Chamada Sar Scan",
+            body: "Estão a ligar-te na Comunidade.",
+            url: "/comunidade",
+          }),
+        }).catch(() => {});
+      } catch {
+        toast.error("Sem acesso ao microfone para ligar.");
+        setStatus({ type: "idle" });
+      }
+    },
+    [user?.id, fetchOtherUserProfile, sendCallSignal],
+  );
 
   const answerCall = useCallback(async () => {
     if (!incomingCallRef.current) {
@@ -553,9 +591,23 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (type === "REJECTED" || type === "ENDED") {
           handleCallEndRef.current(from, true, type); // true = skip sending signal back
         } else if (type === "CALL_REQUEST") {
-          console.log("Blocking incoming CALL_REQUEST because calling is fully disabled");
-          sendCallSignal(from, "REJECTED");
-          return;
+          if (statusRef.current.type !== "idle" && statusRef.current.type !== "ringing") {
+            sendCallSignal(from, "REJECTED");
+            return;
+          }
+          fetchOtherUserProfileRef.current(from);
+          setStatus({ type: "ringing" });
+          ringingAudioRef.current?.play().catch(() => {});
+          startVibrationRef.current();
+          // Responder com o nosso PeerId: quem liga inicia a ligação PeerJS.
+          const respond = (tries = 0) => {
+            if (peerIdRef.current) {
+              sendCallSignal(from, "CALL_RESPONSE", { peerId: peerIdRef.current });
+            } else if (tries < 20) {
+              setTimeout(() => respond(tries + 1), 500);
+            }
+          };
+          respond();
         } else if (type === "CALL_RESPONSE") {
           // Caller receives target's Peer ID and initiates the call
           if (
@@ -602,13 +654,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (!user?.id) return;
 
-    // Do not initialize PeerJS on a standard web browser because call features are blocked/disabled there
-    if (!isInstalledApp()) {
-      console.log(
-        "[PeerJS] Skipping PeerJS initialization since we are not running inside the installed native app.",
-      );
-      return;
-    }
+    // PeerJS na web e na app instalada: chamadas da Comunidade nos dois.
 
     let isDestroyed = false;
     let peerInstance: Peer | null = null;
