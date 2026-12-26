@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import React, { useEffect, useState, type FormEvent } from "react";
+import React, { useEffect, useRef, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
@@ -54,6 +54,8 @@ function SignupPage() {
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const submittingRef = useRef(false);
+  const navigatedForRef = useRef<string | null>(null);
 
 
   const createAccount = async () => {
@@ -69,6 +71,10 @@ function SignupPage() {
       toast.error(t("auth.passwordTooShort"));
       throw new Error("password");
     }
+    // Enter + slide ao mesmo tempo não podem criar duas contas/pedidos
+    // (rate limit do auth + navegações a competir).
+    if (submittingRef.current) throw new Error("in-flight");
+    submittingRef.current = true;
     setLoading(true);
     try {
       const { data, error } = await supabase.auth.signUp({
@@ -80,23 +86,32 @@ function SignupPage() {
         toast.error(error.message);
         throw error;
       }
-      if (data?.user) {
-        try {
-          await supabase.from("profiles").upsert({
+      // Só com sessão: sem sessão (confirmação por e-mail pendente) o
+      // upsert ia sem token e a RLS respondia 401. ignoreDuplicates:
+      // nunca resetar um perfil existente (onboarding_done=false outra
+      // vez fazia o utilizador antigo parecer novo / loop de entrada);
+      // o trigger de signup cria a linha, isto só garante a existência.
+      if (data?.user && data?.session) {
+        const { error: profileError } = await supabase.from("profiles").upsert(
+          {
             id: data.user.id,
             nome: nome.trim(),
             email: email.trim(),
             onboarding_done: false,
             updated_at: new Date().toISOString(),
-          });
-        } catch (err) {
-          console.error("Erro ao sincronizar nome do perfil:", err);
-        }
+          },
+          { onConflict: "id", ignoreDuplicates: true },
+        );
+        if (profileError) console.error("Erro ao sincronizar perfil:", profileError);
       }
       toast.success(t("auth.accountCreated"));
-      if (data?.session) nav({ to: "/scanner" });
-      else nav({ to: "/login" });
+      // Com sessão, quem navega é só o efeito abaixo (uma navegação,
+      // com replace). Antes createAccount e o efeito navegavam os dois
+      // sem replace (/scanner e /) e o histórico fazia loop
+      // signup -> / -> /scanner -> voltar -> signup...
+      if (!data?.session) nav({ to: "/login", replace: true });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -107,7 +122,10 @@ function SignupPage() {
   };
 
   useEffect(() => {
-    if (!authLoading && user) nav({ to: "/" });
+    if (authLoading || !user) return;
+    if (navigatedForRef.current === user.id) return;
+    navigatedForRef.current = user.id;
+    nav({ to: "/scanner", replace: true });
   }, [user, authLoading, nav]);
 
   return (

@@ -34,6 +34,24 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const streamRef = useRef<MediaStream | null>(null);
   const startPromiseRef = useRef<Promise<void> | null>(null);
+  // Travão anti-retry: sem isto, cada mount/visibilitychange/remount do
+  // scanner voltava a chamar getUserMedia (cascata de constraints incluída)
+  // mesmo com permissão negada ou hardware indisponível — retries sem fim
+  // a martelar o sensor. Chamadas automáticas (sem force) respeitam o
+  // backoff; force é o toque explícito do utilizador e passa sempre.
+  const failureRef = useRef({ count: 0, autoBlockedUntil: 0 });
+  const noteCameraFailure = useCallback((denied: boolean) => {
+    const f = failureRef.current;
+    f.count += 1;
+    // Negada: a permissão não muda sozinha — automático só volta a tentar
+    // passado 1 min (ou no toque em reativar, force). Indisponível/ocupada:
+    // backoff exponencial 2s→4s→8s→16s→30s (teto).
+    const delay = denied ? 60_000 : Math.min(30_000, 2_000 * 2 ** (f.count - 1));
+    f.autoBlockedUntil = Date.now() + delay;
+  }, []);
+  const noteCameraSuccess = useCallback(() => {
+    failureRef.current = { count: 0, autoBlockedUntil: 0 };
+  }, []);
   const facingModeRef = useRef<"environment" | "user">("environment");
   const permissionCheckedRef = useRef<boolean>(false);
   const devicesListRef = useRef<MediaDeviceInfo[]>([]);
@@ -54,6 +72,33 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setStreamAndRef = (s: MediaStream | null) => {
     streamRef.current = s;
     setStream(s);
+    if (!s) return;
+    // Track que morre sozinha (outra app agarrou a câmara, hardware caiu):
+    // limpa o estado em vez de ficar streamOn=true com stream morto, que
+    // fazia cada resume tentar reabrir sem limite. Quem pára de propósito
+    // (stopCamera/troca) limpa streamRef ANTES de parar os tracks, por
+    // isso este handler não dispara nesses casos.
+    s.getTracks().forEach((track) => {
+      track.addEventListener(
+        "ended",
+        () => {
+          if (streamRef.current !== s) return;
+          streamRef.current = null;
+          setStream(null);
+          setStreamOn(false);
+          setCameraError("unavailable");
+          noteCameraFailure(false);
+          s.getTracks().forEach((t) => {
+            try {
+              t.stop();
+            } catch {
+              /* já parado */
+            }
+          });
+        },
+        { once: true },
+      );
+    });
   };
 
   const refreshDevices = useCallback(async () => {
@@ -75,9 +120,12 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const ensurePermissions = useCallback(async () => {
     if (permissionCheckedRef.current) return;
     try {
-      await initAppNotifications();
       const cap = typeof window !== "undefined" && (window as any).Capacitor;
       if (cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) {
+        // Só nativo: na web/PWA isto chamava o LocalNotifications web
+        // (não implementado, "B.bind is not a function") a cada arranque
+        // da câmara. No APK o comportamento fica igual.
+        await initAppNotifications();
         const { Camera } = cap.Plugins || {};
         if (Camera && typeof Camera.checkPermissions === "function") {
           const check = await Camera.checkPermissions();
@@ -100,17 +148,21 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     (keepState = false) => {
       if (streamRef.current) {
         addLog(`Parando câmera ativa (keepState: ${keepState})...`);
-        streamRef.current.getTracks().forEach((track) => {
+        const stopping = streamRef.current;
+        // Limpa a ref antes de parar: o handler de "ended" reconhece assim
+        // uma paragem intencional e não marca erro/backoff.
+        streamRef.current = null;
+        stopping.getTracks().forEach((track) => {
           try {
             track.stop();
           } catch (e) {
             addLog("Erro ao parar track:", e);
           }
         });
-        setStreamAndRef(null);
-        if (!keepState) {
-          setStreamOn(false);
-        }
+        setStream(null);
+      }
+      if (!keepState) {
+        setStreamOn(false);
       }
     },
     [addLog],
@@ -119,6 +171,9 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const startCameraWithId = useCallback(
     async (deviceId: string) => {
       addLog(`startCameraWithId: Solicitado ID específico: ${deviceId}`);
+      // Não abrir por cima de um arranque em curso (dois getUserMedia em
+      // simultâneo = NotReadableError e retries encadeados).
+      if (startPromiseRef.current) await startPromiseRef.current.catch(() => {});
       stopCamera(true);
 
       try {
@@ -137,7 +192,10 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         let mediaStream: MediaStream;
         try {
           mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
-        } catch {
+        } catch (firstError) {
+          // Permissão negada não se resolve a tentar outra vez: pára já.
+          const name = (firstError as Error)?.name;
+          if (name === "NotAllowedError" || name === "SecurityError") throw firstError;
           // ID guardado pode já não existir/estar ocupado: cai para a
           // câmara traseira simples em vez de mostrar erro de permissão.
           mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -146,15 +204,20 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         setStreamAndRef(mediaStream);
         setStreamOn(true);
+        setCameraError(null);
+        noteCameraSuccess();
         await refreshDevices();
       } catch (error) {
         addLog(`startCameraWithId: Falha ao abrir ID ${deviceId}`, error);
-        setCameraError(
-          (error as Error)?.name === "NotAllowedError" ? "denied" : "unavailable",
-        );
+        const denied =
+          (error as Error)?.name === "NotAllowedError" ||
+          (error as Error)?.name === "SecurityError";
+        setCameraError(denied ? "denied" : "unavailable");
+        setStreamOn(false);
+        noteCameraFailure(denied);
       }
     },
-    [stopCamera, addLog, refreshDevices],
+    [stopCamera, addLog, refreshDevices, noteCameraFailure, noteCameraSuccess],
   );
 
   const startCamera = useCallback(
@@ -168,6 +231,17 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         addLog("Inicialização de câmera já em andamento, aguardando...");
         await startPromiseRef.current.catch(() => {});
         if (streamRef.current?.active && !opts?.force) { setStreamOn(true); return; }
+        // O arranque em curso falhou: quem só estava à espera dele
+        // (mount/resume automático) não arranca outro a seguir — era
+        // assim que N chamadas em fila viravam retries infinitos.
+        // Só force (toque do utilizador/troca) tenta outra vez.
+        if (!opts?.force) return;
+      }
+
+      // Backoff das chamadas automáticas após falha (ver failureRef).
+      if (!opts?.force && !streamRef.current?.active && Date.now() < failureRef.current.autoBlockedUntil) {
+        addLog("startCamera automático em backoff após falha; a aguardar.");
+        return;
       }
 
       const runStart = async () => {
@@ -243,7 +317,11 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         let lastError: unknown = null;
         let actualMode: "environment" | "user" | null = null;
 
-        for (let i = 0; i < constraintsToTry.length; i++) {
+        // Teto de tentativas por arranque: com muitos sensores a lista
+        // crescia sem limite e cada arranque martelava o hardware.
+        const MAX_ATTEMPTS = 6;
+        let notReadableWaits = 0;
+        for (let i = 0; i < Math.min(constraintsToTry.length, MAX_ATTEMPTS); i++) {
           const constraints = constraintsToTry[i];
           try {
             const candidate = await navigator.mediaDevices.getUserMedia(constraints);
@@ -256,7 +334,7 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const fromLabel = labelSide(track?.label ?? "");
             actualMode = fromSettings ?? fromLabel;
             const wrongSide = actualMode !== null && actualMode !== activeMode;
-            if (wrongSide && i < constraintsToTry.length - 1) {
+            if (wrongSide && i < Math.min(constraintsToTry.length, MAX_ATTEMPTS) - 1) {
               addLog(`Câmara veio do lado errado (${actualMode}), a tentar alternativa...`);
               candidate.getTracks().forEach((t) => t.stop());
               await new Promise((r) => setTimeout(r, 250));
@@ -267,10 +345,18 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             break;
           } catch (err) {
             lastError = err;
-            if ((err as Error)?.name === "NotReadableError") {
-              await new Promise((r) => setTimeout(r, 400));
+            const name = (err as Error)?.name;
+            // Negada/sem permissão: nenhuma constraint resolve — pára já
+            // em vez de repetir o pedido por cada alternativa.
+            if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError") break;
+            if (name === "NotReadableError" || name === "AbortError") {
+              // Hardware ocupado/a libertar: espera com backoff e no
+              // máximo 2 esperas por arranque; depois desiste (o travão
+              // automático trata do próximo retry, espaçado).
+              notReadableWaits += 1;
+              if (notReadableWaits > 2) break;
+              await new Promise((r) => setTimeout(r, 400 * 2 ** (notReadableWaits - 1)));
             }
-            if ((err as Error)?.name === "NotAllowedError") break;
           }
         }
 
@@ -292,6 +378,7 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setStreamAndRef(newStream);
         setStreamOn(true);
         setCameraError(null);
+        noteCameraSuccess();
 
         // Atualiza a lista de dispositivos em segundo plano
         refreshDevices().catch(() => {});
@@ -304,8 +391,11 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         addLog("Erro ao inicializar câmera:", err);
         const errorObj = err as Record<string, unknown> | null;
         const denied =
-          errorObj?.name === "NotAllowedError" || errorObj?.name === "PermissionDeniedError";
+          errorObj?.name === "NotAllowedError" ||
+          errorObj?.name === "PermissionDeniedError" ||
+          errorObj?.name === "SecurityError";
         setCameraError(denied ? "denied" : "unavailable");
+        noteCameraFailure(denied);
         if (!opts?.silent) {
           toast.error(
             denied
@@ -313,13 +403,25 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               : "Não foi possível acessar a câmera do dispositivo.",
           );
         }
-        setStreamAndRef(null);
+        // Cleanup: nenhum track parcial fica vivo após falha.
+        if (streamRef.current) {
+          const partial = streamRef.current;
+          streamRef.current = null;
+          partial.getTracks().forEach((t) => {
+            try {
+              t.stop();
+            } catch {
+              /* já parado */
+            }
+          });
+        }
+        setStream(null);
         setStreamOn(false);
       } finally {
         startPromiseRef.current = null;
       }
     },
-    [addLog, refreshDevices, ensurePermissions],
+    [addLog, refreshDevices, ensurePermissions, noteCameraFailure, noteCameraSuccess],
   );
 
   const toggleCamera = useCallback(async () => {
@@ -344,6 +446,22 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setIsSwitching(false);
     }
   }, [startCamera, addLog]);
+
+  // Provider a desmontar: nenhum track fica vivo a segurar o sensor.
+  useEffect(
+    () => () => {
+      const s = streamRef.current;
+      streamRef.current = null;
+      s?.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          /* já parado */
+        }
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     refreshDevices();

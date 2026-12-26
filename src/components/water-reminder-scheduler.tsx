@@ -12,7 +12,21 @@ import {
   Smartphone,
   Info,
 } from "lucide-react";
+import { Capacitor } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
+
+// Na web o @capacitor/core também define window.Capacitor (plataforma
+// "web"), por isso `window.Capacitor !== undefined` era verdade no
+// navegador e chamava a implementação web do LocalNotifications, que
+// rebenta ("B.bind is not a function") nos métodos não implementados.
+// Só a plataforma nativa pode chamar o plugin.
+function isNativePlatform(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { toast } from "@/lib/toast";
@@ -35,7 +49,14 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
     const saved = localStorage.getItem("water_reminder_times");
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed: unknown = JSON.parse(saved);
+        // Valor guardado corrompido/antigo (não-array) rebentava em
+        // times.length/.map; só aceita lista de horas "HH:MM".
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (t): t is string => typeof t === "string" && /^\d{1,2}:\d{2}$/.test(t),
+          );
+        }
       } catch (e) {
         return ["08:00", "11:00", "14:00", "17:00", "20:00"];
       }
@@ -54,14 +75,14 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
   }, [active, times]);
 
   const syncNativeNotifications = async (isReminderActive: boolean, scheduleTimes: string[]) => {
-    const isCap = typeof window !== "undefined" && (window as any).Capacitor !== undefined;
-    if (!isCap) return;
+    if (!isNativePlatform()) return;
+    if (!Array.isArray(scheduleTimes)) scheduleTimes = [];
 
     try {
       // Clear all previous water reminders
       try {
         const pending = await LocalNotifications.getPending();
-        if (pending && pending.notifications && pending.notifications.length > 0) {
+        if (pending && Array.isArray(pending.notifications) && pending.notifications.length > 0) {
           // Cancel only ours (id starts at 99990)
           const ours = pending.notifications.filter((n) => n.id >= 99990 && n.id <= 99999);
           if (ours.length > 0) {
@@ -187,9 +208,9 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
     setIsTesting(true);
     toast.info("Enviando disparo de teste em 3 segundos...");
 
-    // 1. Native Offline Local reminder test fallback
-    const isCap = typeof window !== "undefined" && (window as any).Capacitor !== undefined;
-    if (isCap) {
+    // 1. Native Offline Local reminder test fallback (só nativo; na web
+    // o plugin não existe e o teste segue só pelo push FCM abaixo)
+    if (isNativePlatform()) {
       try {
         await LocalNotifications.schedule({
           notifications: [

@@ -476,7 +476,7 @@ function AppLayout() {
     [t, activeTab],
   );
 
-  if (!loading && !user) return <Navigate to="/login" />;
+  if (!loading && !user) return <Navigate to="/login" replace />;
 
   return (
     <div

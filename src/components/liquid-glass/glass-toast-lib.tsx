@@ -285,22 +285,49 @@ function useFollow() {
  */
 type Stand = { toaster: typeof pageToaster; place: string }
 const stands = new Set<Stand>()
+// Um toaster parcial/sem fila (ou cuja `toasts()` devolve undefined) não pode
+// rebentar aqui a ler `.length`/`.map` de undefined: sem lista válida, é [].
+function safeToasts(toaster: typeof pageToaster) {
+  try {
+    const list = typeof toaster?.toasts === 'function' ? toaster.toasts() : undefined
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
 function useOneStand(toaster: typeof pageToaster, place: string) {
   useEffect(() => {
+    if (!toaster || typeof toaster.subscribe !== 'function') return
     const stand: Stand = { toaster, place }
     stands.add(stand)
-    let seen = new Set(toaster.toasts().map((item) => item.id))
-    const stop = toaster.subscribe(() => {
-      const ids = toaster.toasts().map((item) => item.id)
-      const arrived = ids.some((id) => !seen.has(id))
-      seen = new Set(ids)
-      if (!arrived) return
-      for (const other of stands) {
-        if (other.place !== place && other.toaster !== toaster && other.toaster.toasts().length) other.toaster.dismiss()
-      }
-    })
+    let seen = new Set(safeToasts(toaster).map((item) => item.id))
+    let stop: (() => void) | undefined
+    try {
+      stop = toaster.subscribe(() => {
+        const ids = safeToasts(toaster).map((item) => item.id)
+        const arrived = ids.some((id) => !seen.has(id))
+        seen = new Set(ids)
+        if (!arrived) return
+        for (const other of stands) {
+          if (other.place !== place && other.toaster !== toaster && safeToasts(other.toaster).length) {
+            try {
+              other.toaster.dismiss()
+            } catch {
+              /* toaster já desligado */
+            }
+          }
+        }
+      })
+    } catch {
+      stands.delete(stand)
+      return
+    }
     return () => {
-      stop()
+      try {
+        stop?.()
+      } catch {
+        /* já desligado */
+      }
       stands.delete(stand)
     }
   }, [toaster, place])
@@ -311,7 +338,13 @@ function useOneStand(toaster: typeof pageToaster, place: string) {
  * from anywhere. It stands in the top layer, 16 px from the edges of the screen: at the end of the top
  * edge (the top right corner), or on the side and the end you give it.
  */
-export function GlassToaster({ children, gather = true, offset = 16, title, labels, tint = TINT, blur = BLUR, optics, className = '', side = 'top', align = 'end', expanded = false, toaster, ...rest }: GlassToasterProps) {
+export function GlassToaster({ children, gather = true, offset = 16, title, labels, tint = TINT, blur = BLUR, optics, className = '', side = 'top', align = 'end', expanded = false, toaster: toasterProp, ...rest }: GlassToasterProps) {
+  // Só um toaster completo (de createToaster) entra; um parcial fazia a
+  // região/fila ler `.length` de undefined. Inválido = toaster da página.
+  const toaster =
+    toasterProp && typeof toasterProp.toasts === 'function' && typeof toasterProp.subscribe === 'function'
+      ? toasterProp
+      : undefined
   const moved = useFollow()
   // The program of a toast's glass is ready before the first one arrives.
   useEffect(() => announceGlass('frame', 'bend', 'pass'), [])

@@ -72,6 +72,9 @@ const Ctx = createContext<AuthCtx | null>(null);
 
 const expiredUpdatesInProgress = new Set<string>();
 
+// Código OAuth já trocado nesta página (evita dupla troca em remount).
+let exchangedOauthCode: string | null = null;
+
 const CAMPAIGN_STORAGE_KEY = "sar_scan_campaign_cache";
 
 function getCachedCampaignSettings() {
@@ -108,21 +111,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [campaignSettings, setCampaignSettings] = useState(getCachedCampaignSettings);
   const [loading, setLoading] = useState(true);
   const [profileReadyUid, setProfileReadyUid] = useState<string | null>(null);
-  const [profileCheckingUid, setProfileCheckingUid] = useState<string | null>(null);
 
   const lastSyncTimeRef = useRef<number>(0);
   const isSyncingRef = useRef<boolean>(false);
   const isExecutingRef = useRef<boolean>(false);
   const hasPendingRef = useRef<boolean>(false);
   const userSignOutRef = useRef<boolean>(false);
+  // Identidade/token atuais fora do estado React: os eventos de auth
+  // (TOKEN_REFRESHED incluído) não podem trocar a identidade de `user`
+  // nem disparar loadUserData outra vez — era isso que fazia os canais
+  // realtime (dep [user]) desmontar/remontar e as queries repetirem-se
+  // em cascata (401 com token a rodar, pressão para React #185).
+  const currentUidRef = useRef<string | null>(null);
+  const accessTokenRef = useRef<string | null>(null);
+  const lastLoadStartRef = useRef<number>(0);
+  const lastLoadUidRef = useRef<string | null>(null);
+  const campaignAttemptedForRef = useRef<Set<string>>(new Set());
 
-  const loadUserData = async (uid: string) => {
+  const loadUserData = async (uid: string, opts?: { force?: boolean }) => {
+    // Pedido para um utilizador que já não é o atual (logout/troca de
+    // conta a meio): ignorar em vez de consultar com token de outro.
+    if (currentUidRef.current && currentUidRef.current !== uid) return;
     if (isExecutingRef.current) {
       hasPendingRef.current = true;
       return;
     }
+    // Coalescing: o mesmo change chega por 2 canais realtime +
+    // auth:refresh no mesmo instante. Sem isto cada um fazia um load
+    // completo (5 queries + campanha) e o load podia gerar novo change
+    // (sync/campanha escrevem subscriptions) -> loop de loads.
+    const nowMs = Date.now();
+    if (!opts?.force && lastLoadUidRef.current === uid && nowMs - lastLoadStartRef.current < 2500) return;
+    lastLoadStartRef.current = nowMs;
+    lastLoadUidRef.current = uid;
     isExecutingRef.current = true;
-    setProfileCheckingUid(uid);
 
     try {
       // Carrega dados essenciais do usuário e configurações de campanha em paralelo com máxima velocidade
@@ -131,8 +153,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // query do perfil resolve primeiro (uma linha, indexada) e marca
       // o estado conhecido; o resto continua em paralelo/background.
       const profilePromise = supabase.from("profiles").select("*").eq("id", uid).maybeSingle();
+      // Sem getSession() aqui: com o token perto de expirar ele dispara
+      // um refresh próprio a competir com o autoRefreshToken (rotação
+      // do refresh_token -> 429 / reuse). O token válido é o que o
+      // evento de auth entregou, guardado em accessTokenRef.
       const restPromise = Promise.all([
-        supabase.auth.getSession(),
         supabase.from("subscriptions").select("*").eq("user_id", uid).maybeSingle(),
         supabase.from("user_roles").select("role").eq("user_id", uid),
         supabase
@@ -147,18 +172,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ]),
       ]);
       let profRes = await profilePromise;
-      if (profRes.error) {
-        // Erro transitório não pode mandar um utilizador antigo para
-        // o quiz: tenta outra vez antes de marcar a verificação feita.
+      if (profRes.error || !profRes.data) {
+        // Erro transitório (ex.: 401 com token a rodar) ou perfil de
+        // utilizador novo ainda a ser criado pelo trigger: tenta outra
+        // vez antes de marcar a verificação feita, senão um utilizador
+        // antigo parecia novo (e vice-versa) e os guards faziam loop.
         await new Promise((r) => setTimeout(r, 600));
         profRes = await supabase.from("profiles").select("*").eq("id", uid).maybeSingle();
       }
+      if (currentUidRef.current !== uid) return;
+      if (profRes.error) {
+        // Não marcar ready nem apagar o perfil conhecido com um erro:
+        // profileLoading fica true e o próximo auth:refresh/realtime
+        // volta a tentar, em vez de os guards decidirem com dados falsos.
+        console.error("[Auth] Erro ao carregar perfil:", profRes.error);
+        return;
+      }
       setProfile(profRes.data as Profile | null);
       setProfileReadyUid(uid);
-      setProfileCheckingUid((cur) => (cur === uid ? null : cur));
-      const [sessionRes, subRes, rolesRes, settingsRes] = await restPromise;
+      const [subRes, rolesRes, settingsRes] = await restPromise;
+      if (currentUidRef.current !== uid) return;
+      if (subRes.error) console.error("[Auth] Erro ao carregar subscription:", subRes.error);
+      if (rolesRes.error) console.error("[Auth] Erro ao carregar user_roles:", rolesRes.error);
+      if (settingsRes.error)
+        console.error("[Auth] Erro ao carregar app_settings:", settingsRes.error);
 
-      const currentToken = sessionRes.data?.session?.access_token || session?.access_token;
+      const currentToken = accessTokenRef.current;
       const prof = profRes.data;
       const sub = subRes.data;
       const roles = rolesRes.data;
@@ -168,6 +207,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nowTime = Date.now();
       if (currentToken && !isSyncingRef.current && nowTime - lastSyncTimeRef.current > 30000) {
         isSyncingRef.current = true;
+        // Marca já no arranque: o efeito [access_token] usa o mesmo
+        // throttle e não pode lançar um segundo sync em paralelo
+        // (escrevia subscriptions -> realtime -> novo load).
+        lastSyncTimeRef.current = nowTime;
         import("./google-play.functions").then((m) => m.syncSubscriptionStatusOnBackend(currentToken))
           .then(() => {
             lastSyncTimeRef.current = Date.now();
@@ -216,8 +259,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // 1. Novo utilizador logado pela primeira vez: criar registro gratuito
-      if (!typedSub) {
+      // 1. Novo utilizador logado pela primeira vez: criar registro gratuito.
+      // Só quando a query respondeu sem linha: com erro (401) fabricar
+      // um free local escondia a falha e tratava premium/admin como novo.
+      if (!typedSub && !subRes.error) {
         console.log(
           "[Auth] Novo utilizador detectado. Criando conta inicial gratuita (3 scans diários)...",
         );
@@ -259,8 +304,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // 1.7. Verificar e aplicar de forma atômica o bônus de campanha no servidor
-      if (typedSub && campEnabled && campStart && campEnd && campBonus > 0 && currentToken) {
+      // 1.7. Verificar e aplicar de forma atômica o bônus de campanha no servidor.
+      // Uma vez por utilizador/sessão: o POST pode atualizar a linha de
+      // subscriptions, o realtime disparava loadUserData, que voltava a
+      // fazer o POST — loop load<->realtime sem fim.
+      if (
+        typedSub &&
+        campEnabled &&
+        campStart &&
+        campEnd &&
+        campBonus > 0 &&
+        currentToken &&
+        !campaignAttemptedForRef.current.has(uid)
+      ) {
+        campaignAttemptedForRef.current.add(uid);
         try {
           const campRes = await fetch(getApiUrl("/api/campaign/apply"), {
             signal: AbortSignal.timeout(3000),
@@ -280,8 +337,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             } else if (campData.alreadyApplied) {
               typedSub.campaign_applied = true;
             }
+          } else {
+            // Falhou: permitir nova tentativa num load futuro (não em loop).
+            campaignAttemptedForRef.current.delete(uid);
+            console.warn("[Auth] Bônus de campanha recusado:", campRes.status);
           }
         } catch (campErr) {
+          campaignAttemptedForRef.current.delete(uid);
           console.warn("[Auth] Aviso ao sincronizar bônus de campanha:", campErr);
         }
       }
@@ -327,9 +389,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      if (currentUidRef.current !== uid) return;
       setProfile(prof as Profile | null);
-      setSubscription(typedSub);
-      setIsAdmin(!!roles?.some((r) => r.role === "admin"));
+      // Com erro (ex.: 401) manter o estado conhecido em vez de o
+      // substituir por free/não-admin: era o que fazia premium/admin
+      // "cair" e os guards oscilarem até ao próximo load.
+      if (!subRes.error) setSubscription(typedSub);
+      if (!rolesRes.error) setIsAdmin(!!roles?.some((r) => r.role === "admin"));
 
       // Daily credits reset for free users (to exactly 3, once per day based on DB updated_at)
       if (uid && typedSub && (!typedSub.plan || typedSub.status === "free")) {
@@ -351,75 +417,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isExecutingRef.current = false;
       if (hasPendingRef.current) {
         hasPendingRef.current = false;
+        // Rerun no máximo 1×/2,5s e só se o utilizador continuar a ser
+        // o atual: antes era 150ms após cada load, o que transformava
+        // qualquer realtime gerado pelo próprio load num loop contínuo.
+        const wait = Math.max(150, 2500 - (Date.now() - lastLoadStartRef.current));
         setTimeout(() => {
-          loadUserData(uid);
-        }, 150);
+          if (currentUidRef.current === uid) void loadUserData(uid);
+        }, wait);
       }
     }
   };
 
   useEffect(() => {
-    // A sessão entregue por onAuthStateChange (SIGNED_IN) é a fonte de
-    // verdade. Sem esta guarda, a resolução inicial podia apagar um
-    // login acabado de fazer: o INITIAL_SESSION com null (ex.: retorno
-    // OAuth ?code= em que o detectSessionInUrl e a troca manual do
-    // código competem, e um deles falha por código já usado) ou o
-    // getSession() inicial a resolver tarde com null sobrescreviam o
-    // utilizador já entrado — entrava e "deslogava" sozinho para /login.
-    // Só um SIGNED_OUT real limpa uma sessão já entregue.
-    let hasSession = false;
-    let signedOutSeen = false;
-    let recovering = false;
-    // Anti-spinner infinito: se getSession/loadUserData pendurar
-    // (rede/lock do Supabase/campanha), liberta o loading em 5s.
-    const loadingGuard = setTimeout(() => setLoading(false), 5000);
-    const {
-      data: { subscription: sub },
-    } = supabase.auth.onAuthStateChange((event, s) => {
-      if (s?.user) {
-        hasSession = true;
-        setSession(s);
-        setUser(s.user);
-        setTimeout(() => loadUserData(s.user.id), 0);
-      } else if (event === "SIGNED_OUT" && hasSession && !userSignOutRef.current && !recovering) {
-        // SIGNED_OUT não pedido pelo utilizador (refresh falhou por
-        // lock/rede/rotação entre abas): tentar recuperar a sessão
-        // antes de deslogar — sessão não pode cair sozinha.
-        recovering = true;
-        void supabase.auth.refreshSession().then(({ data, error }) => {
-          recovering = false;
-          if (!error && data.session?.user) {
-            hasSession = true;
-            setSession(data.session);
-            setUser(data.session.user);
-          } else {
-            signedOutSeen = true;
-            hasSession = false;
-            setSession(null); setUser(null); setProfile(null);
-            setProfileReadyUid(null); setProfileCheckingUid(null);
-            setSubscription(null); setIsAdmin(false);
-          }
-        }).catch(() => { recovering = false; });
-      } else if (event === "SIGNED_OUT" || !hasSession) {
-        if (event === "SIGNED_OUT") signedOutSeen = true;
-        hasSession = false;
-        setSession(null);
-        setUser(null);
-        setProfile(null);
-        setProfileReadyUid(null);
-        setProfileCheckingUid(null);
-        setSubscription(null);
-        setIsAdmin(false);
-      }
-      // null sem SIGNED_OUT e já com sessão: evento inicial atrasado,
-      // ignorar em vez de deslogar quem acabou de entrar.
-    });
-
-    // Retorno OAuth na web: se o URL traz ?code= (PKCE) ou erro,
-    // tratar explicitamente e só depois libertar o loading — senão a
-    // página inicial pode mandar para /login antes da sessão existir
-    // (voltava ao site mas
-    // não entrava na conta).
+    // Fonte única de refresh: o autoRefreshToken do cliente. NÃO chamar
+    // refreshSession() manualmente aqui: o gotrue só emite SIGNED_OUT
+    // depois de remover a sessão do storage (refresh definitivo falhou,
+    // ex.: 429 do grant refresh_token, que não é retryable), por isso o
+    // refresh manual anterior não recuperava nada — competia com a
+    // rotação do token entre abas/app, gerava mais 429 e, ao falhar,
+    // emitia novo SIGNED_OUT. Falha retryable (rede) não emite
+    // SIGNED_OUT: o auto-refresh tenta outra vez sozinho.
     const params = new URLSearchParams(window.location.search);
     const oauthCode = params.get("code");
     const oauthError = params.get("error_description") || params.get("error");
@@ -427,42 +444,113 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.error("[Auth] OAuth error:", oauthError);
       window.history.replaceState({}, "", window.location.pathname);
     }
-    const ready = oauthCode
-      ? supabase.auth
-          .exchangeCodeForSession(oauthCode)
-          .then(({ error }) => {
-            if (error) console.error("[Auth] OAuth code exchange error:", error);
-            window.history.replaceState({}, "", window.location.pathname);
-          })
-          .catch((err) => console.error("[Auth] OAuth code exchange error:", err))
-      : Promise.resolve();
+
+    let resolved = false;
+    // Anti-spinner infinito: se a resolução inicial pendurar (rede/lock),
+    // liberta o loading em 5s. Com o estado já resolvido, não faz nada
+    // (antes libertava mesmo a meio de um login e os guards saltavam
+    // /login <-> /scanner).
+    const loadingGuard = setTimeout(() => {
+      if (!resolved) setLoading(false);
+    }, 5000);
+    const finishLoading = () => {
+      resolved = true;
+      clearTimeout(loadingGuard);
+      setLoading(false);
+    };
+    const clearAuthState = () => {
+      currentUidRef.current = null;
+      accessTokenRef.current = null;
+      setSession(null);
+      setUser(null);
+      setProfile(null);
+      setProfileReadyUid(null);
+      setSubscription(null);
+      setIsAdmin(false);
+    };
+
+    const {
+      data: { subscription: sub },
+    } = supabase.auth.onAuthStateChange((event, s) => {
+      if (s?.user) {
+        const uidChanged = currentUidRef.current !== s.user.id;
+        const tokenChanged = accessTokenRef.current !== s.access_token;
+        currentUidRef.current = s.user.id;
+        accessTokenRef.current = s.access_token;
+        userSignOutRef.current = false;
+        if (uidChanged) {
+          // Conta nova/trocada: limpar dados da anterior antes de
+          // carregar, senão perfil/subscription do outro utilizador
+          // ficavam visíveis e os guards decidiam com eles.
+          setProfile(null);
+          setProfileReadyUid(null);
+          setSubscription(null);
+          setIsAdmin(false);
+          setUser(s.user);
+        } else if (event === "USER_UPDATED") {
+          setUser(s.user);
+        }
+        // TOKEN_REFRESHED só troca o token: sem setUser (identidade
+        // nova remontava todos os efeitos [user]/canais realtime) e
+        // sem loadUserData (queries em cascata a cada refresh).
+        if (uidChanged || tokenChanged) setSession(s);
+        if (event !== "TOKEN_REFRESHED") {
+          const uid = s.user.id;
+          setTimeout(() => void loadUserData(uid), 0);
+        }
+        finishLoading();
+      } else if (event === "SIGNED_OUT") {
+        clearAuthState();
+        finishLoading();
+      } else if (event === "INITIAL_SESSION" && !currentUidRef.current && !oauthCode) {
+        // Sem sessão e sem retorno OAuth pendente: resolvido. Com
+        // ?code= no URL, esperar pela troca do código (abaixo), senão
+        // a página inicial mandava para /login antes de a sessão existir.
+        clearAuthState();
+        finishLoading();
+      }
+      // Outros null com sessão já entregue: evento atrasado, ignorar em
+      // vez de deslogar quem acabou de entrar.
+    });
+
+    // Retorno OAuth na web: trocar o ?code= (PKCE) uma única vez por
+    // código (remount/StrictMode não pode trocar o mesmo código outra
+    // vez — a segunda troca falha e podia limpar a sessão nova).
+    const ready =
+      oauthCode && exchangedOauthCode !== oauthCode
+        ? ((exchangedOauthCode = oauthCode),
+          supabase.auth
+            .exchangeCodeForSession(oauthCode)
+            .then(({ error }) => {
+              if (error) console.error("[Auth] OAuth code exchange error:", error);
+              window.history.replaceState({}, "", window.location.pathname);
+            })
+            .catch((err) => console.error("[Auth] OAuth code exchange error:", err)))
+        : Promise.resolve();
 
     ready.then(() =>
-    supabase.auth
-      .getSession()
-      .then(({ data: { session: s } }) => {
-        // Se um evento de auth já entregou o estado (ex.: SIGNED_IN do
-        // Google enquanto isto resolvia), não sobrescrever com este
-        // retrato inicial — era outra forma de apagar o login novo.
-        if (hasSession || signedOutSeen) {
-          setLoading(false);
-          return;
-        }
-        setSession(s);
-        setUser(s?.user ?? null);
-        if (s?.user) {
-          // Não bloquear a entrada nos dados: perfil chega em
-          // background e os guards reagem quando ele existir.
-          void loadUserData(s.user.id);
-          setLoading(false);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        console.error("[Auth] Get session error:", err);
-        setLoading(false);
-      }),
+      supabase.auth
+        .getSession()
+        .then(({ data: { session: s } }) => {
+          // Se um evento de auth já entregou o estado (ex.: SIGNED_IN do
+          // Google enquanto isto resolvia), não sobrescrever com este
+          // retrato inicial — era outra forma de apagar o login novo.
+          if (resolved) return;
+          if (s?.user) {
+            currentUidRef.current = s.user.id;
+            accessTokenRef.current = s.access_token;
+            setSession(s);
+            setUser(s.user);
+            void loadUserData(s.user.id);
+          } else {
+            clearAuthState();
+          }
+          finishLoading();
+        })
+        .catch((err) => {
+          console.error("[Auth] Get session error:", err);
+          finishLoading();
+        }),
     );
 
     return () => { clearTimeout(loadingGuard); sub.unsubscribe(); };
@@ -480,7 +568,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await Browser.close().catch(() => {});
         const parsed = new URL(url);
         const code = parsed.searchParams.get("code");
-        if (code) {
+        if (code && exchangedOauthCode !== code) {
+          exchangedOauthCode = code;
           // Fluxo PKCE (flowType: "pkce" no cliente Supabase).
           const { error } = await supabase.auth.exchangeCodeForSession(code);
           if (error) console.error("[Auth] OAuth code exchange error:", error);
@@ -524,40 +613,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .catch((e) => console.warn("[Auth] Background Play Store price scan:", e));
     }
     if (session?.access_token) {
+      const nowMs = Date.now();
+      if (isSyncingRef.current || nowMs - lastSyncTimeRef.current <= 30000) return;
+      isSyncingRef.current = true;
+      lastSyncTimeRef.current = nowMs;
       const token = session.access_token;
       import("./google-play.functions")
         .then((m) => m.syncSubscriptionStatusOnBackend(token))
-        .catch((e) => console.warn("[Auth] Background subscription status check:", e));
+        .catch((e) => console.warn("[Auth] Background subscription status check:", e))
+        .finally(() => {
+          isSyncingRef.current = false;
+        });
     }
   }, [session?.access_token]);
 
-  // Realtime auto-refresh when subscription or profile changes
+  // Realtime auto-refresh when subscription or profile changes.
+  // Dep só no id: o objeto user muda de identidade em eventos de auth
+  // e remontava o canal a cada um. Nome único por montagem pelo mesmo
+  // motivo (canal com o mesmo tópico ainda a remover = .on() inválido).
+  const userId = user?.id;
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     const ch = supabase
-      .channel(`auth-sub-${user.id}`)
+      .channel(`auth-sub-${userId}-${Math.random().toString(36).slice(2, 9)}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "subscriptions", filter: `user_id=eq.${user.id}` },
-        () => loadUserData(user.id),
+        { event: "*", schema: "public", table: "subscriptions", filter: `user_id=eq.${userId}` },
+        () => void loadUserData(userId),
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "profiles", filter: `id=eq.${user.id}` },
-        () => loadUserData(user.id),
+        { event: "*", schema: "public", table: "profiles", filter: `id=eq.${userId}` },
+        () => void loadUserData(userId),
       )
-      .subscribe();
-    const onRefresh = () => loadUserData(user.id);
+      .subscribe((status, err) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.warn("[Auth] Canal realtime falhou:", status, err);
+        }
+      });
+    const onRefresh = () => void loadUserData(userId, { force: true });
     window.addEventListener("auth:refresh", onRefresh);
     return () => {
-      supabase.removeChannel(ch);
+      void supabase.removeChannel(ch);
       window.removeEventListener("auth:refresh", onRefresh);
     };
-  }, [user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   const refresh = useCallback(async () => {
-    if (user) await loadUserData(user.id);
-  }, [user]);
+    const uid = currentUidRef.current;
+    if (uid) await loadUserData(uid, { force: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const signOut = useCallback(async () => {
     userSignOutRef.current = true;
@@ -585,11 +692,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     // 3. Clear Supabase state in React context immediately
+    currentUidRef.current = null;
+    accessTokenRef.current = null;
+    campaignAttemptedForRef.current.clear();
     setSession(null);
     setUser(null);
     setProfile(null);
     setProfileReadyUid(null);
-    setProfileCheckingUid(null);
     setSubscription(null);
     setIsAdmin(false);
 
@@ -737,7 +846,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const canAccessAI = Boolean(isAdmin || hasPlan || isCampaignAiActive);
 
-  const profileLoading = !!user && (profileReadyUid !== user.id || profileCheckingUid === user.id && profileReadyUid !== user.id);
+  const profileLoading = !!user && profileReadyUid !== user.id;
 
   const value = useMemo(
     () => ({

@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import React, { useEffect, useState, type FormEvent } from "react";
+import React, { useEffect, useRef, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
@@ -53,9 +53,15 @@ function LoginPage() {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
+  const navigatedForRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (authLoading || !user) return;
+    // Uma navegação por utilizador: o efeito re-corria a cada evento de
+    // auth e empurrava /scanner outra vez (loop com os guards).
+    if (navigatedForRef.current === user.id) return;
+    navigatedForRef.current = user.id;
     nav({ to: "/scanner", replace: true });
   }, [user, authLoading, nav]);
 
@@ -66,6 +72,8 @@ function LoginPage() {
       toast.error(t("common.error"));
       throw new Error("missing-fields");
     }
+    if (submittingRef.current) throw new Error("in-flight");
+    submittingRef.current = true;
     setLoading(true);
     try {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
@@ -76,6 +84,7 @@ function LoginPage() {
       toast.success(t("auth.welcomeBack"));
       // Sem nav imediato: o efeito acima manda direto para o scanner.
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };

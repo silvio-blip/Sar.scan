@@ -42,17 +42,40 @@ function load(): Promise<ToastLib | null> {
   return loading
 }
 
+// Uma mensagem vazia/undefined não é um toast: a biblioteca assume título
+// presente e rebentava a ler `.length` de undefined. Sem título nem
+// descrição nas opções, descarta em silêncio (dismiss/promise não passam aqui).
+function hasContent(args: unknown[]): boolean {
+  const [message, options] = args
+  if (message !== null && message !== undefined && message !== '') return true
+  const opts = (typeof message === 'object' ? message : options) as
+    | { title?: unknown; description?: unknown }
+    | null
+    | undefined
+  return opts?.title != null && opts.title !== '' ? true : opts?.description != null && opts.description !== ''
+}
+
 function call(method: string | null, args: unknown[]): unknown {
-  if (lib) {
-    const fn = method ? (lib.toast as unknown as Record<string, unknown>)[method] : lib.toast
-    return typeof fn === 'function' ? (fn as (...a: unknown[]) => unknown)(...args) : undefined
+  if (method !== 'dismiss' && method !== 'promise' && method !== 'update' && !hasContent(args)) {
+    return undefined
   }
-  queue = queue.then(async () => {
-    const m = await load()
-    if (!m) return
+  const invoke = (m: ToastLib): unknown => {
     const fn = method ? (m.toast as unknown as Record<string, unknown>)[method] : m.toast
-    if (typeof fn === 'function') (fn as (...a: unknown[]) => unknown)(...args)
-  })
+    // Um toast que rebenta nunca pode rebentar quem o chamou nem envenenar
+    // a fila (uma rejeição aqui matava todos os toasts seguintes).
+    try {
+      return typeof fn === 'function' ? (fn as (...a: unknown[]) => unknown)(...args) : undefined
+    } catch {
+      return undefined
+    }
+  }
+  if (lib) return invoke(lib)
+  queue = queue
+    .then(async () => {
+      const m = await load()
+      if (m) invoke(m)
+    })
+    .catch(() => {})
   return undefined
 }
 
@@ -63,8 +86,49 @@ export const toast: LibToast = Object.assign(base, {
   error: (...args: unknown[]) => call('error', args),
   info: (...args: unknown[]) => call('info', args),
   warning: (...args: unknown[]) => call('warning', args),
+  loading: (...args: unknown[]) => call('loading', args),
   promise: (...args: unknown[]) => call('promise', args),
+  update: (...args: unknown[]) => call('update', args),
   dismiss: (...args: unknown[]) => call('dismiss', args),
+  // A fachada tem de ter a forma completa de um Toaster: quem lê
+  // `toast.toasts().length`/`subscribe()` antes do chunk chegar recebia
+  // undefined e rebentava. Antes de carregar: lista vazia, e a subscrição
+  // liga-se assim que a biblioteca chega (cancelável entretanto).
+  toasts: () => {
+    try {
+      return lib?.toast.toasts() ?? []
+    } catch {
+      return []
+    }
+  },
+  subscribe: (listener: () => void) => {
+    if (lib) {
+      try {
+        return lib.toast.subscribe(listener)
+      } catch {
+        return () => {}
+      }
+    }
+    let stop: (() => void) | null = null
+    let cancelled = false
+    void load().then((m) => {
+      if (!m) return
+      if (cancelled) return
+      try {
+        stop = m.toast.subscribe(listener)
+      } catch {
+        stop = null
+      }
+    })
+    return () => {
+      cancelled = true
+      try {
+        stop?.()
+      } catch {
+        /* já desligado */
+      }
+    }
+  },
 }) as unknown as LibToast
 
 export function GlassToaster(props: GlassToasterProps) {
@@ -82,7 +146,15 @@ export function GlassToaster(props: GlassToasterProps) {
     }
   }, [Lib])
   if (!Lib) return null
-  return <Lib {...props} />
+  // Um `toaster` sem a forma completa (ex.: esta fachada passada por engano,
+  // ou um objeto parcial) fazia a biblioteca ler `.length` de undefined em
+  // `toaster.toasts()`. Sem toasts()/subscribe() válidos, usa o da página.
+  const candidate = props.toaster as { toasts?: unknown; subscribe?: unknown } | undefined
+  const toaster =
+    candidate && typeof candidate.toasts === 'function' && typeof candidate.subscribe === 'function'
+      ? props.toaster
+      : undefined
+  return <Lib {...props} toaster={toaster} />
 }
 
 const LazyGlassToast = lazy(() =>
