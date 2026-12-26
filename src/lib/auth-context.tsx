@@ -127,11 +127,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const lastLoadStartRef = useRef<number>(0);
   const lastLoadUidRef = useRef<string | null>(null);
   const campaignAttemptedForRef = useRef<Set<string>>(new Set());
+  // Refresh próprio (autoRefreshToken desligado no cliente): token/
+  // validade capturados para agendar antes de expirar, com lock entre
+  // abas e backoff em 429 SEM deslogar. recoveryUntil bloqueia queries
+  // com token morto (401 user_roles/subscriptions) durante a graça.
+  const refreshTokenRef = useRef<string | null>(null);
+  const expiresAtRef = useRef<number>(0);
+  const recoveryUntilRef = useRef<number>(0);
+  const refreshTimerRef = useRef<number | null>(null);
+  const refreshAttemptsRef = useRef(0);
+  const scheduleRefreshRef = useRef<(delayMs: number) => void>(() => {});
 
   const loadUserData = async (uid: string, opts?: { force?: boolean }) => {
     // Pedido para um utilizador que já não é o atual (logout/troca de
     // conta a meio): ignorar em vez de consultar com token de outro.
     if (currentUidRef.current && currentUidRef.current !== uid) return;
+    // Token expirado/em recuperação de 429: consultar agora só gera
+    // 401 na consola e estado falso. Refresh primeiro; o sucesso
+    // (TOKEN_REFRESHED) volta a carregar.
+    if (expiresAtRef.current && expiresAtRef.current * 1000 <= Date.now() + 10_000) {
+      scheduleRefreshRef.current(0);
+      return;
+    }
     if (isExecutingRef.current) {
       hasPendingRef.current = true;
       return;
@@ -461,6 +478,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const clearAuthState = () => {
       currentUidRef.current = null;
       accessTokenRef.current = null;
+      refreshTokenRef.current = null;
+      expiresAtRef.current = 0;
+      recoveryUntilRef.current = 0;
       setSession(null);
       setUser(null);
       setProfile(null);
@@ -477,6 +497,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const tokenChanged = accessTokenRef.current !== s.access_token;
         currentUidRef.current = s.user.id;
         accessTokenRef.current = s.access_token;
+        refreshTokenRef.current = s.refresh_token ?? refreshTokenRef.current;
+        expiresAtRef.current = s.expires_at ?? expiresAtRef.current;
+        const wasRecovery = recoveryUntilRef.current > 0;
+        recoveryUntilRef.current = 0;
+        refreshAttemptsRef.current = 0;
         userSignOutRef.current = false;
         if (uidChanged) {
           // Conta nova/trocada: limpar dados da anterior antes de
@@ -494,12 +519,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // nova remontava todos os efeitos [user]/canais realtime) e
         // sem loadUserData (queries em cascata a cada refresh).
         if (uidChanged || tokenChanged) setSession(s);
-        if (event !== "TOKEN_REFRESHED") {
+        if (event !== "TOKEN_REFRESHED" || uidChanged || wasRecovery) {
           const uid = s.user.id;
           setTimeout(() => void loadUserData(uid), 0);
         }
         finishLoading();
       } else if (event === "SIGNED_OUT") {
+        if (!userSignOutRef.current && currentUidRef.current && refreshTokenRef.current) {
+          // Logout não pedido (ex.: 429 no refresh): NÃO apagar a
+          // sessão/UI de imediato — era o deslogar sozinho + guards a
+          // oscilar /login<->/scanner (React #185) + scanner a remontar
+          // (câmara a rearrancar). Graça com retry espaçado; só limpa
+          // se a recuperação falhar definitivamente (scheduler).
+          recoveryUntilRef.current = Date.now() + 65_000;
+          scheduleRefreshRef.current(60_000);
+          finishLoading();
+          return;
+        }
         clearAuthState();
         finishLoading();
       } else if (event === "INITIAL_SESSION" && !currentUidRef.current && !oauthCode) {
@@ -539,6 +575,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (s?.user) {
             currentUidRef.current = s.user.id;
             accessTokenRef.current = s.access_token;
+            refreshTokenRef.current = s.refresh_token ?? null;
+            expiresAtRef.current = s.expires_at ?? 0;
             setSession(s);
             setUser(s.user);
             void loadUserData(s.user.id);
@@ -556,6 +594,110 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { clearTimeout(loadingGuard); sub.unsubscribe(); };
   }, []);
 
+
+  // Scheduler de refresh (substitui o autoRefreshToken): agenda 90s
+  // antes de expirar, serializa entre abas com Web Lock (outra aba pode
+  // já ter rodado o token — reler a sessão dentro do lock e adotá-la em
+  // vez de reutilizar o refresh_token antigo, causa do 429/revogação),
+  // e em 429/rede mantém a sessão e tenta outra vez espaçado em vez de
+  // SIGNED_OUT definitivo. Só limpa após falhas repetidas não-429.
+  useEffect(() => {
+    let alive = true;
+    const doRefresh = async () => {
+      if (!alive || !currentUidRef.current || userSignOutRef.current) return;
+      const run = async () => {
+        // Outra aba já refrescou? Adotar a sessão guardada.
+        const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+        const stored = data.session;
+        if (
+          stored?.user &&
+          stored.access_token !== accessTokenRef.current &&
+          (stored.expires_at ?? 0) * 1000 > Date.now() + 120_000
+        ) {
+          currentUidRef.current = stored.user.id;
+          accessTokenRef.current = stored.access_token;
+          refreshTokenRef.current = stored.refresh_token ?? refreshTokenRef.current;
+          expiresAtRef.current = stored.expires_at ?? expiresAtRef.current;
+          recoveryUntilRef.current = 0;
+          refreshAttemptsRef.current = 0;
+          setSession(stored);
+          setUser(stored.user);
+          void loadUserData(stored.user.id, { force: true });
+          return;
+        }
+        const rt = refreshTokenRef.current;
+        if (!rt) return;
+        const { data: refreshed, error } = await supabase.auth.refreshSession({ refresh_token: rt });
+        if (!alive) return;
+        if (!error && refreshed.session) {
+          // onAuthStateChange (TOKEN_REFRESHED) atualiza refs/estado.
+          recoveryUntilRef.current = 0;
+          refreshAttemptsRef.current = 0;
+          void loadUserData(refreshed.session.user.id, { force: true });
+          return;
+        }
+        const status = (error as { status?: number } | null)?.status;
+        refreshAttemptsRef.current += 1;
+        if (status === 429 || status === 0 || status === undefined || status >= 500) {
+          // Rate-limit/rede: sessão fica, retry espaçado (60s), sem
+          // queries entretanto (token morto = 401).
+          recoveryUntilRef.current = Date.now() + 65_000;
+          schedule(60_000);
+          return;
+        }
+        if (refreshAttemptsRef.current < 3) {
+          recoveryUntilRef.current = Date.now() + 20_000;
+          schedule(15_000);
+          return;
+        }
+        // Falha definitiva repetida: aí sim, sair.
+        currentUidRef.current = null;
+        accessTokenRef.current = null;
+        refreshTokenRef.current = null;
+        expiresAtRef.current = 0;
+        recoveryUntilRef.current = 0;
+        setSession(null);
+        setUser(null);
+        setProfile(null);
+        setProfileReadyUid(null);
+        setSubscription(null);
+        setIsAdmin(false);
+      };
+      try {
+        if (navigator.locks?.request) {
+          await navigator.locks.request("sar-auth-refresh", run);
+        } else {
+          await run();
+        }
+      } catch {
+        schedule(30_000);
+      }
+    };
+    const schedule = (delayMs: number) => {
+      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = window.setTimeout(() => void doRefresh(), Math.max(0, delayMs));
+    };
+    scheduleRefreshRef.current = schedule;
+    const arm = () => {
+      if (!currentUidRef.current || !expiresAtRef.current) return;
+      const delay = expiresAtRef.current * 1000 - Date.now() - 90_000;
+      // Já em recuperação: o retry espaçado manda, não armar por cima.
+      if (Date.now() < recoveryUntilRef.current) return;
+      schedule(Math.max(1_000, delay));
+    };
+    arm();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") arm();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      alive = false;
+      document.removeEventListener("visibilitychange", onVisible);
+      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+    };
+    // Re-arma a cada sessão nova (login/refresh): expires_at muda.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.expires_at, session?.user?.id]);
 
   // Retorno do login social no app instalado (deep link OAuth).
   // Web não precisa disto: o Supabase deteta a sessão no URL.
@@ -694,6 +836,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 3. Clear Supabase state in React context immediately
     currentUidRef.current = null;
     accessTokenRef.current = null;
+    refreshTokenRef.current = null;
+    expiresAtRef.current = 0;
+    recoveryUntilRef.current = 0;
     campaignAttemptedForRef.current.clear();
     setSession(null);
     setUser(null);

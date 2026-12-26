@@ -251,16 +251,16 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? preferredFacing
             : facingModeRef.current;
 
-        facingModeRef.current = activeMode;
-        setFacingMode(activeMode);
-        addLog(`startCamera acionado. Modo pretendido: ${activeMode}`);
-
-        // 1. Câmara já activa fica como está — nunca deitar abaixo um
-        // stream bom por inferência de label. Só recria com force (troca).
+        // Câmara já activa fica como está: voltar ao scanner não é um
+        // novo arranque (log/refreshDevices a cada mount poluíam a
+        // consola e pareciam retries). Só force recria.
         if (!opts?.force && streamRef.current?.active) {
           setStreamOn(true);
           return;
         }
+        facingModeRef.current = activeMode;
+        setFacingMode(activeMode);
+        addLog(`startCamera acionado. Modo pretendido: ${activeMode}`);
 
         // 2. Permissão nativa: force (toque em reativar / dados limpos)
         // volta a pedir — sem isto ficava preso em "sem permissão".

@@ -32,7 +32,11 @@ function createSupabaseClient() {
     auth: {
       storage: typeof window !== "undefined" ? localStorage : undefined,
       persistSession: true,
-      autoRefreshToken: true,
+      // Refresh gerido pelo AuthProvider (lock entre abas + backoff em
+      // 429 sem deslogar): o autoRefreshToken do gotrue, a competir
+      // entre abas/app/PWA com o mesmo refresh_token, gerava 429 e
+      // SIGNED_OUT definitivo (sessão caía sozinha no navegador).
+      autoRefreshToken: false,
       // PKCE: necessário para o retorno OAuth por deep link no Capacitor
       // (exchangeCodeForSession) e seguro também na web.
       flowType: "pkce",

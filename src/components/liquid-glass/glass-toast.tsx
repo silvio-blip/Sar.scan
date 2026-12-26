@@ -132,6 +132,17 @@ export const toast: LibToast = Object.assign(base, {
 }) as unknown as LibToast
 
 export function GlassToaster(props: GlassToasterProps) {
+  // O handler de atalhos da biblioteca (document keydown) lê event.key.length
+  // sem guarda: um keydown sintético/sem key (extensões, câmaras virtuais,
+  // IME) rebentava com "Cannot read properties of undefined (reading
+  // 'length')" a cada tecla. Evento sem key não é tecla: não chega lá.
+  useEffect(() => {
+    const guard = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') e.stopImmediatePropagation()
+    }
+    window.addEventListener('keydown', guard, true)
+    return () => window.removeEventListener('keydown', guard, true)
+  }, [])
   const [Lib, setLib] = useState<ComponentType<GlassToasterProps> | null>(
     () => lib?.GlassToaster ?? null,
   )

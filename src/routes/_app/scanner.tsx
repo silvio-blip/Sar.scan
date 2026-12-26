@@ -197,19 +197,19 @@ export function ScannerPage() {
     video.setAttribute("autoplay", "true");
     video.muted = true;
 
+    // Um só play(), e só se estiver pausado: play() duplicado + troca de
+    // aba a meio gerava AbortError ("media removed from document") em
+    // cascata na consola. AbortError é transitório (elemento saiu do
+    // DOM / novo srcObject), não é erro da câmara: silêncio.
     const playVideo = () => {
+      if (!video.paused) return;
       video.play().catch((err) => {
-        console.warn("[ScannerPage] Falha ao iniciar vídeo via evento 'loadedmetadata':", err);
+        if ((err as Error)?.name !== "AbortError")
+          console.warn("[ScannerPage] Falha ao iniciar vídeo:", err);
       });
     };
-
     video.addEventListener("loadedmetadata", playVideo);
-
-    // Forçar início também imediatamente por segurança
-    video.play().catch((err) => {
-      console.warn("[ScannerPage] Falha ao iniciar reprodução imediata de vídeo:", err);
-    });
-
+    playVideo();
     return () => {
       video.removeEventListener("loadedmetadata", playVideo);
     };
