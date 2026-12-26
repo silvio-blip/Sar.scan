@@ -10,7 +10,7 @@ import type { MediaConnection } from "peerjs";
 import { toast } from "@/lib/toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Phone, PhoneOff, X } from "lucide-react";
+import { Mic, MicOff, Phone, PhoneOff, Volume2, VolumeX, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 interface CallStatus {
@@ -72,6 +72,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const localStreamRef = useRef<MediaStream | null>(null);
   const otherUserRef = useRef<UserProfile | null>(null);
   const [showVoicePermissionDialog, setShowVoicePermissionDialog] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [speaker, setSpeaker] = useState(true);
   const [showBrowserCallBlockDialog, setShowBrowserCallBlockDialog] = useState(false);
   const activeNotificationRef = useRef<Notification | null>(null);
 
@@ -164,6 +166,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setStatus({ type: "idle" });
     setCallDuration(0);
     setOtherUser(null);
+    setMuted(false);
+    setSpeaker(true);
   }, [stopVibration, user?.id]);
 
   const [peerId, setPeerId] = useState<string | null>(null);
@@ -843,6 +847,106 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <CallContext.Provider value={value}>
       {children}
       <audio ref={remoteAudioRef} autoPlay />
+
+
+      {/* Banner/ecrã de chamada (Zerox): app aberta no navegador = banner
+          no topo em tempo real atender/recusar; app fechada = push FCM
+          acorda o telemóvel e ao abrir cai aqui. Em chamada: desligar,
+          mutar voz, alto-falante e infos (quem, estado, duração). */}
+      {status.type !== "idle" && (
+        <motion.div
+          initial={{ y: -90, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ type: "spring", stiffness: 380, damping: 30 }}
+          className="fixed inset-x-3 top-[max(12px,var(--safe-top,12px))] z-[120] mx-auto max-w-[470px] rounded-[26px] bg-black p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
+          role="alertdialog"
+          aria-label="Chamada Sar Scan"
+        >
+          <div className="flex items-center gap-3">
+            <Avatar className="size-12 shrink-0">
+              <AvatarImage src={otherUser?.avatar_url ?? undefined} alt="" />
+              <AvatarFallback className="bg-white/15 font-bold text-white">
+                {(otherUser?.nome || "?").slice(0, 1).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold">{otherUser?.nome || "Atleta Sar Scan"}</p>
+              <p className="text-sm text-white/60">
+                {status.type === "ringing" && "A ligar-te… chamada de voz encriptada"}
+                {status.type === "calling" && "A chamar… a notificar o outro telemóvel"}
+                {status.type === "connected" && `Em chamada · ${formatTime(callDuration)}${muted ? " · microfone mutado" : ""}`}
+                {status.type === "ended" && "Chamada terminada"}
+                {status.type === "rejected" && "Chamada recusada"}
+                {status.type === "missed" && "Chamada não atendida"}
+              </p>
+            </div>
+            <span className={`size-2.5 shrink-0 rounded-full ${status.type === "connected" ? "bg-[#4ade80]" : "animate-pulse bg-[#4ade80]"}`} />
+          </div>
+          <div className="mt-3 flex items-center justify-center gap-3">
+            {status.type === "ringing" ? (
+              <>
+                <button
+                  onClick={() => void answerCall()}
+                  aria-label="Atender"
+                  className="pressable flex items-center gap-2 rounded-full bg-[#4ade80] px-6 py-3 font-bold text-black"
+                >
+                  <Phone className="size-5" strokeWidth={1.8} /> Atender
+                </button>
+                <button
+                  onClick={rejectCall}
+                  aria-label="Recusar"
+                  className="pressable flex items-center gap-2 rounded-full bg-red-500 px-6 py-3 font-bold text-white"
+                >
+                  <PhoneOff className="size-5" strokeWidth={1.8} /> Recusar
+                </button>
+              </>
+            ) : (
+              <>
+                {(status.type === "connected" || status.type === "calling") && (
+                  <>
+                    <button
+                      aria-label={muted ? "Desmutar voz" : "Mutar voz"}
+                      aria-pressed={muted}
+                      onClick={() => {
+                        const next = !muted;
+                        setMuted(next);
+                        localStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = !next; });
+                      }}
+                      className={`pressable flex size-12 items-center justify-center rounded-full ${muted ? "bg-red-500 text-white" : "bg-white/12 text-white"}`}
+                    >
+                      {muted ? <MicOff className="size-5" strokeWidth={1.7} /> : <Mic className="size-5" strokeWidth={1.7} />}
+                    </button>
+                    <button
+                      aria-label={speaker ? "Alto-falante ligado" : "Alto-falante desligado"}
+                      aria-pressed={speaker}
+                      onClick={() => {
+                        const next = !speaker;
+                        setSpeaker(next);
+                        const el = remoteAudioRef.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+                        if (el) {
+                          el.volume = next ? 1 : 0.35;
+                          // Alto-falante onde o navegador permite escolher saída.
+                          void el.setSinkId?.(next ? "" : "").catch(() => undefined);
+                        }
+                      }}
+                      className={`pressable flex size-12 items-center justify-center rounded-full ${speaker ? "bg-white text-black" : "bg-white/12 text-white"}`}
+                    >
+                      {speaker ? <Volume2 className="size-5" strokeWidth={1.7} /> : <VolumeX className="size-5" strokeWidth={1.7} />}
+                    </button>
+                  </>
+                )}
+                <button
+                  onClick={endCall}
+                  aria-label="Desligar"
+                  className="pressable flex items-center gap-2 rounded-full bg-red-500 px-6 py-3 font-bold text-white"
+                >
+                  <PhoneOff className="size-5" strokeWidth={1.8} /> Desligar
+                </button>
+              </>
+            )}
+          </div>
+        </motion.div>
+      )}
 
       {/* Microphone Permission Help Dialog */}
       <Dialog open={showVoicePermissionDialog} onOpenChange={setShowVoicePermissionDialog}>

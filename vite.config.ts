@@ -58,6 +58,8 @@ export default defineConfig({
       },
     },
   },
+  // Worker do MapLibre é ESM (importa o shared): bundlar como módulo.
+  worker: { format: "es" },
   envPrefix: ["VITE_"],
   server: {
     host: "0.0.0.0",

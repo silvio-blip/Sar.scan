@@ -517,6 +517,7 @@ export function MessagesPanel({
   const [error, setError] = useState(false);
   const [menuFor, setMenuFor] = useState<LocalMsg | null>(null);
   const [summaries, setSummaries] = useState<ConversationSummary[]>([]);
+  const [query, setQuery] = useState("");
   const [extraFriends, setExtraFriends] = useState<Person[]>([]);
   const [peerProfiles, setPeerProfiles] = useState<Record<string, Person>>({});
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -700,20 +701,24 @@ export function MessagesPanel({
         .filter((f) => !knownPeers.has(f.id))
         .map((person) => ({ person, preview: "Toca para conversar", unread: 0 })),
     ].filter((r) => r.person.id);
+    const norm = (v: string) => v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const q = norm(query.trim());
+    const visibleRows = q ? rows.filter((r) => norm(r.person.name).includes(q)) : rows;
     return (
-      <div className="space-y-4">
+      <div className="flex min-h-[52dvh] flex-col">
+        <div className="flex-1 space-y-4">
         <p className="flex items-center gap-2 px-1 text-sm text-black/55">
           <Lock className="size-4 shrink-0" strokeWidth={1.6} />
           Mensagens encriptadas ponta a ponta, guardadas só neste dispositivo.
         </p>
-        {rows.length === 0 ? (
+        {visibleRows.length === 0 ? (
           <EmptyCard
             title="Sem conversas ainda"
             text="Adiciona amigos no separador Amigos: assim que o pedido for aceite, a pessoa aparece aqui para conversarem. As mensagens são encriptadas e ficam só neste dispositivo."
           />
         ) : (
           <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
-            {rows.map(({ person: p, preview, unread }) => (
+            {visibleRows.map(({ person: p, preview, unread }) => (
               <button
                 key={p.id}
                 onClick={() => void open(p)}
@@ -735,6 +740,29 @@ export function MessagesPanel({
             ))}
           </div>
         )}
+        </div>
+        {/* Pesquisa bem em cima da barra de navegação inferior (Zerox). */}
+        <div className="sticky bottom-[calc(var(--main-padding-bottom,120px)+8px)] z-20 mt-4">
+          <label className="flex items-center gap-2.5 rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.14)]">
+            <Search className="size-5 shrink-0 text-black/40" strokeWidth={1.6} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Pesquisar conversas…"
+              aria-label="Pesquisar conversas"
+              className="min-w-0 flex-1 bg-transparent text-black outline-none placeholder:text-black/40"
+            />
+            {query && (
+              <button
+                aria-label="Limpar pesquisa"
+                onClick={() => setQuery("")}
+                className="pressable flex size-7 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black"
+              >
+                <X className="size-4" strokeWidth={1.7} />
+              </button>
+            )}
+          </label>
+        </div>
       </div>
     );
   }

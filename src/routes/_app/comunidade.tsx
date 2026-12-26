@@ -1,10 +1,10 @@
 // Comunidade Sar Scan — Mapa 3D | Amigos | Mensagens | Corridas.
 // Privacidade por defeito: perfil privado, rastreio desligado até consentimento
 // explícito, zonas seguras guardadas neste dispositivo.
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Footprints, Map as MapIcon, MessageCircle, ShieldCheck, Users } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useCall } from "@/lib/CallContext";
 import { toast } from "@/lib/toast";
@@ -33,9 +33,18 @@ import {
   type Person,
 } from "@/components/community-panels";
 
-export const Route = createFileRoute("/_app/comunidade")({ component: ComunidadePage });
-
 type Tab = "mapa" | "amigos" | "mensagens" | "corridas";
+
+// A secção vive na URL (?seccao=): a barra inferior transformada (em
+// _app.tsx) e esta página leem/escrevem o mesmo sítio, sem estado duplicado.
+export const Route = createFileRoute("/_app/comunidade")({
+  component: ComunidadePage,
+  validateSearch: (search: Record<string, unknown>): { seccao: Tab } => ({
+    seccao: (["mapa", "amigos", "mensagens", "corridas"] as Tab[]).includes(search.seccao as Tab)
+      ? (search.seccao as Tab)
+      : "mapa",
+  }),
+});
 const PRIVACY_KEY = "sar-community-privacy-v1";
 
 function loadPrivacy(): PrivacySettings {
@@ -51,7 +60,12 @@ function loadPrivacy(): PrivacySettings {
 function ComunidadePage() {
   const { user, profile, loading } = useAuth();
   const { startCall } = useCall();
-  const [tab, setTab] = useState<Tab>("mapa");
+  const { seccao: tab } = Route.useSearch();
+  const navigate = useNavigate();
+  const setTab = useCallback(
+    (next: Tab) => void navigate({ to: "/comunidade", search: { seccao: next }, replace: true }),
+    [navigate],
+  );
   const [privacy, setPrivacy] = useState<PrivacySettings>(loadPrivacy);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [friends, setFriends] = useState<Person[]>([]);
@@ -162,12 +176,6 @@ function ComunidadePage() {
 
   const mapPerson = (p: MapPerson): Person => ({ id: p.id, name: p.name, avatarUrl: p.avatarUrl, username: null });
 
-  const tabs: { id: Tab; label: string; icon: typeof MapIcon; badge?: number }[] = [
-    { id: "mapa", label: "Mapa", icon: MapIcon },
-    { id: "amigos", label: "Amigos", icon: Users, badge: incomingCount },
-    { id: "mensagens", label: "Mensagens", icon: MessageCircle, badge: unreadCount },
-    { id: "corridas", label: "Corridas", icon: Footprints },
-  ];
 
   if (loading && !user) {
     return (
@@ -197,31 +205,6 @@ function ComunidadePage() {
         </button>
       </header>
 
-      <nav
-        aria-label="Separadores da comunidade"
-        className="grid grid-cols-4 gap-1 rounded-[26px] bg-black/[0.05] p-1"
-      >
-        {tabs.map(({ id, label, icon: Icon, badge }) => (
-          <button
-            key={id}
-            onClick={() => setTab(id)}
-            aria-pressed={tab === id}
-            aria-current={tab === id ? "page" : undefined}
-            aria-label={badge ? `${label} (${badge} por ver)` : label}
-            className={`pressable relative flex flex-col items-center justify-center gap-0.5 rounded-[22px] px-1 py-2 text-[11px] font-bold transition-colors sm:flex-row sm:gap-1.5 sm:py-2.5 sm:text-[13px] ${
-              tab === id ? "bg-black text-white" : "text-black/55"
-            }`}
-          >
-            <Icon className="size-[18px] shrink-0 sm:size-4" strokeWidth={1.7} />
-            <span className="whitespace-nowrap">{label}</span>
-            {!!badge && badge > 0 && (
-              <span className="absolute right-1.5 top-1.5 flex min-w-5 items-center justify-center rounded-full bg-[#4ade80] px-1 text-[11px] font-extrabold leading-5 text-black">
-                {badge > 9 ? "9+" : badge}
-              </span>
-            )}
-          </button>
-        ))}
-      </nav>
 
       <AnimatePresence mode="wait" initial={false}>
         <motion.section

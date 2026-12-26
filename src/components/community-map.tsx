@@ -487,10 +487,18 @@ export function CommunityMap(props: CommunityMapProps) {
     let map: MLMap | null = null;
     const slowTimer = setTimeout(() => {
       if (!cancelled) setMapSlow(true);
-    }, 12000);
+    }, 8000);
 
     void (async () => {
       const ml = await import("maplibre-gl");
+      // CAUSA RAIZ do loading infinito (2026-12-26): sem isto, o MapLibre
+      // procura o worker em ./maplibre-gl-worker.mjs ao lado do chunk
+      // bundlado; esse ficheiro não existe nos assets e a Vercel devolve
+      // index.html — o worker morre, os tiles nunca processam e o evento
+      // "load" nunca dispara. Importar o worker pelo Vite (?worker&url)
+      // emite-o como asset real e setWorkerUrl aponta para ele.
+      const workerMod = await import("maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url");
+      ml.setWorkerUrl(workerMod.default);
       if (cancelled || !mapContainerRef.current) return;
       mlRef.current = ml;
       const start = posRef.current ?? LISBON;
@@ -520,13 +528,24 @@ export function CommunityMap(props: CommunityMapProps) {
       mapRef.current = map;
       map.addControl(new ml.AttributionControl({ compact: true }), "bottom-left");
 
-      map.on("load", () => {
+      const markReady = () => {
         if (cancelled || !map) return;
         applySarStyle(map);
         clearTimeout(slowTimer);
         setMapSlow(false);
         setMapReady(true);
         map.resize();
+      };
+      // "load" espera por todos os tiles/fontes; "style.load" chega muito
+      // antes e o mapa já renderiza — nunca prender o utilizador no loading.
+      map.once("style.load", markReady);
+      map.on("load", markReady);
+      map.on("error", (e) => {
+        // Erro de estilo/tiles/worker: mostrar retry em vez de loading eterno.
+        if (!cancelled && !map?.loaded()) {
+          console.warn("[mapa] erro MapLibre:", e.error?.message ?? e);
+          setMapSlow(true);
+        }
       });
       // Arrastar/rodar à mão desliga o seguir; pinch-zoom mantém o seguir.
       const stopFollow = () => {
@@ -543,7 +562,10 @@ export function CommunityMap(props: CommunityMapProps) {
           if (map) setBearing(map.getBearing());
         });
       });
-    })();
+    })().catch((err) => {
+      console.warn("[mapa] falha a iniciar MapLibre:", err);
+      if (!cancelled) setMapSlow(true);
+    });
 
     return () => {
       cancelled = true;
@@ -561,9 +583,18 @@ export function CommunityMap(props: CommunityMapProps) {
 
   const retryStyle = useCallback(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map) {
+      window.location.reload(); // import do MapLibre falhou: recomeçar limpo
+      return;
+    }
     setMapSlow(false);
-    map.setStyle(STYLE_URL);
+    // Alterna para o estilo leve da OpenFreeMap se o liberty estiver lento.
+    const current = map.getStyle()?.name ?? "";
+    map.setStyle(
+      current.toLowerCase().includes("positron")
+        ? STYLE_URL
+        : "https://tiles.openfreemap.org/styles/positron",
+    );
     map.once("style.load", () => {
       applySarStyle(map);
       setMapReady(true);
@@ -571,7 +602,7 @@ export function CommunityMap(props: CommunityMapProps) {
     });
     setTimeout(() => {
       if (!map.loaded()) setMapSlow(true);
-    }, 12000);
+    }, 8000);
   }, []);
 
   // Trava total dos gestos: nada sai do mapa para a aba/scroll da página.

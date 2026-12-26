@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/lib/toast";
-import { Camera, Search, User, Sparkles, Users, } from "lucide-react";
+import { Camera, Footprints, House, Map as MapIcon, MessageCircle, Search, User, Sparkles, Users, } from "lucide-react";
 import { motion } from "motion/react";
 import { PageElastic } from "@/components/page-elastic";
 import { RoutePageSkeleton } from "@/components/page-skeleton";
@@ -111,6 +111,12 @@ function AppLayout() {
     return loc.pathname.startsWith(t.to);
   });
   const isTopLevel = ROOT_ALLOWED_PATHS.has(loc.pathname);
+  // Comunidade: a barra inferior TRANSFORMA-SE (Zerox) — Mapa/Amigos/
+  // Mensagens/Corridas/Voltar, sem barra superior na página. A secção
+  // vive em ?seccao=; Voltar (canto direito) restaura os ícones da app.
+  const isCommunity = loc.pathname.startsWith("/comunidade");
+  const communitySection =
+    ((loc.search as { seccao?: string } | undefined)?.seccao as string) || "mapa";
   const isChatRoute = loc.pathname.startsWith("/chat");
   // Elástico tecido em TODAS as páginas, inicial/scanner e chat incluídos
   // (Zerox): puxar por cima de cards ou fora, no topo e no fim.
@@ -407,20 +413,54 @@ function AppLayout() {
   // Ícones (Zerox 2026-12-26, corrigido): borda BEM fininha sempre —
   // inativo 1.35, ativo só um toque mais (1.7), nunca grossa/rígida.
   // Muda já no clique (optimisticTab), sincronizado com a lente.
+  const communityTabs = [
+    { value: "mapa", label: "Mapa", Icon: MapIcon },
+    { value: "amigos", label: "Amigos", Icon: Users },
+    { value: "mensagens", label: "Mensagens", Icon: MessageCircle },
+    { value: "corridas", label: "Corridas", Icon: Footprints },
+    { value: "voltar", label: "Voltar", Icon: House },
+  ] as const;
   const tabItems = useMemo(
     () =>
-      tabs.map(({ to, label, Icon }) => ({
-        value: to,
-        label,
-        icon: (
-          <Icon
-            className="size-[20px] transition-[stroke-width] duration-200"
-            strokeWidth={to === activeTab ? 1.7 : 1.35}
-          />
-        ),
-      })),
+      isCommunity
+        ? communityTabs.map(({ value, label, Icon }, i) => ({
+            value: value as string,
+            label,
+            icon: (
+              <motion.span
+                key={`comunidade-${value}`}
+                initial={{ scale: 0.55, rotate: -14, opacity: 0, y: 5 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1, y: 0 }}
+                transition={{ type: "spring", stiffness: 420, damping: 24, mass: 0.6, delay: i * 0.035 }}
+                className="flex items-center justify-center"
+              >
+                <Icon
+                  className="size-[20px] transition-[stroke-width] duration-200"
+                  strokeWidth={value === communitySection ? 1.7 : 1.35}
+                />
+              </motion.span>
+            ),
+          }))
+        : tabs.map(({ to, label, Icon }, i) => ({
+            value: to as string,
+            label,
+            icon: (
+              <motion.span
+                key={`app-${to}`}
+                initial={{ scale: 0.55, rotate: 14, opacity: 0, y: 5 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1, y: 0 }}
+                transition={{ type: "spring", stiffness: 420, damping: 24, mass: 0.6, delay: i * 0.035 }}
+                className="flex items-center justify-center"
+              >
+                <Icon
+                  className="size-[20px] transition-[stroke-width] duration-200"
+                  strokeWidth={to === activeTab ? 1.7 : 1.35}
+                />
+              </motion.span>
+            ),
+          })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, activeTab],
+    [t, activeTab, isCommunity, communitySection],
   );
 
   if (!loading && !user) return <Navigate to="/login" replace />;
@@ -504,7 +544,7 @@ function AppLayout() {
             const wrap = navWrapRef.current;
             if (tabEl && wrap) {
               const idx = [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement);
-              const to = tabs[idx]?.to;
+              const to = isCommunity ? undefined : tabs[idx]?.to;
               if (to && to !== loc.pathname) router.preloadRoute({ to }).catch(() => {});
             }
           }}
@@ -522,8 +562,13 @@ function AppLayout() {
             aria-label="Navegação"
             solid
             lens="liquid"
-            value={activeTab as (typeof tabs)[number]["to"]}
-            onValueChange={(to) => { if (to !== loc.pathname) { setOptimisticTab(to); startTransition(() => { navigate({ to }); }); } }}
+            value={isCommunity ? communitySection : activeTab}
+            onValueChange={(to) => {
+              if (isCommunity) {
+                if (to === "voltar") { setOptimisticTab("/scanner"); startTransition(() => { navigate({ to: "/scanner" }); }); }
+                else if (to !== communitySection) startTransition(() => { navigate({ to: "/comunidade", search: { seccao: to as "mapa" | "amigos" | "mensagens" | "corridas" }, replace: true }); });
+              } else if (to !== loc.pathname) { setOptimisticTab(to); startTransition(() => { navigate({ to: to as (typeof tabs)[number]["to"] }); }); }
+            }}
             items={tabItems}
           />
         </div>
