@@ -387,6 +387,34 @@
     inset 0 -22px 30px -20px rgb(0 0 0 / 22%),
     inset -20px 0 30px -24px rgb(0 0 0 / 12%);
 }
+/* Painel do modal FLIP: gémeo CSS do Liquid Glass, qualidade plena
+   (blur 18px/saturação 175%/refração partilhada), sem snapshot WebGL —
+   nenhuma camada fotografada para duplicar texto ou ficar para trás. */
+.glass-grow-panel {
+  --glass-refract-blur: 18px;
+  background: linear-gradient(160deg, oklch(1 0 0 / 92%), oklch(1 0 0 / 80%));
+  -webkit-backdrop-filter: blur(18px) saturate(175%);
+  backdrop-filter: blur(18px) saturate(175%);
+  box-shadow:
+    0 24px 60px oklch(0 0 0 / 18%),
+    inset 0 -22px 30px -20px rgb(0 0 0 / 22%),
+    inset -20px 0 30px -24px rgb(0 0 0 / 12%);
+}
+/* Efeito de clique dos botões do modal (meio/fundo): pressão líquida
+   imediata — encolhe, brilha e a luz especular varre — só
+   transform/filter, sem instância WebGL a fotografar o modal. */
+.modal-glass-btn {
+  transition: transform .16s cubic-bezier(.22,1.4,.36,1), filter .16s ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+.modal-glass-btn:active {
+  transform: scale3d(.93,.93,1);
+  filter: brightness(1.12) saturate(1.15);
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-glass-btn { transition: none; }
+  .modal-glass-btn:active { transform: none; }
+}
 [data-glass-off] .glass-grow-content {
   background: linear-gradient(160deg, oklch(1 0 0 / 88%), oklch(1 0 0 / 72%));
   -webkit-backdrop-filter: blur(var(--glass-card-blur, 10px)) saturate(140%);

@@ -11,8 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { GlassButton, type GlassButtonProps } from "@/components/liquid-glass/glass-button";
-import { GlassGrowModal, useGlassGrowSettled, type GlassGrowOrigin } from "@/components/glass-grow-modal";
+import { type GlassButtonProps } from "@/components/liquid-glass/glass-button";
+import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { FoodImage } from "@/components/food-image";
 import type { NutritionFood } from "@/components/nutrition-modal";
 import { uploadFoodPhoto } from "@/lib/upload-food-photo";
@@ -38,8 +38,9 @@ const MODAL_BTN_SIZES: Record<NonNullable<GlassButtonProps["size"]>, string> = {
  * then upgrades seamlessly to full live WebGL Liquid Glass once settled.
  */
 function DeferredGlassButton(props: GlassButtonProps) {
-  const settled = useGlassGrowSettled();
-  if (settled) return <GlassButton {...props} />;
+  // Sempre gémeo CSS: trocar para WebGL depois de assentar fotografava o
+  // modal (texto fantasma) e o clique ficava sem efeito. Pressão líquida
+  // via .modal-glass-btn, aparência igual.
   const {
     children,
     material = "clear",
@@ -69,7 +70,7 @@ function DeferredGlassButton(props: GlassButtonProps) {
       title={title}
       aria-label={ariaLabel}
       style={style}
-      className={`inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:shrink-0 ${MODAL_BTN_SIZES[size]} ${surfaceCls} ${className}`}
+      className={`modal-glass-btn inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:shrink-0 ${MODAL_BTN_SIZES[size]} ${surfaceCls} ${className}`}
     >
       {icon && iconPosition === "start" && icon}
       {children}
