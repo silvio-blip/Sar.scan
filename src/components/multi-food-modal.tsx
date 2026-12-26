@@ -47,7 +47,7 @@ export function MultiFoodModal({
   onConfirm,
 }: Props) {
   const { t, lang, translateFoodName } = useTranslation();
-  const [list, setList] = useState<(ScannedFood & { porcoes: number })[]>([]);
+  const [list, setList] = useState<(ScannedFood & { porcoes: number })[]>(() => items?.map((i) => ({ ...i, porcoes: 1 })) ?? []);
   const [busy, setBusy] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
@@ -160,6 +160,15 @@ export function MultiFoodModal({
               </span>
             )}
           </div>
+          {items && items.length > 0 && (
+            <div className="flex flex-wrap gap-1.5" aria-label={t("scanner.detected")}>
+              {items.map((it, idx) => (
+                <span key={idx} className="rounded-full bg-emerald-600/10 px-2.5 py-1 text-[11px] font-bold text-zinc-900">
+                  {translateFoodName(it.nome, lang)}{it.quantidade ? ` · ${it.quantidade}` : ""}
+                </span>
+              ))}
+            </div>
+          )}
           <p className="sr-only">{t("scanner.calibrateHandDesc")}</p>
 
           {photo && (

@@ -593,37 +593,27 @@ function blurBackdrop(ctx: CanvasRenderingContext2D, box: Box, radius: Radius, b
   const w = Math.min(ctx.canvas.width, Math.ceil((box.x + box.w) * scale + matrix.e)) - left
   const h = Math.min(ctx.canvas.height, Math.ceil((box.y + box.h) * scaleY + matrix.f)) - top
   if (w < 1 || h < 1) return
-  const devBlur = blurPx * scale
-  if (devBlur < 0.35) return
-  // Downscale proportional to blur radius: Gaussian blur removes high frequencies,
-  // so 1/2–1/4 resolution looks indistinguishable while running 16x–30x faster on CPU.
-  const down = devBlur >= 6 ? 4 : devBlur >= 2.5 ? 2 : 1
-  const sw = Math.max(1, Math.round(w / down))
-  const sh = Math.max(1, Math.round(h / down))
-  const sBlur = devBlur / down
-  const pad = Math.max(1, Math.ceil(sBlur * 2.5))
+  const pad = Math.ceil(blurPx * scale * 3)
   scratch ??= document.createElement('canvas')
-  scratch.width = sw + 2 * pad
-  scratch.height = sh + 2 * pad
+  scratch.width = w + 2 * pad
+  scratch.height = h + 2 * pad
   const copy = scratch.getContext('2d')
   if (!copy) return
-  copy.imageSmoothingEnabled = down > 1
-  copy.drawImage(ctx.canvas, left, top, w, h, pad, pad, sw, sh)
-  copy.drawImage(scratch, pad, pad, 1, sh, 0, pad, pad, sh)
-  copy.drawImage(scratch, pad + sw - 1, pad, 1, sh, pad + sw, pad, pad, sh)
-  copy.drawImage(scratch, 0, pad, sw + 2 * pad, 1, 0, 0, sw + 2 * pad, pad)
-  copy.drawImage(scratch, 0, pad + sh - 1, sw + 2 * pad, 1, 0, pad + sh, sw + 2 * pad, pad)
+  copy.imageSmoothingEnabled = false
+  copy.drawImage(ctx.canvas, left, top, w, h, pad, pad, w, h)
+  copy.drawImage(scratch, pad, pad, 1, h, 0, pad, pad, h)
+  copy.drawImage(scratch, pad + w - 1, pad, 1, h, pad + w, pad, pad, h)
+  copy.drawImage(scratch, 0, pad, w + 2 * pad, 1, 0, 0, w + 2 * pad, pad)
+  copy.drawImage(scratch, 0, pad + h - 1, w + 2 * pad, 1, 0, pad + h, w + 2 * pad, pad)
   ctx.save()
   ctx.beginPath()
   ctx.roundRect(box.x, box.y, box.w, box.h, radius)
   ctx.clip()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.globalAlpha = 1
-  ctx.imageSmoothingEnabled = true
-  ctx.imageSmoothingQuality = 'high'
   ctx.clearRect(left, top, w, h)
-  ctx.filter = `blur(${sBlur}px)`
-  ctx.drawImage(scratch, pad, pad, sw, sh, left, top, w, h)
+  ctx.filter = `blur(${blurPx * scale}px)`
+  ctx.drawImage(scratch, left - pad, top - pad)
   ctx.restore()
 }
 
@@ -834,6 +824,15 @@ export type DomSnapshotOptions = {
   pinnedIn?: { left: number; top: number; right: number; bottom: number }
   /** Return true to leave an element and everything inside it out. */
   skip?: (element: Element) => boolean
+  /**
+   * The glass taking the picture. A skipped ANCESTOR of the host (a modal
+   * panel marked data-glass-skip so its own surface does not photograph
+   * itself) is still painted: glass INSIDE the modal must refract the
+   * modal surface around it, not the page behind the modal — painting the
+   * page there put ghost text/photo inside every inner button and slide.
+   * The host itself stays skipped by the caller's own skip rule.
+   */
+  host?: Element
   /** Called when an image or an SVG that was not ready has loaded: draw again. */
   onStale?: () => void
   /** Any string that changes when icon colours may have changed, such as the theme name. */
@@ -851,25 +850,6 @@ export type DomSnapshotOptions = {
 
 /** Elements a walk has met: their boxes and their styles. */
 export type Seen = Map<Element, { rect: DOMRect; style?: CSSStyleDeclaration }>
-
-let activeSeen: Seen | null = null
-let activeDepth = 0
-
-export function beginDomFrame() {
-  if (activeDepth++ === 0) activeSeen = new Map()
-}
-
-export function resetDomFrame() {
-  if (activeSeen && activeSeen.size > 0) activeSeen.clear()
-}
-
-export function endDomFrame() {
-  if (activeDepth > 0 && --activeDepth === 0) activeSeen = null
-}
-
-export function getFrameSeen(): Seen | undefined {
-  return activeSeen ?? undefined
-}
 
 /**
  * Paints `root` and everything inside it into `ctx`. The context must already be
@@ -939,7 +919,7 @@ export function textBehind(host: Element) {
 let probe: HTMLCanvasElement | undefined
 
 export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: DomSnapshotOptions) {
-  const { origin, region, pinnedIn, skip, onStale, cacheKey = document.documentElement.className, found, seen } = options
+  const { origin, region, pinnedIn, skip, host, onStale, cacheKey = document.documentElement.className, found, seen } = options
   const originX = origin.left
   const originY = origin.top
   const deferred: { element: Element; opacity: number }[] = []
@@ -962,7 +942,7 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
 
   // (`position` is a child's: the root, and a pinned element whose turn it is, are painted where they are met.)
   const walk = (element: Element, parentOpacity: number, isDeferred = false, style = styleOf(element), position = '', measured?: DOMRect) => {
-    if (skip?.(element)) return
+    if (skip?.(element) && !(host && element !== host && element.contains(host))) return
     // (Each of these is read once: a computed value is worked out again on every read.)
     const display = style.display
     if (display === 'none' || style.visibility === 'hidden') return
@@ -1218,7 +1198,7 @@ export function drawAround(
   root: Element,
   box: { left: number; top: number; width: number; height: number },
   reach: number,
-  options: Pick<DomSnapshotOptions, 'skip' | 'onStale' | 'seen'>,
+  options: Pick<DomSnapshotOptions, 'skip' | 'host' | 'onStale' | 'seen'>,
 ) {
   drawDom(ctx, root, {
     ...options,

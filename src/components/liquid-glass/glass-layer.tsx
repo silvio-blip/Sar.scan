@@ -44,7 +44,7 @@
 
 import { isValidElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 
-import { drawAround, drawDom, getFrameSeen, isSame, noting, type Seen } from './dom-snapshot'
+import { drawAround, drawDom, isSame, noting, type Seen } from './dom-snapshot'
 import {
   BUD,
   DESIGN_HEIGHT,
@@ -1119,7 +1119,7 @@ export function GlassLayer({
         // Glass whose sizes and colours are read again (the first time too) may take both its pictures in
         // one draw, what lies behind it and then what surrounds it: the second walk of the page is told
         // what the first has read.
-        const seen: Seen | undefined = refresh ? (getFrameSeen() ?? new Map()) : undefined
+        const seen: Seen | undefined = refresh ? new Map() : undefined
         return {
           // The canvas is placed against the padding box; the glass is measured on the border box.
           left: -padX - host.clientLeft,
@@ -1185,6 +1185,7 @@ export function GlassLayer({
               const r = host.getBoundingClientRect()
               const box = { left: r.left + (r.width - w) / 2 - padX, top: r.top + (r.height - h) / 2 - padTop, width: w + 2 * padX + spare, height: h + padTop + padBottom }
               drawAround(around, (backdrop ? host.closest(backdrop) : null) ?? document.body, box, reach, {
+                host,
                 skip: (el) => el === host || el.hasAttribute('data-glass-skip') || (!!except && el.matches(except)),
                 onStale: dirty,
                 seen,
@@ -1259,7 +1260,7 @@ export function GlassLayer({
                   // phone. It takes one once the scroll has ended instead, for what the scroll brought in.
                   // (Glass inside its picture takes the next one where it comes to rest, or at once
                   // when the colour of the page itself has changed: a theme.)
-                  const aged = now - page.at > (live ? 12 : 600)
+                  const aged = now - page.at > (live ? 12 : 120)
                   const carried = rides && byScroll
                   let same = false
                   const again = !!page.ctx && (page.stale || (holds ? recoloured : (moved && !rides) || (aged && !carried)))
@@ -1305,6 +1306,7 @@ export function GlassLayer({
                       region: reach,
                       // (What is pinned to the viewport is pictured where the glass itself is, not in the room around it.)
                       pinnedIn: region,
+                      host,
                       skip: (el) => el === host || el.hasAttribute('data-glass-skip') || !!view.near?.includes(el) || (!!except && el.matches(except)),
                       onStale: () => {
                         page.stale = true
@@ -1494,23 +1496,14 @@ export function GlassLayer({
     // scrolls under the glass is read as the page behind still glass is, and one that scrolls
     // elsewhere on the page is nothing to the glass: it draws nothing. (What the rim mirrors of a
     // box that scrolls beside it is the engine's to take again: see `around` on GlassView.)
-    let scrollOverlap = new WeakMap<Element, boolean>()
-    let scrollOverlapTimer = 0
     const onScroll = (e: Event) => {
       const box = e.target instanceof Element ? e.target : null
       if (!box) page.scrolled = true
       else if (box.contains(host)) page.stale = true
       else {
-        let hit = scrollOverlap.get(box)
-        if (hit === undefined) {
-          const a = box.getBoundingClientRect()
-          const b = canvas.getBoundingClientRect()
-          hit = a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom
-          scrollOverlap.set(box, hit)
-        }
-        window.clearTimeout(scrollOverlapTimer)
-        scrollOverlapTimer = window.setTimeout(() => { scrollOverlap = new WeakMap() }, 180)
-        if (!hit) return
+        const a = box.getBoundingClientRect()
+        const b = canvas.getBoundingClientRect()
+        if (!(a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom)) return
       }
       view.repaint = true
       engine.wake()
@@ -1546,7 +1539,6 @@ export function GlassLayer({
       clearTimeout(page.timer)
       clearTimeout(letGo)
       clearTimeout(readLater)
-      clearTimeout(scrollOverlapTimer)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       io.disconnect()
       ro.disconnect()

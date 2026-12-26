@@ -188,17 +188,20 @@ function AppLayout() {
     const onScroll = () => {
       setNavLive(true);
       window.clearTimeout(navLiveTimerRef.current);
-      navLiveTimerRef.current = window.setTimeout(() => setNavLive(false), 350);
+      // Cauda longa: o settle elástico/gravidade continua ~950ms depois do
+      // último scroll; desligar aos 350ms congelava a fotografia da barra
+      // deslocada (texto duplicado dentro da cápsula no Premium).
+      navLiveTimerRef.current = window.setTimeout(() => setNavLive(false), 1400);
       if (!raf) raf = window.requestAnimationFrame(frame);
     };
     const releaseHold = () => {
       navHeldRef.current = false;
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
     window.addEventListener("pointerup", releaseHold, { passive: true });
     window.addEventListener("pointercancel", releaseHold, { passive: true });
     return () => {
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("pointerup", releaseHold);
       window.removeEventListener("pointercancel", releaseHold);
       if (raf) window.cancelAnimationFrame(raf);

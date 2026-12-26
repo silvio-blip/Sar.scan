@@ -907,6 +907,7 @@ export function GlassSlideToConfirm({
                 height: d,
                 paint: (around, reach) => {
                   drawAround(around, document.body, { left: box.left - padX, top: box.top - padTop, width: W + 2 * padX, height: h + padTop + padBottom }, reach, {
+                    host: root,
                     skip: (el) => el === canvas || el === thumb || el.hasAttribute('data-glass-skip'),
                     onStale: () => {
                       view.dirty = true

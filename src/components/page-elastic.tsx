@@ -313,7 +313,7 @@ function resolveCollisions(els: GravEl[]) {
 // (topo ou fundo, qualquer página, scanner incluído) tem de esticar
 // igual (Zerox, 2026-12-25). Taps continuam: só engata com arrasto
 // vertical claro já na extremidade.
-const HARD_BLOCK_SELECTOR = "[role='slider'], [data-no-elastic]";
+const HARD_BLOCK_SELECTOR = "[role='slider'], [data-no-elastic], [role='dialog']";
 
 type Gesture = {
   startX: number;

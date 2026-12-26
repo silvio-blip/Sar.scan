@@ -374,11 +374,20 @@
    (era essa troca que fazia o líquido desaparecer e aparecer outra coisa).
    Sem WebGL2 (data-glass-off) volta o painel fosco. */
 .glass-grow-content {
-  background: transparent;
+  /* Véu fosco claro POR CIMA do líquido (o grow/canvas da biblioteca ficam
+     intactos e veem-se na borda e através do véu): sem ele, o tint do
+     popup lia a página atrás — foto escura do scanner virava modal preto
+     transparente e a lista da Busca lia-se dentro do modal, com letras e
+     cores lavadas/duplicadas. 90%→84% mantém o vidro visível e o texto
+     preto nítido sobre qualquer fundo. */
+  background: linear-gradient(165deg, rgb(255 255 255 / 90%), rgb(255 255 255 / 84%));
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   border-color: transparent;
   box-shadow: none;
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 /* Espessura do líquido: luz na borda de cima e sombra interior em baixo/
    lados — sensação de vidro grosso 3D sobre o fundo desfocado. */
