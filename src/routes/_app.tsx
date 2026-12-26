@@ -154,17 +154,19 @@ function AppLayout() {
     const labelTransform =
       p === 0 ? "" : `translate3d(0,${(3 * p).toFixed(2)}px,0) scale(${(1 - 0.08 * p).toFixed(4)})`;
     const iconScale = (1 + 0.18 * p) / s;
-    const mid = (parts.icons.length - 1) / 2;
     for (const label of parts.labels) {
       label.style.opacity = p === 0 ? "" : labelOpacity.toFixed(3);
       label.style.transform = labelTransform;
     }
-    parts.icons.forEach((icon, i) => {
+    // Sem deslocamento horizontal dos ícones: o agrupar vem da barra a
+    // encolher (botões aproximam-se). Deslocar só o ícone tirava-o do
+    // centro do botão e a lente/seleção ficava descentrada dele.
+    for (const icon of parts.icons) {
       icon.style.transform =
         p === 0
           ? ""
-          : `translate3d(${((mid - i) * 7 * p).toFixed(2)}px,${(6 * p).toFixed(2)}px,0) scale(${iconScale.toFixed(4)})`;
-    });
+          : `translate3d(0,${(6 * p).toFixed(2)}px,0) scale(${iconScale.toFixed(4)})`;
+    }
   };
   useEffect(() => {
     // Nova secção (e chat, onde a barra está escondida) começa expandida.
@@ -450,8 +452,9 @@ function AppLayout() {
   const [optimisticTab, setOptimisticTab] = useState<string | null>(null);
   useEffect(() => { setOptimisticTab(null); }, [loc.pathname]);
   const activeTab = optimisticTab ?? (currentTabIdx === -1 ? tabs[2].to : tabs[currentTabIdx].to);
-  // Ícones (Zerox 2026-12-26): contorno fino fora da secção, grosso dentro
-  // dela — muda já no clique (optimisticTab), sincronizado com a lente.
+  // Ícones (Zerox 2026-12-26, corrigido): borda BEM fininha sempre —
+  // inativo 1.35, ativo só um toque mais (1.7), nunca grossa/rígida.
+  // Muda já no clique (optimisticTab), sincronizado com a lente.
   const tabItems = useMemo(
     () =>
       tabs.map(({ to, label, Icon }) => ({
@@ -459,8 +462,8 @@ function AppLayout() {
         label,
         icon: (
           <Icon
-            className="size-[22px] transition-[stroke-width] duration-300"
-            strokeWidth={to === activeTab ? 2.7 : 1.6}
+            className="size-[20px] transition-[stroke-width] duration-300"
+            strokeWidth={to === activeTab ? 1.7 : 1.35}
           />
         ),
       })),

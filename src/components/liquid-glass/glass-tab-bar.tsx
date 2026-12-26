@@ -93,8 +93,8 @@ const FLASH = 0.25
 const SHADE = (80 * 1.35) / 120
 
 /** The pill reaches this far past its tab at each side, and the row this far in from the bar's ends (px). */
-const PILL_OVER = 4
-const ROW_IN = 8
+const PILL_OVER = 3
+const ROW_IN = 5
 /** The bar's canvas keeps room for this much stretch. */
 const STRETCH = 0.18
 /** The page is pictured this far round the lens's canvas (px): what a pulled bar comes over. */
@@ -146,10 +146,24 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
       x.setTransform(dpr, 0, 0, dpr, 0, 0)
       return x
     }
-    /** Where the bar rests in the window, its pull left out. */
-    const restAt = () => {
+    // Ancestor scale (the app shrinks the whole bar with a wrapper transform
+    // while scrolling): pointer/screen maths must divide by it, or the lens
+    // lands off-centre from the button whenever the bar is shrunk.
+    let ancestorScale = 1
+    const readAncestorScale = () => {
       const r = host.getBoundingClientRect()
-      return { left: r.left + r.width / 2 - (now?.bar.x ?? 0) - size.w / 2, top: r.top + r.height / 2 - (now?.bar.y ?? 0) - size.h / 2 }
+      const sx = now?.bar.sx || 1
+      if (r.width > 0 && size.w > 0) ancestorScale = r.width / (size.w * sx)
+      return r
+    }
+    /** Where the bar rests in the window, its pull left out (screen px). */
+    const restAt = () => {
+      const r = readAncestorScale()
+      const s = ancestorScale
+      return {
+        left: r.left + r.width / 2 - ((now?.bar.x ?? 0) + size.w / 2) * s,
+        top: r.top + r.height / 2 - ((now?.bar.y ?? 0) + size.h / 2) * s,
+      }
     }
     const takePage = () => {
       page.stale = false
@@ -346,8 +360,8 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
               })
             },
           },
-          screenX: at.left + bar.x + size.w / 2 + (lens.x - size.w / 2) * bar.sx,
-          screenY: at.top + bar.y + size.h / 2,
+          screenX: at.left + (bar.x + size.w / 2 + (lens.x - size.w / 2) * bar.sx) * ancestorScale,
+          screenY: at.top + (bar.y + size.h / 2) * ancestorScale,
         }
       },
       lost: () => {
@@ -370,6 +384,7 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
         motion.layout(size)
         motion.rest(motion.selected)
       }
+      readAncestorScale()
       labels.stale = true
       motion.select(i)
       run()
@@ -378,9 +393,10 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
     // Press, drag, release. The pointer is not captured: the bar listens on the window for the one that holds it.
     let finger = -1
     let rest = { left: 0, top: 0 }
+    let restScale = 1
     /** When a press of ours last chose: the click the browser makes of it is not a second choice. */
     let letGoAt = -Infinity
-    const local = (e: PointerEvent) => ({ x: e.clientX - rest.left, y: e.clientY - rest.top })
+    const local = (e: PointerEvent) => ({ x: (e.clientX - rest.left) / restScale, y: (e.clientY - rest.top) / restScale })
     const onMove = (e: PointerEvent) => {
       if (e.pointerId !== finger) return
       motion.move(local(e))
@@ -417,6 +433,7 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
         motion.rest(Math.max(0, chosen()))
       }
       rest = restAt()
+      restScale = ancestorScale
       page.stale = labels.stale = true
       if (!motion.press(local(e))) return
       finger = e.pointerId
@@ -437,7 +454,7 @@ function useTabBar(hostRef: RefObject<HTMLDivElement | null>, pillRef: RefObject
       if (finger !== -1) e.preventDefault()
     }
     const onScroll = () => {
-      if (!now) return
+      if (!now) { readAncestorScale(); return }
       page.stale = true
       again()
     }
@@ -497,8 +514,8 @@ function Bar<T extends string>({ items, value, surface, lens, tint, blur, optics
       ref={host}
       aria-label={label}
       data-glass-host=""
-      className={`relative isolate flex h-[62px] w-full touch-pan-y rounded-full text-neutral-900 ring-1 ring-inset select-none [-webkit-tap-highlight-color:transparent] dark:text-white ${solid ? 'bg-white shadow-[0_8px_28px_rgba(0,0,0,0.14)] ring-black/[0.06] dark:bg-neutral-900 dark:ring-white/10' : 'bg-white/70 ring-transparent backdrop-blur-md dark:bg-neutral-900/70 dark:ring-transparent data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'}`}
-      style={{ padding: `4px ${ROW_IN}px` }}
+      className={`relative isolate flex h-[56px] w-full touch-pan-y rounded-full text-neutral-900 ring-1 ring-inset select-none [-webkit-tap-highlight-color:transparent] dark:text-white ${solid ? 'bg-white shadow-[0_8px_28px_rgba(0,0,0,0.14)] ring-black/[0.06] dark:bg-neutral-900 dark:ring-white/10' : 'bg-white/70 ring-transparent backdrop-blur-md dark:bg-neutral-900/70 dark:ring-transparent data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'}`}
+      style={{ padding: `3px ${ROW_IN}px` }}
     >
       {/* The glass layer must be the host's first child. Solid bars skip it
           entirely: zero WebGL/snapshot work while resting or scrolling. */}
@@ -520,7 +537,7 @@ function Bar<T extends string>({ items, value, surface, lens, tint, blur, optics
             item.value === value ? 'text-[color:var(--tab-bar-accent,#0055b3)] dark:text-[color:var(--tab-bar-accent,#7ac0ff)] [[data-glass-moving]_&]:text-inherit' : ''
           }`}
         >
-          <span aria-hidden className="grid size-7 shrink-0 place-items-center [&>*]:size-full">
+          <span aria-hidden className="grid size-[22px] shrink-0 place-items-center">
             {item.icon}
           </span>
           <span className="max-w-full truncate">{item.label}</span>
@@ -544,7 +561,7 @@ export function GlassTabBar<T extends string>({ items, value, defaultValue, onVa
       {({ value: chosen }) => (
         <>
           {children}
-          <div className={`max-w-full ${className}`} style={{ width: items.length * 86 + 2 * ROW_IN, ...style }}>
+          <div className={`max-w-full ${className}`} style={{ width: items.length * 78 + 2 * ROW_IN, ...style }}>
             <Bar items={items} value={chosen} {...bar} />
           </div>
         </>

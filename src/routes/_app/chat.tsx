@@ -35,13 +35,7 @@ import { toast } from "@/lib/toast";
 import { dissolveElement } from "@/lib/dissolve-particles";
 import { optimizeImageForUpload } from "@/lib/image-optimizer";
 import { safeFetchJson } from "@/lib/safe-fetch";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { useTranslation } from "@/lib/strings";
 
 export const Route = createFileRoute("/_app/chat")({ component: ChatPage });
@@ -301,6 +295,7 @@ export function ChatPage() {
   const [sending, setSending] = useState(false);
   const [optimisticMessages, setOptimisticMessages] = useState<Message[]>([]);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [clearOrigin, setClearOrigin] = useState<GlassGrowOrigin>(null);
   const [showLimitModal, setShowLimitModal] = useState(false);
   const [usageLimit, setUsageLimit] = useState<{ count: number; limit: number }>({
     count: 0,
@@ -802,7 +797,11 @@ export function ChatPage() {
               size="md"
               pull={false}
               className="grid! size-10! shrink-0 place-items-center gap-0! p-0!"
-              onClick={() => setShowClearConfirm(true)}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setClearOrigin({ left: r.left, top: r.top, width: r.width, height: r.height });
+                setShowClearConfirm(true);
+              }}
               title={t("chat.clearChat")}
               aria-label={t("chat.clearChat")}
               icon={<RotateCcw className="block size-[18px]!" />}
@@ -1064,79 +1063,97 @@ export function ChatPage() {
         </div>
       )}
 
-      {/* Clear Chat Confirmation Modal */}
-      <Dialog open={showClearConfirm} onOpenChange={setShowClearConfirm}>
-        <DialogContent variant="info" className="max-w-xs w-[calc(100vw-2.5rem)] rounded-[32px] sm:rounded-[32px] p-6 text-black text-center">
-          <DialogHeader className="sr-only">
-            <DialogTitle>{t("chat.clearChatTitle")}</DialogTitle>
-            <DialogDescription>{t("chat.clearChatDesc")}</DialogDescription>
-          </DialogHeader>
-
-          <div className="size-14 rounded-full bg-destructive/15 border border-destructive/15 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-destructive flex items-center justify-center mx-auto mb-1 animate-in zoom-in-75 duration-300">
-            <Trash2 className="size-6" />
+      {/* Limpar Histórico: MESMO modal/classe do Sair da Conta (Perfil) —
+          GlassGrowModal variant="info", nasce do botão em vidro líquido. */}
+      <GlassGrowModal
+        variant="info"
+        open={showClearConfirm}
+        onClose={() => setShowClearConfirm(false)}
+        origin={clearOrigin}
+        ariaLabel={t("chat.clearChatTitle")}
+        closeLabel={t("common.close")}
+        panelClassName="max-w-sm rounded-[28px]"
+        contentClassName="rounded-[28px] p-6"
+      >
+        {(requestClose) => (
+          <div className="space-y-4">
+            <div className="space-y-3">
+              <div className="size-12 rounded-2xl bg-destructive/10 flex items-center justify-center text-destructive mx-auto">
+                <Trash2 className="size-6" />
+              </div>
+              <h2 className="ios-title text-center text-black">
+                {t("chat.clearChatTitle")}
+              </h2>
+              <p className="text-center text-sm text-black/55">
+                {t("chat.clearChatDesc")}
+              </p>
+            </div>
+            <div className="flex flex-row gap-3 pt-2 sm:justify-center">
+              <GlassButton
+                size="lg"
+                className="flex-1 text-[15px] text-black"
+                onClick={requestClose}
+              >
+                {t("common.cancel")}
+              </GlassButton>
+              <GlassButton
+                material="tinted"
+                size="lg"
+                className="flex-1 bg-destructive text-[15px] text-white"
+                onClick={handleClearHistory}
+              >
+                {t("chat.clearConfirmBtn")}
+              </GlassButton>
+            </div>
           </div>
+        )}
+      </GlassGrowModal>
 
-          <h3 className="text-[17px] font-bold tracking-tight">{t("chat.clearChatTitle")}</h3>
-          <p className="text-[13px] text-black/55 mt-1 leading-relaxed">
-            {t("chat.clearChatDesc")}
-          </p>
-
-          <div className="grid grid-cols-2 gap-2.5 mt-5">
-            <GlassButton size="lg" className="w-full" onClick={() => setShowClearConfirm(false)}>
-              {t("common.cancel")}
-            </GlassButton>
-            <GlassButton
-              material="tinted"
-              size="lg"
-              className="w-full bg-destructive text-white"
-              onClick={handleClearHistory}
-            >
-              {t("chat.clearConfirmBtn")}
-            </GlassButton>
+      {/* Limite atingido: mesmo GlassGrowModal variant="info" do Sair. */}
+      <GlassGrowModal
+        variant="info"
+        open={showLimitModal}
+        onClose={() => setShowLimitModal(false)}
+        ariaLabel={t("chat.limitReachedTitle")}
+        closeLabel={t("common.close")}
+        panelClassName="max-w-sm rounded-[28px]"
+        contentClassName="rounded-[28px] p-6"
+      >
+        {(requestClose) => (
+          <div className="space-y-4">
+            <div className="space-y-3">
+              <div className="size-12 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mx-auto">
+                <Zap className="size-6" />
+              </div>
+              <h2 className="ios-title text-center text-black">
+                {t("chat.limitReachedTitle")}
+              </h2>
+              <p className="text-center text-sm text-black/55">
+                {t("chat.limitReachedDesc", { limit: usageLimit.limit })}
+              </p>
+            </div>
+            <div className="flex flex-col gap-3 pt-2">
+              <GlassButton
+                asChild
+                material="tinted"
+                size="lg"
+                icon={<Crown className="size-4" />}
+                iconPosition="start"
+                className="w-full bg-primary text-[15px] text-white"
+              >
+                <Link to="/premium">{t("chat.upgradeUnlimited")}</Link>
+              </GlassButton>
+              <GlassButton
+                size="lg"
+                className="w-full text-[15px] text-black"
+                onClick={requestClose}
+              >
+                {t("chat.understood")}
+              </GlassButton>
+            </div>
           </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Usage Limit Modal */}
-      <Dialog open={showLimitModal} onOpenChange={setShowLimitModal}>
-        <DialogContent variant="info" className="max-w-xs w-[calc(100vw-2.5rem)] rounded-[32px] sm:rounded-[32px] p-6 text-black text-center">
-          <DialogHeader className="sr-only">
-            <DialogTitle>{t("chat.limitReachedTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("chat.limitReachedDesc", { limit: usageLimit.limit })}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="size-14 rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-black flex items-center justify-center mx-auto mb-1 animate-in zoom-in-75 duration-300">
-            <Zap className="size-6" />
-          </div>
-
-          <h3 className="text-[17px] font-bold tracking-tight">{t("chat.limitReachedTitle")}</h3>
-          <p className="text-[13px] text-black/55 mt-1 leading-relaxed">
-            {t("chat.limitReachedDesc", { limit: usageLimit.limit })}
-          </p>
-
-          <div className="space-y-2.5 mt-5">
-            <GlassButton
-              asChild
-              material="tinted"
-              size="lg"
-              icon={<Crown className="size-4" />}
-              iconPosition="start"
-              className="w-full bg-primary text-white text-[15px]"
-            >
-              <Link to="/premium">{t("chat.upgradeUnlimited")}</Link>
-            </GlassButton>
-            <GlassButton
-              size="lg"
-              className="w-full text-[13px]"
-              onClick={() => setShowLimitModal(false)}
-            >
-              {t("chat.understood")}
-            </GlassButton>
-          </div>
-        </DialogContent>
-      </Dialog>
+        )}
+      </GlassGrowModal>
     </div>
   );
 }

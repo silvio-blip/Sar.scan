@@ -45,9 +45,9 @@ export const PULL_INTENT_MIN_MS = 110;
 // originais sincronizados com o vídeo; FUNDO (puxar p/ cima no fim) =
 // pesado/subtil. Só o fundo ficou suave.
 const MAX_STRETCH_TOP = 150;
-const DAMPING_TOP = 0.55;
+const DAMPING_TOP = 0.62;
 const MAX_STRETCH_BOTTOM = 72;
-const DAMPING_BOTTOM = 0.32;
+const DAMPING_BOTTOM = 0.42;
 const DIRECTION_LOCK_PX = 6;
 
 export function rubberBand(delta: number) {
@@ -95,8 +95,8 @@ export function useClothTransform(y: MotionValue<number>) {
 
 // Mola do tecido: subamortecida de propósito — ao largar, o pano volta,
 // passa ligeiramente do sítio e assenta com uma ondulação curta.
-export const CLOTH_SPRING = { type: "spring", stiffness: 110, damping: 24, mass: 1.2 } as const; // fundo: calma/pesada
-export const TOP_SPRING = { type: "spring", stiffness: 260, damping: 19, mass: 0.9 } as const; // topo: original
+export const CLOTH_SPRING = { type: "spring", stiffness: 90, damping: 22, mass: 1.1 } as const; // fundo: calma/pesada, retorno suave
+export const TOP_SPRING = { type: "spring", stiffness: 200, damping: 24, mass: 0.9 } as const; // topo: retorno mais suave, sem solavanco
 
 // Mãozinha da criatura — animação APROVADA na prévia (Zerox, 2026-12-25,
 // workspace/sar-scan/preview-hand/index.html), aplicada tal e qual em

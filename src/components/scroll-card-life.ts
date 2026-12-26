@@ -35,13 +35,32 @@ export function useScrollCardLife(
 
     const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
     let raf = 0;
+    // Só os cards perto do ecrã entram no frame (IntersectionObserver com
+    // margem larga): ler rect de TODOS os cards a cada frame de scroll
+    // pesava em listas longas. Longe do ecrã ficam no estado final.
+    const schedule = () => {
+      if (!raf) raf = window.requestAnimationFrame(apply);
+    };
+    const near = new Set<HTMLElement>(cards);
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) near.add(e.target as HTMLElement);
+          else near.delete(e.target as HTMLElement);
+        }
+        schedule();
+      },
+      { rootMargin: "60% 0px 60% 0px" },
+    );
+    for (const el of cards) io.observe(el);
     const apply = () => {
       raf = 0;
       const vh = window.innerHeight || 1;
+      const active = cards.filter((el) => near.has(el));
       // Leituras primeiro (lote), escritas depois: sem layout thrash.
-      const rects = cards.map((el) => el.getBoundingClientRect());
-      for (let i = 0; i < cards.length; i++) {
-        const el = cards[i];
+      const rects = active.map((el) => el.getBoundingClientRect());
+      for (let i = 0; i < active.length; i++) {
+        const el = active[i];
         const r = rects[i];
         // Longe do ecrã: estado final de entrada, sem escrever sempre.
         // Entrada: topo do card de 115% do ecrã -> 82% = progresso 0->1.
@@ -71,13 +90,11 @@ export function useScrollCardLife(
         if (el.style.opacity !== op) el.style.opacity = op;
       }
     };
-    const schedule = () => {
-      if (!raf) raf = window.requestAnimationFrame(apply);
-    };
     apply();
     window.addEventListener("scroll", schedule, { passive: true, capture: true });
     window.addEventListener("resize", schedule, { passive: true });
     return () => {
+      io.disconnect();
       window.removeEventListener("scroll", schedule, { capture: true });
       window.removeEventListener("resize", schedule);
       if (raf) window.cancelAnimationFrame(raf);

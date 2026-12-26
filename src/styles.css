@@ -160,9 +160,12 @@
   /* Modal rápido "info" (Dialog): líquido transparente partilhado —
      translúcido com blur/saturação plenos, nunca fundo opaco. */
   .modal-liquid {
-    background: linear-gradient(160deg, oklch(1 0 0 / 38%), oklch(1 0 0 / 22%));
-    backdrop-filter: blur(20px) saturate(175%);
-    -webkit-backdrop-filter: blur(20px) saturate(175%);
+    /* Véu suficiente para ler sobre qualquer fundo (mensagens escuras do
+       chat liam-se através do modal a 38%): continua líquido/translúcido
+       com blur forte, mas o texto fica nítido. */
+    background: linear-gradient(160deg, oklch(1 0 0 / 80%), oklch(1 0 0 / 68%));
+    backdrop-filter: blur(24px) saturate(165%);
+    -webkit-backdrop-filter: blur(24px) saturate(165%);
     border: none;
     box-shadow: 0 18px 44px oklch(0 0 0 / 10%), inset 0 -14px 24px -18px oklch(0 0 0 / 20%);
     color-scheme: light;
@@ -413,10 +416,14 @@
 /* Modal "info": líquido transparente — sem véu, vê-se a superfície
    WebGL da biblioteca e a página refratada atrás. */
 .glass-grow-content[data-variant="info"] {
-  background: transparent;
+  /* Líquido com véu leve: sem ele o conteúdo atrás lia-se dentro do
+     modal (mesmo defeito do Limpar Histórico no chat). */
+  background: linear-gradient(160deg, rgb(255 255 255 / 58%), rgb(255 255 255 / 44%));
 }
 [data-glass-off] .glass-grow-content[data-variant="info"] {
-  background: linear-gradient(160deg, oklch(1 0 0 / 38%), oklch(1 0 0 / 22%));
+  background: linear-gradient(160deg, oklch(1 0 0 / 80%), oklch(1 0 0 / 68%));
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  backdrop-filter: blur(24px) saturate(165%);
 }
 [data-glass-popup] > .glass-grow-content {
   box-shadow:
