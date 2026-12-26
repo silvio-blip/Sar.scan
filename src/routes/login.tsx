@@ -3,6 +3,7 @@ import React, { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { signInWithProvider, type SocialProvider } from "@/lib/oauth";
+import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { Loader2, Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { motion, AnimatePresence } from "motion/react";
@@ -173,22 +174,9 @@ function LoginPage() {
         {/* Só dois botões principais: Google e Microsoft.
             "Continuar com e-mail" é apenas texto clicável, abaixo deles. */}
         <div className="flex w-full max-w-sm flex-col items-center">
-          <motion.button
-            type="button"
-            initial={{ opacity: 0, y: 26 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.85, ease: [0.22, 1, 0.36, 1] }}
-            onClick={() => onSocial("google")}
-            disabled={socialLoading !== null}
-            className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60"
-          >
-            {socialLoading === "google" ? (
-              <Loader2 className="size-5 animate-spin" />
-            ) : (
-              <GoogleIcon />
-            )}
-            {t("auth.continueWithGoogle")}
-          </motion.button>
+          <motion.div initial={{ opacity: 0, y: 26 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, delay: 0.85, ease: [0.22, 1, 0.36, 1] }} className="w-full">
+            <GoogleSignInButton label={t("auth.continueWithGoogle")} onError={(m) => toast.error(m)} />
+          </motion.div>
 
           <motion.button
             type="button"

@@ -46,6 +46,10 @@ type Props = {
   /** Superfície visível: fundo de vidro CSS, altura máxima e scroll. */
   contentClassName?: string;
   /** X de fechar do próprio modal (desligar se o conteúdo já traz o seu). */
+  /** Dois tipos de modal (Zerox): "food" = alimentos, véu claro fosco
+   *  para texto/macros nítidos sobre qualquer fundo; "info" = informação
+   *  rápida (sair, apagar, confirmar), líquido transparente sem véu opaco. */
+  variant?: "food" | "info";
   showClose?: boolean;
   /** X por cima/fora do topo do modal (mesma posição horizontal), não dentro. */
   closeOutside?: boolean;
@@ -81,6 +85,7 @@ export function GlassGrowModal({
   closeLabel,
   panelClassName = "max-w-sm rounded-[32px]",
   contentClassName = "",
+  variant = "food",
   showClose = true,
   closeOutside = false,
   children,
@@ -239,27 +244,13 @@ export function GlassGrowModal({
   // (mesmo retângulo, camada acima) e sobe de baixo para cima.
   const seed = effectiveOrigin;
 
-  // Painel ancorado na direção do card: desloca-se uma fração do caminho
-  // até ele (com teto), para a abertura ler-se como sair do card para
-  // cima/para o menu, em vez de uma forma atirada através do ecrã.
-  const clampShift = (v: number, max: number) =>
-    Math.max(-max, Math.min(max, v));
-  const panelShift =
-    seed && typeof window !== "undefined"
-      ? {
-          // Enquadrado no ecrã: deslocamento pequeno em direção ao card,
-          // nunca empurra o painel/X para fora (card em baixo na inicial
-          // atirava o modal para lá do fundo — parecia vir de trás).
-          x: clampShift(
-            (seed.left + seed.width / 2 - window.innerWidth / 2) * 0.18,
-            16,
-          ),
-          y: clampShift(
-            (seed.top + seed.height / 2 - window.innerHeight / 2) * 0.16 - 10,
-            30,
-          ),
-        }
-      : { x: 0, y: 0 };
+  // Painel EXATAMENTE centrado (Zerox, igual à Busca): sem deslocamento
+  // em direção ao card. Os cards de sugestão da inicial são quadrados
+  // em 2 colunas, longe do centro, e o shift antigo (até 16px/30px)
+  // deixava o modal encostado ao canto; na Busca a linha é largura
+  // total/centrada, por isso lá parecia certo. O grow continua a nascer
+  // do seed = card exato clicado e a fechar de volta para ele.
+  const panelShift = { x: 0, y: 0 };
   // Conteúdo entra vindo do lado do card (de baixo se o card está em baixo).
   const contentFromY = seed && typeof window !== "undefined" ? Math.max(-160, Math.min(220, seed.top + seed.height / 2 - window.innerHeight / 2)) : 60;
 
@@ -308,7 +299,7 @@ export function GlassGrowModal({
         data-glass-skip=""
         aria-label={closeLabel}
         onClick={requestClose}
-        className={`absolute inset-0 z-0 bg-black/[0.45] transition-opacity duration-200 will-change-[opacity] motion-reduce:transition-none ${
+        className={`absolute inset-0 z-0 ${variant === "info" ? "bg-black/25" : "bg-black/[0.45]"} transition-opacity duration-200 will-change-[opacity] motion-reduce:transition-none ${
           shown ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -367,7 +358,8 @@ export function GlassGrowModal({
         <div
           data-glass-list-root=""
           data-glass-list=""
-          className={`glass-grow-content relative min-h-0 overflow-y-auto overscroll-contain border-0 bg-transparent ${contentClassName}`}
+          data-variant={variant}
+          className={`glass-grow-content no-scrollbar relative min-h-0 overflow-y-auto overscroll-contain border-0 bg-transparent ${contentClassName}`}
           style={{ borderRadius: "inherit" }}
         >
           <div className="glass-grow-inner" data-in="true" data-phase={effectivePhase}>

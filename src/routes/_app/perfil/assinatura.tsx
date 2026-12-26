@@ -464,7 +464,7 @@ export function AssinaturaPage() {
 
       {/* Diálogo de Confirmação de Cancelamento */}
       <Dialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
-        <DialogContent className="glass-strong w-[calc(100vw-2.5rem)] max-w-[400px] rounded-[28px] p-6 text-neutral-900 shadow-2xl sm:rounded-[28px]">
+        <DialogContent variant="info" className="w-[calc(100vw-2.5rem)] max-w-[400px] rounded-[28px] p-6 text-neutral-900 shadow-2xl sm:rounded-[28px]">
           <DialogHeader className="space-y-3">
             <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-destructive/10 text-destructive">
               <AlertTriangle className="size-7" />

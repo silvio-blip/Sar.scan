@@ -1119,7 +1119,7 @@ export function ScannerPage() {
                 <div
                   key={i}
                   aria-hidden
-                  className="glass-card flex aspect-[4/5] w-full flex-col gap-3 rounded-[26px]! p-4"
+                  className="glass-card suggestion-card flex w-full flex-col gap-3 rounded-[26px]! p-3"
                   style={{ opacity: 1 - i * 0.13 }}
                 >
                   <div className="size-13 shrink-0 skeleton-pulse rounded-[18px] bg-black/[0.12]" />
@@ -1137,7 +1137,7 @@ export function ScannerPage() {
                     type="button"
                     style={{ ["--card-delay" as string]: `${Math.min(i, 6) * 12}ms`, contain: "layout paint style" }}
                     onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPickedOrigin({ left: r.left, top: r.top, width: r.width, height: r.height }); setPicked(f); }}
-                    className="scroll-card-in glass-card group relative flex aspect-[4/5] w-full flex-col overflow-hidden rounded-[26px]! p-3 text-left active:scale-[.97]"
+                    data-glass-skip className="scroll-card-in glass-card suggestion-card group relative flex w-full flex-col overflow-hidden rounded-[26px]! p-3 text-left active:scale-[.97]"
                   >
                     {/* brilho a atravessar continuamente enquanto não clica */}
                     <span
@@ -1150,7 +1150,7 @@ export function ScannerPage() {
                     <span className="relative block aspect-[16/10] w-full shrink-0 overflow-hidden rounded-[18px] bg-gradient-to-br from-primary/[0.14] to-black/[0.05] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.35)]">
                       <FoodImage src={f.foto_url} alt={displayName} foodName={f.nome} className="absolute inset-0 h-full w-full" textSizeClass="text-4xl" />
                     </span>
-                    <span className="mt-2.5 min-w-0 flex-1">
+                    <span className="mt-2.5 min-w-0">
                       <span className="block truncate text-[15px] leading-tight font-semibold tracking-tight text-black">
                         {displayName}
                       </span>

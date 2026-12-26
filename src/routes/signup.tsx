@@ -3,6 +3,7 @@ import React, { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { signInWithProvider, type SocialProvider } from "@/lib/oauth";
+import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { Loader2, Mail, Lock, User, Eye, EyeOff } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { motion } from "motion/react";
@@ -318,15 +319,7 @@ function SignupPage() {
             transition={{ duration: 0.55, delay: 1.2, ease: EASE }}
             className="mt-4 flex items-center justify-center gap-4"
           >
-            <button
-              type="button"
-              aria-label={t("auth.continueWithGoogle")}
-              onClick={() => onSocial("google")}
-              disabled={socialLoading !== null}
-              className="flex size-14 items-center justify-center rounded-full bg-white transition active:scale-95 disabled:opacity-60"
-            >
-              {socialLoading === "google" ? <Loader2 className="size-6 animate-spin text-black" /> : <GoogleIcon />}
-            </button>
+            <GoogleSignInButton iconOnly label={t("auth.continueWithGoogle")} onError={(m) => toast.error(m)} />
             <button
               type="button"
               aria-label={t("auth.continueWithMicrosoft")}

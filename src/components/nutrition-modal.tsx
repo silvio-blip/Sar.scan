@@ -220,6 +220,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
   // há card clicado, vem do scan) e fecha encolhendo; assentado é vidro CSS.
   return (
     <GlassGrowModal
+      variant="food"
       open={!!food}
       origin={origin}
       closeOutside

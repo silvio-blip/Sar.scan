@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate, Navigate } from "@tanstack/react-router";
+import { GlassLens } from "@/components/liquid-glass/glass-lens";
 import React, { useState, type FormEvent, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
@@ -315,10 +316,11 @@ function OnboardingPage() {
                   arrastar muda de objetivo, soltar encaixa */}
               <div
                 className="relative isolate space-y-2"
+                data-glass-host=""
                 role="radiogroup"
                 aria-label={t("onboarding.objectiveTitle")}
-               
               >
+                <GlassLens value={objetivo} />
                                 {objetivos.map(({ id, label, desc, Icon }) => {
                   const active = objetivo === id;
                   return (
@@ -338,11 +340,11 @@ function OnboardingPage() {
                         <span
                           aria-hidden
                           data-glass-highlight=""
-                          className="absolute inset-0 rounded-[22px] bg-primary/10"
+                          className="absolute inset-0 rounded-[22px] bg-primary/10 [[data-glass-moving]_&]:opacity-0"
                         />
                       )}
                       <div
-                        className={`relative z-20 size-11 rounded-2xl flex items-center justify-center transition-colors shrink-0 ${
+                        className={`relative z-20 size-11 rounded-2xl flex items-center justify-center  shrink-0 ${
                           active
                             ? "bg-primary text-primary-foreground shadow-sm"
                             : "bg-card text-muted-foreground border border-border/40"
@@ -363,7 +365,7 @@ function OnboardingPage() {
                         </div>
                       </div>
                       <div
-                        className={`relative z-20 size-5 rounded-full border flex items-center justify-center transition-colors ${
+                        className={`relative z-20 size-5 rounded-full border flex items-center justify-center  ${
                           active
                             ? "border-primary bg-primary text-primary-foreground"
                             : "border-border/80 bg-card"

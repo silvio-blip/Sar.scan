@@ -225,13 +225,14 @@ export function PerfilPage() {
       {/* Dialog Sair: nasce do botão Sair em vidro líquido (grow da
           biblioteca) e encolhe de volta ao fechar. */}
       <GlassGrowModal
+        variant="info"
         open={showSignOutDialog}
         onClose={() => setShowSignOutDialog(false)}
         origin={signOutOrigin}
         ariaLabel={t("auth.logoutConfirmTitle")}
         closeLabel={t("common.close")}
         panelClassName="max-w-sm rounded-[28px]"
-        contentClassName="glass-card rounded-[28px] p-6"
+        contentClassName="rounded-[28px] p-6"
       >
         {(requestClose) => (
           <div className="space-y-4">

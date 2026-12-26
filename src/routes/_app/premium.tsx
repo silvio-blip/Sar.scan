@@ -1065,7 +1065,7 @@ export function PremiumPage() {
       </div>
 
       <Dialog open={!!confirmingPlan} onOpenChange={(open) => !open && setConfirmingPlan(null)}>
-        <DialogContent className="glass-strong w-[calc(100vw-2.5rem)] max-w-[400px] overflow-hidden rounded-[28px] p-0 text-neutral-900 shadow-2xl sm:rounded-[28px]">
+        <DialogContent variant="info" className="w-[calc(100vw-2.5rem)] max-w-[400px] overflow-hidden rounded-[28px] p-0 text-neutral-900 shadow-2xl sm:rounded-[28px]">
           <DialogHeader className="sr-only">
             <DialogTitle>{t("shop.trialModalTitle")}</DialogTitle>
           </DialogHeader>
@@ -1152,7 +1152,7 @@ export function PremiumPage() {
       </Dialog>
 
       <Dialog open={showSuccessModal} onOpenChange={setShowSuccessModal}>
-        <DialogContent className="glass-strong w-[calc(100vw-2.5rem)] max-w-[400px] overflow-hidden rounded-[28px] p-0 text-neutral-900 shadow-2xl sm:rounded-[28px]">
+        <DialogContent variant="info" className="w-[calc(100vw-2.5rem)] max-w-[400px] overflow-hidden rounded-[28px] p-0 text-neutral-900 shadow-2xl sm:rounded-[28px]">
           <DialogHeader className="sr-only">
             <DialogTitle>{t("shop.successTitle")}</DialogTitle>
           </DialogHeader>
@@ -1258,7 +1258,7 @@ export function PremiumPage() {
       </Dialog>
 
       <Dialog open={showCancelModal} onOpenChange={setShowCancelModal}>
-        <DialogContent className="glass-strong w-[calc(100vw-2.5rem)] max-w-[400px] overflow-hidden rounded-[28px] p-0 text-neutral-900 shadow-2xl sm:rounded-[28px]">
+        <DialogContent variant="info" className="w-[calc(100vw-2.5rem)] max-w-[400px] overflow-hidden rounded-[28px] p-0 text-neutral-900 shadow-2xl sm:rounded-[28px]">
           <DialogHeader className="sr-only">
             <DialogTitle>{t("shop.paymentIncomplete")}</DialogTitle>
           </DialogHeader>

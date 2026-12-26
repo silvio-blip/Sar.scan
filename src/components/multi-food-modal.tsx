@@ -137,6 +137,7 @@ export function MultiFoodModal({
   // scan, sem card clicado) e fecha encolhendo; assentado é vidro CSS.
   return (
     <GlassGrowModal
+      variant="food"
       open={!!items}
       onClose={handleClose}
       onRequestClose={() => {

@@ -531,7 +531,7 @@ function AdminPage() {
       <AnimatePresence>
         {rewardFor && (
           <Dialog open={!!rewardFor} onOpenChange={(o) => !o && setRewardFor(null)}>
-            <DialogContent className="bg-card border-border/50 rounded-[32px] max-w-[92vw] sm:max-w-sm p-6 shadow-2xl">
+            <DialogContent variant="info" className="border-border/50 rounded-[32px] max-w-[92vw] sm:max-w-sm p-6 shadow-2xl">
               <DialogHeader className="text-left">
                 <DialogTitle className="flex items-center gap-2 text-primary font-display font-black text-lg">
                   <Gift className="size-5.5 text-accent stroke-[2]" /> Enviar Recompensa

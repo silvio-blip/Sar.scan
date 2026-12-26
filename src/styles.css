@@ -148,6 +148,18 @@
     box-shadow: 0 12px 34px oklch(0 0 0 / 7%);
     transform: translateZ(0);
   }
+  /* Modal rápido "info" (Dialog): líquido transparente partilhado —
+     translúcido com blur/saturação plenos, nunca fundo opaco. */
+  .modal-liquid {
+    background: linear-gradient(160deg, oklch(1 0 0 / 38%), oklch(1 0 0 / 22%));
+    backdrop-filter: blur(20px) saturate(175%);
+    -webkit-backdrop-filter: blur(20px) saturate(175%);
+    border: none;
+    box-shadow: 0 18px 44px oklch(0 0 0 / 10%), inset 0 -14px 24px -18px oklch(0 0 0 / 20%);
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
   .glow-soft {
     box-shadow: var(--glow);
   }
@@ -391,6 +403,14 @@
 }
 /* Espessura do líquido: luz na borda de cima e sombra interior em baixo/
    lados — sensação de vidro grosso 3D sobre o fundo desfocado. */
+/* Modal "info": líquido transparente — sem véu, vê-se a superfície
+   WebGL da biblioteca e a página refratada atrás. */
+.glass-grow-content[data-variant="info"] {
+  background: transparent;
+}
+[data-glass-off] .glass-grow-content[data-variant="info"] {
+  background: linear-gradient(160deg, oklch(1 0 0 / 38%), oklch(1 0 0 / 22%));
+}
 [data-glass-popup] > .glass-grow-content {
   box-shadow:
     inset 0 -22px 30px -20px rgb(0 0 0 / 22%),
@@ -457,6 +477,24 @@
 
 /* Sugestões (inicial): tag Liquid com texto a passar + brilho contínuo.
    Só transform (compositor) — fluido mesmo em dispositivo fraco. */
+/* Card Sugestões: tamanho exato do conteúdo (sem aspect fixo) + vidro
+   forte nas bordas — rim refratado em gradiente, highlight superior e
+   sombra interna inferior (espessura), sem instâncias WebGL. */
+.suggestion-card {
+  box-shadow: 0 14px 34px oklch(0 0 0 / 10%), inset 0 1.5px 0 oklch(1 0 0 / 95%),
+    inset 0 -14px 22px -14px oklch(0.36 0.05 135 / 45%),
+    inset 1.5px 0 0 oklch(1 0 0 / 70%), inset -1.5px 0 0 oklch(0.36 0.05 135 / 22%);
+  backdrop-filter: blur(14px) saturate(185%);
+  -webkit-backdrop-filter: blur(14px) saturate(185%);
+}
+.suggestion-card::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  padding: 1.5px; pointer-events: none; z-index: 20;
+  background: linear-gradient(140deg, oklch(1 0 0 / 95%), oklch(1 0 0 / 8%) 32%,
+    oklch(0.55 0.12 145 / 45%) 62%, oklch(1 0 0 / 85%));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
 .suggestion-marquee {
   display: inline-flex;
   width: max-content;

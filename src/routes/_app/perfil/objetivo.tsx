@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { GlassLens } from "@/components/liquid-glass/glass-lens";
 import { sweepSuccess } from "@/lib/sweep-success";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
@@ -77,10 +78,11 @@ export function ObjetivoEditor({
           e não cabia ícone + descrição + check). */}
       <div
         className="relative isolate space-y-2.5"
+        data-glass-host=""
         role="radiogroup"
         aria-label={t("profile.objective")}
-       
       >
+        <GlassLens value={objetivo} />
                 {objs.map(({ id, label, sub, Icon }) => {
           const active = objetivo === id;
           return (
@@ -100,11 +102,11 @@ export function ObjetivoEditor({
                 <span
                   aria-hidden
                   data-glass-highlight=""
-                  className="absolute inset-0 rounded-[22px] bg-primary/[0.08]"
+                  className="absolute inset-0 rounded-[22px] bg-primary/[0.08] [[data-glass-moving]_&]:opacity-0"
                 />
               )}
               <div
-                className={`relative z-20 flex size-11 shrink-0 items-center justify-center rounded-[14px] transition-colors ${
+                className={`relative z-20 flex size-11 shrink-0 items-center justify-center rounded-[14px]  ${
                   active ? "bg-primary text-primary-foreground" : "bg-primary/[0.08] text-primary"
                 }`}
               >
@@ -115,7 +117,7 @@ export function ObjetivoEditor({
                 <div className="mt-0.5 text-[13px] leading-snug text-black/55">{sub}</div>
               </div>
               <div
-                className={`relative z-20 flex size-6 shrink-0 items-center justify-center rounded-full transition-colors ${
+                className={`relative z-20 flex size-6 shrink-0 items-center justify-center rounded-full  ${
                   active
                     ? "bg-primary text-primary-foreground"
                     : "border-2 border-black/15 text-transparent"

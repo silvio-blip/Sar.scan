@@ -268,6 +268,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
 
   return (
     <GlassGrowModal
+      variant="food"
       open={!!food}
       onClose={onClose}
       onRequestClose={stopSpeech}

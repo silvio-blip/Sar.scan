@@ -1066,7 +1066,7 @@ export function ChatPage() {
 
       {/* Clear Chat Confirmation Modal */}
       <Dialog open={showClearConfirm} onOpenChange={setShowClearConfirm}>
-        <DialogContent className="max-w-xs w-[calc(100vw-2.5rem)] glass-strong rounded-[32px] sm:rounded-[32px] p-6 text-black text-center">
+        <DialogContent variant="info" className="max-w-xs w-[calc(100vw-2.5rem)] rounded-[32px] sm:rounded-[32px] p-6 text-black text-center">
           <DialogHeader className="sr-only">
             <DialogTitle>{t("chat.clearChatTitle")}</DialogTitle>
             <DialogDescription>{t("chat.clearChatDesc")}</DialogDescription>
@@ -1099,7 +1099,7 @@ export function ChatPage() {
 
       {/* Usage Limit Modal */}
       <Dialog open={showLimitModal} onOpenChange={setShowLimitModal}>
-        <DialogContent className="max-w-xs w-[calc(100vw-2.5rem)] glass-strong rounded-[32px] sm:rounded-[32px] p-6 text-black text-center">
+        <DialogContent variant="info" className="max-w-xs w-[calc(100vw-2.5rem)] rounded-[32px] sm:rounded-[32px] p-6 text-black text-center">
           <DialogHeader className="sr-only">
             <DialogTitle>{t("chat.limitReachedTitle")}</DialogTitle>
             <DialogDescription>

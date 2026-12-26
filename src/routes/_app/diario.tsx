@@ -486,6 +486,7 @@ export function DiarioPage() {
       {/* Mesmo modal/classe da Busca: GlassGrowModal líquido a nascer do
           card clicado, X por cima do topo. */}
       <GlassGrowModal
+        variant="food"
         open={!!open}
         origin={openOrigin}
         closeOutside
@@ -580,7 +581,7 @@ export function DiarioPage() {
             </div>
           )}
       </GlassGrowModal>
-      <GlassGrowModal open={confirmDelete} origin={openOrigin} ariaLabel={t("diario.deleteConfirm")} closeLabel={t("common.close")} onClose={() => setConfirmDelete(false)} contentClassName="p-6 text-black text-center">
+      <GlassGrowModal variant="info" open={confirmDelete} origin={openOrigin} ariaLabel={t("diario.deleteConfirm")} closeLabel={t("common.close")} onClose={() => setConfirmDelete(false)} contentClassName="p-6 text-black text-center">
         <h2 className="ios-title text-black">{t("diario.deleteConfirm")}</h2>
         <p className="mt-2 text-sm text-black/60">{t("diario.deletePrompt")}</p>
         <div className="mt-5 flex flex-col gap-2.5">
