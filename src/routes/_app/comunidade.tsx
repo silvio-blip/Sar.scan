@@ -26,6 +26,7 @@ import {
   type PrivacySettings,
 } from "@/components/community-map";
 import { apiAuthHeaders } from "@/lib/api-auth";
+import { CommunitySyncGesture } from "@/components/device-sync";
 import { getApiUrl } from "@/lib/utils";
 import { toPerson, type Person } from "@/lib/community-person";
 // Painéis lazy: abrir o mapa não faz parse de Amigos/Mensagens/Corridas
@@ -226,6 +227,8 @@ function ComunidadePage() {
     // data-no-swipe: arrastar para o lado NUNCA muda de aba aqui dentro
     // (mapa, amigos, mensagens, corridas) — gestos só do conteúdo.
     <div className="space-y-4 pb-8" data-no-swipe="true">
+      {/* Sync dispositivos: 4 dedos / NFC em qualquer aba da Comunidade */}
+      {myId ? <CommunitySyncGesture myId={myId} /> : null}
       {/* Sem cabeçalho Comunidade/Privacidade no topo (Zerox): a barra
           inferior já diz onde estamos; privacidade vive dentro do mapa. */}
 

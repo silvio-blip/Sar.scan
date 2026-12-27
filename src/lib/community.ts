@@ -960,6 +960,17 @@ export async function sendMessage(
 ): Promise<SendMessageResult> {
   const trimmed = text.trim();
   if (!trimmed) throw new CommunityError("Mensagem vazia.");
+  // Offline: guarda local + fila; envia sozinha quando a internet voltar.
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    const tempSeq = -Date.now();
+    await saveLocalMessage({ conversationId, seq: tempSeq, senderId: myId, text: trimmed, createdAt: new Date().toISOString(), mine: true, deleted: false }).catch(() => undefined);
+    try {
+      const q = JSON.parse(localStorage.getItem("sar-offline-queue") || "[]");
+      q.push({ myId, conversationId, memberIds, text: trimmed, tempSeq });
+      localStorage.setItem("sar-offline-queue", JSON.stringify(q));
+    } catch { /* sem storage */ }
+    return { seq: tempSeq, deliveredTo: [], noKeyFor: [] };
+  }
 
   const { data: seqData, error: seqError } = await db.rpc("next_message_seq", {
     p_conversation_id: conversationId,
@@ -2156,3 +2167,21 @@ export const listFriends = (myId: string) => withSessionRetry(() => listFriendsI
 export const listMyConversations = (myId: string) => withSessionRetry(() => listMyConversationsInner(myId));
 export const getOrCreateDirectConversation = (myId: string, peerId: string) =>
   withSessionRetry(() => getOrCreateDirectConversationInner(myId, peerId));
+
+/** Fila offline: reenvia mensagens em espera quando a internet volta. */
+export async function flushOfflineQueue(): Promise<number> {
+  let q: { myId: string; conversationId: string; memberIds: string[]; text: string; tempSeq: number }[] = [];
+  try { q = JSON.parse(localStorage.getItem("sar-offline-queue") || "[]"); } catch { return 0; }
+  if (!q.length || !navigator.onLine) return 0;
+  const rest = [];
+  let sent = 0;
+  for (const item of q) {
+    try {
+      await sendMessage(item.myId, item.conversationId, item.memberIds, item.text);
+      await markLocalDeleted(item.conversationId, item.tempSeq).catch(() => undefined);
+      sent++;
+    } catch { rest.push(item); }
+  }
+  try { localStorage.setItem("sar-offline-queue", JSON.stringify(rest)); } catch { /* ok */ }
+  return sent;
+}

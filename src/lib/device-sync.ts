@@ -123,6 +123,9 @@ export class DeviceSync {
   private chunks: string[] = [];
   private iv = "";
   private bundle: SyncBundle | null = null;
+  private sentMine = false;
+  private receivedOther = false;
+  private mergedCounts = { messages: 0, conversations: 0 };
   private destroyed = false;
 
   constructor(
@@ -236,8 +239,10 @@ export class DeviceSync {
   }
 
   private async maybeTransfer() {
-    if (this.mode !== "send" || !this.confirmedMine || !this.confirmedOther)
-      return;
+    // Bidirecional: os DOIS enviam o seu pacote e fundem o do outro
+    // (união sem duplicar) — no fim os dois ficam iguais.
+    if (!this.confirmedMine || !this.confirmedOther || this.sentMine) return;
+    this.sentMine = true;
     if (!this.key || !this.conn) return;
     this.bundle = await buildBundle(this.myUserId);
     const plain = new TextEncoder().encode(JSON.stringify(this.bundle));
@@ -257,11 +262,12 @@ export class DeviceSync {
       } satisfies Msg);
       this.onState({ phase: "transferring", sent: i + 1, total });
     }
-    this.onState({
-      phase: "done",
-      messages: this.bundle.messages.length,
-      conversations: this.bundle.conversations.length,
-    });
+    this.maybeDone();
+  }
+  private maybeDone() {
+    if (this.sentMine && this.receivedOther && this.bundle) {
+      this.onState({ phase: "done", ...this.mergedCounts });
+    }
   }
 
   private async finishReceive() {
@@ -277,8 +283,9 @@ export class DeviceSync {
       this.fail("Pacote de outra conta recusado.");
       return;
     }
-    const merged = await mergeBundle(bundle);
-    this.onState({ phase: "done", ...merged });
+    this.mergedCounts = await mergeBundle(bundle);
+    this.receivedOther = true;
+    this.maybeDone();
   }
 
   destroy() {
@@ -321,4 +328,39 @@ export async function nfcRead(onPayload: (payload: string) => void): Promise<voi
       }
     }
   };
+}
+
+/** Nativo (APK): digital/palavra-passe do sistema + NFC HCE/leitor. */
+type NativeSync = {
+  authenticate?: (o: object) => Promise<{ ok?: boolean }>;
+  nfcArm?: (o: object) => Promise<unknown>;
+  nfcListen?: () => Promise<{ payload?: string }>;
+  nfcStop?: () => Promise<unknown>;
+};
+async function nativeSync(): Promise<NativeSync | null> {
+  try {
+    const { Capacitor, registerPlugin } = await import("@capacitor/core");
+    if (!Capacitor.isNativePlatform()) return null;
+    return registerPlugin<NativeSync>("CallService");
+  } catch { return null; }
+}
+export async function confirmWithDeviceCredential(): Promise<boolean | null> {
+  const n = await nativeSync();
+  if (!n?.authenticate) return null; // web: confirmação pelo código igual
+  try { return Boolean((await n.authenticate({ title: "Sincronizar dispositivos" })).ok); }
+  catch { return false; }
+}
+export async function nfcArmNative(payload: string): Promise<boolean> {
+  const n = await nativeSync();
+  if (!n?.nfcArm) return false;
+  try { await n.nfcArm({ payload }); return true; } catch { return false; }
+}
+export async function nfcListenNative(): Promise<string | null> {
+  const n = await nativeSync();
+  if (!n?.nfcListen) return null;
+  try { return (await n.nfcListen()).payload ?? null; } catch { return null; }
+}
+export async function nfcStopNative(): Promise<void> {
+  const n = await nativeSync();
+  try { await n?.nfcStop?.(); } catch { /* já parado */ }
 }

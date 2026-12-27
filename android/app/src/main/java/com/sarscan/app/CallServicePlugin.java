@@ -85,4 +85,69 @@ public class CallServicePlugin extends Plugin {
     ret.put("actions", NativeActionQueue.consume(getContext()));
     call.resolve(ret);
   }
+
+  // ---- Sincronizar dispositivos: digital/palavra-passe + NFC ----
+  private PluginCall authCall;
+  /** Confirmação do sistema (impressão digital ou palavra-passe/PIN). */
+  @PluginMethod public void authenticate(PluginCall call) {
+    android.app.KeyguardManager km = (android.app.KeyguardManager)
+      getContext().getSystemService(Context.KEYGUARD_SERVICE);
+    if (km == null || !km.isDeviceSecure()) {
+      JSObject r = new JSObject(); r.put("ok", true); call.resolve(r); return;
+    }
+    Intent i = km.createConfirmDeviceCredentialIntent(
+      call.getString("title", "Sincronizar dispositivos"),
+      "Confirma com a tua impressão digital ou palavra-passe");
+    if (i == null) { JSObject r = new JSObject(); r.put("ok", true); call.resolve(r); return; }
+    authCall = call;
+    getActivity().startActivityForResult(i, 7711);
+  }
+  @Override protected void handleOnActivityResult(int requestCode, int resultCode, Intent data) {
+    super.handleOnActivityResult(requestCode, resultCode, data);
+    if (requestCode == 7711 && authCall != null) {
+      JSObject r = new JSObject();
+      r.put("ok", resultCode == android.app.Activity.RESULT_OK);
+      authCall.resolve(r); authCall = null;
+    }
+  }
+  /** Este dispositivo passa a emitir o código de sync por NFC (HCE). */
+  @PluginMethod public void nfcArm(PluginCall call) {
+    SarNfcService.payload = call.getString("payload");
+    call.resolve();
+  }
+  private PluginCall nfcCall;
+  /** Leitor NFC ativo (qualquer aba da Comunidade): resolve com o código
+   * do outro dispositivo ao aproximar. */
+  @PluginMethod public void nfcListen(PluginCall call) {
+    android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
+    if (adapter == null || !adapter.isEnabled()) { call.reject("NFC indisponível"); return; }
+    nfcCall = call;
+    adapter.enableReaderMode(getActivity(), tag -> {
+      try {
+        android.nfc.tech.IsoDep iso = android.nfc.tech.IsoDep.get(tag);
+        if (iso == null) return;
+        iso.connect();
+        byte[] aid = {(byte)0xF0,0x53,0x41,0x52,0x53,0x59,0x4E,0x43};
+        byte[] select = new byte[6 + aid.length];
+        select[1] = (byte)0xA4; select[2] = 0x04; select[4] = (byte)aid.length;
+        System.arraycopy(aid, 0, select, 5, aid.length);
+        byte[] resp = iso.transceive(select);
+        iso.close();
+        if (resp != null && resp.length > 2 && nfcCall != null) {
+          String payload = new String(resp, 0, resp.length - 2, java.nio.charset.StandardCharsets.UTF_8);
+          JSObject r = new JSObject(); r.put("payload", payload);
+          PluginCall c = nfcCall; nfcCall = null; c.resolve(r);
+        }
+      } catch (Exception ignored) {}
+    }, android.nfc.NfcAdapter.FLAG_READER_NFC_A | android.nfc.NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null);
+  }
+  @PluginMethod public void nfcStop(PluginCall call) {
+    SarNfcService.payload = null;
+    try {
+      android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
+      if (adapter != null) adapter.disableReaderMode(getActivity());
+    } catch (Exception ignored) {}
+    if (nfcCall != null) { nfcCall.reject("parado"); nfcCall = null; }
+    call.resolve();
+  }
 }

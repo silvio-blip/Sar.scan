@@ -6,8 +6,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { Check, Nfc, QrCode, RefreshCw, ShieldCheck, X } from "lucide-react";
 import {
   DeviceSync,
+  confirmWithDeviceCredential,
+  nfcArmNative,
   nfcAvailable,
+  nfcListenNative,
   nfcRead,
+  nfcStopNative,
   nfcWrite,
   type SyncState,
 } from "@/lib/device-sync";
@@ -36,10 +40,12 @@ function SyncSheet({
   myId,
   onClose,
   onDone,
+  initialPayload,
 }: {
   myId: string;
   onClose: () => void;
   onDone?: () => void;
+  initialPayload?: string;
 }) {
   const [mode, setMode] = useState<"choose" | "send" | "receive">("choose");
   const [state, setState] = useState<SyncState | null>(null);
@@ -57,6 +63,14 @@ function SyncSheet({
     scanStopRef.current = null;
   };
   useEffect(() => cleanup, []);
+  const startedRef = useRef(false);
+  useEffect(() => {
+    if (initialPayload && !startedRef.current) {
+      startedRef.current = true;
+      start("receive", initialPayload);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPayload]);
 
   const start = (m: "send" | "receive", code?: string) => {
     cleanup();
@@ -66,6 +80,7 @@ function SyncSheet({
     const sync = new DeviceSync(myId, m, (s) => {
       setState(s);
       if (s.phase === "waiting") {
+        void nfcArmNative(s.payload); // aproximar o outro (em qualquer aba da Comunidade) liga sozinho
         void import("qrcode")
           .then((q) => q.toDataURL(s.payload, { width: 260, margin: 1 }))
           .then(setQr)
@@ -145,7 +160,7 @@ function SyncSheet({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 sm:items-center"
-      onClick={() => { cleanup(); onClose(); }}
+      onClick={() => { if (state?.phase === "transferring") return; cleanup(); onClose(); }}
     >
       <motion.div
         initial={{ y: 40, opacity: 0 }}
@@ -177,18 +192,18 @@ function SyncSheet({
               onClick={() => start("send")}
               className="pressable w-full rounded-3xl bg-black px-5 py-4 text-left font-bold text-white"
             >
-              Enviar deste dispositivo
+              Mostrar QR deste dispositivo
               <span className="block text-sm font-medium text-white/60">
-                Este tem as mensagens; mostra QR/código
+                Mostra o QR para o outro escanear (ou aproxima por NFC)
               </span>
             </button>
             <button
               onClick={() => setMode("receive")}
               className="pressable w-full rounded-3xl bg-black/[0.05] px-5 py-4 text-left font-bold text-black"
             >
-              Receber neste dispositivo
+              Escanear QR neste dispositivo
               <span className="block text-sm font-medium text-black/50">
-                Lê o QR, aproxima (NFC) ou escreve o código
+                Abre a câmara da app e lê o QR do outro
               </span>
             </button>
           </div>
@@ -263,10 +278,14 @@ function SyncSheet({
               {state.sas.slice(0, 3)} {state.sas.slice(3)}
             </p>
             <button
-              onClick={() => void syncRef.current?.confirm()}
+              onClick={() => void (async () => {
+                const ok = await confirmWithDeviceCredential();
+                if (ok === false) { setNfcMsg("Digital/palavra-passe não confirmada — sincronização não permitida."); return; }
+                await syncRef.current?.confirm();
+              })()}
               className="pressable mx-auto flex items-center gap-2 rounded-full bg-[#22c55e] px-6 py-3 font-bold text-white"
             >
-              <Check className="size-5" strokeWidth={2} /> É igual — permitir
+              <Check className="size-5" strokeWidth={2} /> É igual — confirmar com digital
             </button>
             <p className="mt-2 text-xs text-black/45">
               Tem de confirmar nos dois dispositivos. Se o código diferir, fecha.
@@ -275,9 +294,18 @@ function SyncSheet({
         )}
 
         {state?.phase === "transferring" && (
-          <p className="py-8 text-center font-semibold text-black/60">
-            A transferir… {state.total ? Math.round((state.sent / state.total) * 100) : 0}%
-          </p>
+          <div className="py-8 text-center" aria-live="polite">
+            <span className="mx-auto mb-4 flex size-16 animate-pulse items-center justify-center rounded-full bg-[#dcfce7]">
+              <RefreshCw className="size-8 animate-spin text-[#166534]" strokeWidth={1.8} />
+            </span>
+            <p className="font-bold">A sincronizar os dois dispositivos…</p>
+            <p className="mt-1 text-sm font-semibold text-black/60">
+              {state.total ? Math.round((state.sent / state.total) * 100) : 0}% — não saias desta tela até terminar.
+            </p>
+            <div className="mx-auto mt-4 h-2 w-full max-w-[280px] overflow-hidden rounded-full bg-black/[0.07]">
+              <div className="h-full rounded-full bg-[#22c55e] transition-all" style={{ width: `${state.total ? Math.round((state.sent / state.total) * 100) : 0}%` }} />
+            </div>
+          </div>
         )}
 
         {state?.phase === "done" && (
@@ -317,5 +345,88 @@ function SyncSheet({
         )}
       </motion.div>
     </motion.div>
+  );
+}
+
+/**
+ * Em QUALQUER aba da Comunidade (Zerox):
+ * - 4 dedos pressionados: círculos a vibrar EXATAMENTE debaixo de cada
+ *   dedo; após espera curta vibra e abre Mostrar/Escanear QR.
+ * - NFC: aproximar de um dispositivo a mostrar QR liga sozinho
+ *   (leitor nativo no APK; Web NFC onde existe).
+ */
+export function CommunitySyncGesture({ myId }: { myId: string }) {
+  const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
+  const [open, setOpen] = useState(false);
+  const [payload, setPayload] = useState<string | undefined>(undefined);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openRef = useRef(false);
+  openRef.current = open;
+
+  useEffect(() => {
+    if (!myId) return;
+    let alive = true;
+    // NFC nativo: fica à escuta enquanto estiver na Comunidade.
+    void (async () => {
+      while (alive) {
+        const got = await nfcListenNative();
+        if (!alive || !got) break;
+        if (!openRef.current) { setPayload(got); setOpen(true); }
+      }
+    })();
+    if (nfcAvailable()) {
+      void nfcRead((pl) => { if (alive && !openRef.current) { setPayload(pl); setOpen(true); } }).catch(() => undefined);
+    }
+    const clear = () => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      setPoints([]);
+    };
+    const onTouch = (e: TouchEvent) => {
+      if (openRef.current) return;
+      if (e.touches.length === 4) {
+        setPoints(Array.from(e.touches).map((t) => ({ x: t.clientX, y: t.clientY })));
+        if (!timer.current) {
+          timer.current = setTimeout(() => {
+            timer.current = null;
+            setPoints([]);
+            try { navigator.vibrate?.(120); } catch { /* sem vibração */ }
+            setPayload(undefined);
+            setOpen(true);
+          }, 900);
+        }
+      } else clear();
+    };
+    window.addEventListener("touchstart", onTouch, { passive: true });
+    window.addEventListener("touchmove", onTouch, { passive: true });
+    window.addEventListener("touchend", onTouch, { passive: true });
+    window.addEventListener("touchcancel", clear, { passive: true });
+    return () => {
+      alive = false;
+      void nfcStopNative();
+      clear();
+      window.removeEventListener("touchstart", onTouch);
+      window.removeEventListener("touchmove", onTouch);
+      window.removeEventListener("touchend", onTouch);
+      window.removeEventListener("touchcancel", clear);
+    };
+  }, [myId]);
+
+  return (
+    <>
+      {points.map((pt, i) => (
+        <span
+          key={i}
+          aria-hidden
+          className="pointer-events-none fixed z-[95] size-16 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border-4 border-[#22c55e] bg-[#22c55e]/20"
+          style={{ left: pt.x, top: pt.y }}
+        />
+      ))}
+      <AnimatePresence>
+        {open && (
+          <SyncSheet myId={myId} initialPayload={payload} onClose={() => setOpen(false)} />
+        )}
+      </AnimatePresence>
+    </>
   );
 }

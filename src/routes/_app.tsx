@@ -104,6 +104,16 @@ function AppLayout() {
   ] as const;
 
   const mainRef = useRef<HTMLElement>(null);
+  const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
+  useEffect(() => {
+    const flush = () => { void import("@/lib/community").then((m) => m.flushOfflineQueue()).catch(() => undefined); };
+    const on = () => { setIsOnline(true); flush(); };
+    const off = () => setIsOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    if (navigator.onLine) flush();
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []);
   const currentTabIdx = tabs.findIndex((t) => {
     if (t.to === "/perfil") {
       return loc.pathname.startsWith("/perfil") || loc.pathname.startsWith("/diario");
@@ -530,6 +540,13 @@ function AppLayout() {
       {/* Sem véu de blur global no topo (Zerox): Início/Premium/Scan/
           Perfil sem blur. Blur só no chat, na Busca (input/categorias)
           e por baixo da barra de navegação inferior. */}
+      {!isOnline && (
+        <div className="fixed inset-x-0 top-0 z-[96] flex justify-center pt-[max(0.5rem,var(--safe-top,0px))] pointer-events-none">
+          <p className="rounded-full bg-black px-4 py-1.5 text-[13px] font-bold text-white shadow-lg">
+            Sem internet — a mostrar o que está guardado. Envia quando voltar.
+          </p>
+        </div>
+      )}
       <main
         ref={mainRef}
         onTouchStart={handleTouchStart}
