@@ -6,6 +6,8 @@
 import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { supabase } from "@/integrations/supabase/client";
+import { apiAuthHeaders } from "./api-auth";
+import { getApiUrl } from "./utils";
 
 export type PushPayload = {
   title: string;
@@ -37,8 +39,61 @@ async function saveToken(userId: string, token: string) {
   if (error) console.warn("[Push] Não consegui guardar o token FCM:", error.message);
 }
 
+/** Som soft de mensagem com a app aberta (dois tons curtos, volume baixo). */
+export function playSoftMessageSound() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new Ctx();
+    [880, 1174.66].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = freq;
+      osc.type = "sine";
+      const t = ctx.currentTime + i * 0.12;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.08, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  } catch { /* sem áudio */ }
+}
+
+let webListenersReady = false;
+async function registerWebPush(): Promise<boolean> {
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return false;
+    if (Notification.permission === "default") await Notification.requestPermission();
+    if (Notification.permission !== "granted") return false;
+    const reg = await navigator.serviceWorker.ready;
+    const headers = await apiAuthHeaders();
+    const res = await fetch(getApiUrl("/api/push/vapid-public"), { headers });
+    if (!res.ok) return false;
+    const { key } = (await res.json()) as { key: string };
+    const appServerKey = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const sub = (await reg.pushManager.getSubscription()) ??
+      (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appServerKey }));
+    const saved = await fetch(getApiUrl("/api/push/subscribe"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({ subscription: sub.toJSON() }),
+    });
+    if (!webListenersReady) {
+      webListenersReady = true;
+      navigator.serviceWorker.addEventListener("message", (e) => {
+        if (e.data?.type === "sar:push-foreground") playSoftMessageSound();
+      });
+    }
+    return saved.ok;
+  } catch (e) {
+    console.warn("[Push] Web Push falhou:", e);
+    return false;
+  }
+}
+
 export async function registerPush(userId: string): Promise<boolean> {
-  if (!Capacitor.isNativePlatform()) return false;
+  if (!Capacitor.isNativePlatform()) return registerWebPush();
   try {
     let perm = await PushNotifications.checkPermissions();
     if (perm.receive !== "granted") perm = await PushNotifications.requestPermissions();
@@ -70,7 +125,7 @@ export async function registerPush(userId: string): Promise<boolean> {
             detail: {
               title: n.title ?? "Sar Scan",
               body: n.body ?? "",
-              type: n.data?.type,
+              type: n.data?.kind === "message" ? "message" : n.data?.type,
               url: n.data?.url,
             },
           }),

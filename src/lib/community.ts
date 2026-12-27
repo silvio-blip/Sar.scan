@@ -22,6 +22,8 @@
 
 import type { RealtimeChannel, SupabaseClient, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { apiAuthHeaders } from "./api-auth";
+import { getApiUrl } from "./utils";
 import {
   decryptGroupText,
   decryptText,
@@ -1021,6 +1023,19 @@ export async function sendMessage(
       throw friendly(error, "Mensagem guardada neste dispositivo, mas não foi entregue.");
     }
     deliveredTo.push(...withKeys.map((r) => r.userId));
+  }
+  // Push mensagem recebida: app fechada acorda (FCM APK / Web Push),
+  // app aberta só som soft no destinatário. Best-effort, sem conteúdo E2E.
+  for (const targetUserId of deliveredTo) {
+    void apiAuthHeaders()
+      .then((headers) =>
+        fetch(getApiUrl("/api/community/notify"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify({ targetUserId, kind: "message", url: "/comunidade" }),
+        }),
+      )
+      .catch(() => undefined);
   }
   return { seq, deliveredTo, noKeyFor };
 }

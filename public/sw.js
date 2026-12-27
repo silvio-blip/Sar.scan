@@ -22,6 +22,19 @@ self.addEventListener("push", (e) => {
   const data = d.data || {};
   const type = data.type || n.type || "bell";
   const urgent = type === "call" || type === "water";
+  // App aberta e visível + mensagem: só som soft no cliente, sem notificação.
+  if (data.kind === "message") {
+    e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      const visible = list.find((c) => c.visibilityState === "visible");
+      if (visible) { visible.postMessage({ type: "sar:push-foreground", kind: "message" }); return; }
+      return self.registration.showNotification(n.title || "Nova mensagem", {
+        body: n.body || "Enviou-te uma mensagem na Comunidade.",
+        icon: PUSH_ICONS.bell, badge: PUSH_ICONS.bell, tag: "message", renotify: true,
+        vibrate: [160, 80, 160], data: { url: data.url || "/comunidade" },
+      });
+    }));
+    return;
+  }
   e.waitUntil(self.registration.showNotification(n.title || "Sar Scan", {
     body: n.body || "",
     icon: PUSH_ICONS[type] || PUSH_ICONS.bell,

@@ -204,7 +204,22 @@ function applySarStyle(map: MLMap) {
     }
   }
   if (has3d) {
-    // Liberty já traz edifícios 3D oficiais — não duplicar.
+    // Liberty traz building-3d oficial (minzoom 14, opacity 0.8): garantir
+    // visível e legível — sem isto, a zoom/pitch normais os cubos somem.
+    for (const layer of style.layers) {
+      if (layer.type === "fill-extrusion") {
+        map.setLayoutProperty(layer.id, "visibility", "visible");
+        map.setLayerZoomRange(layer.id, 13, 24);
+        map.setPaintProperty(layer.id, "fill-extrusion-opacity", 0.95);
+      }
+      if (layer.type === "symbol" && layer.layout && "text-field" in layer.layout) {
+        try {
+          map.setPaintProperty(layer.id, "text-halo-color", "rgba(255,255,255,0.9)");
+          map.setPaintProperty(layer.id, "text-halo-width", 1.4);
+          map.setPaintProperty(layer.id, "text-halo-blur", 0.4);
+        } catch { /* camada sem texto */ }
+      }
+    }
   } else
   // Edifícios 3D verdadeiros: altura real do OSM (render_height).
   if (!map.getLayer("sar-buildings-3d") && map.getSource(buildingSource)) {
@@ -317,6 +332,7 @@ interface MarkerEntry {
   marker: MLMarker;
   chip: HTMLSpanElement;
   ring: HTMLSpanElement;
+  cone?: SVGSVGElement;
 }
 
 function avatarSpan(size: number, border: string): HTMLSpanElement {
@@ -424,6 +440,11 @@ export function CommunityMap(props: CommunityMapProps) {
   const [activity, setActivity] = useState(false); // atividade a decorrer = visível
   const [running, setRunning] = useState(true); // estado a correr / parado
   const [follow, setFollow] = useState(true);
+  // Bússola tempo real (Zerox): ícone ativo = mapa/cone rodam continuamente
+  // com a frente do telemóvel; desativado = não recalcula, liberdade total.
+  const [compassOn, setCompassOn] = useState(true);
+  const compassRef = useRef(true);
+  compassRef.current = compassOn;
   const [people, setPeople] = useState<MapPerson[]>([]);
   const [selected, setSelected] = useState<MapPerson | null>(null);
   const [route, setRoute] = useState<{ lat: number; lng: number }[]>([]);
@@ -483,7 +504,7 @@ export function CommunityMap(props: CommunityMapProps) {
         container: mapContainerRef.current,
         style: STYLE_URL,
         center: [start.lng, start.lat],
-        zoom: 15.6,
+        zoom: 16.3,
         pitch: PITCH,
         minPitch: 0,
         maxPitch: 70,
@@ -577,7 +598,7 @@ export function CommunityMap(props: CommunityMapProps) {
         if (followRef.current) setFollow(false);
       };
       map.on("dragstart", stopFollow);
-      map.on("rotatestart", stopFollow);
+      map.on("rotatestart", () => { stopFollow(); if (compassRef.current) setCompassOn(false); });
       map.on("pitchstart", stopFollow);
       map.on("pitchend", () => {
         if (!map) return;
@@ -650,18 +671,48 @@ export function CommunityMap(props: CommunityMapProps) {
     };
   }, []);
 
-  // Rumo: sincroniza o alvo (GPS/bússola) 2x/s; a câmara suaviza com easeTo.
+  // Bússola em tempo real: deviceorientation contínuo (não só com GPS),
+  // suavização por frame e bearing direto — rodar o telemóvel roda o mapa
+  // e o cone no mesmo instante. Ícone desativado = nada recalcula.
   useEffect(() => {
-    const id = setInterval(() => {
+    if (!compassOn) return;
+    const onOrient = (e: DeviceOrientationEvent) => {
+      const webkit = (e as unknown as { webkitCompassHeading?: number }).webkitCompassHeading;
+      let h = webkit ?? (e.alpha != null ? 360 - e.alpha : null);
+      if (h == null) return;
+      const screenAngle = window.screen?.orientation?.angle ?? 0;
+      h = (h + screenAngle + 360) % 360;
+      if ((posRef.current?.speed ?? 0) <= 0.6) targetHeadingRef.current = h;
+    };
+    window.addEventListener("deviceorientationabsolute", onOrient as EventListener);
+    window.addEventListener("deviceorientation", onOrient);
+    let raf = 0; let lastState = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
       const target = targetHeadingRef.current;
-      let diff = ((target - headingRef.current + 540) % 360) - 180;
-      if (Math.abs(diff) > 0.5) {
-        headingRef.current = target;
-        setHeading(target);
-      }
-    }, 500);
-    return () => clearInterval(id);
-  }, []);
+      const diff = ((target - headingRef.current + 540) % 360) - 180;
+      if (Math.abs(diff) < 0.05) return;
+      headingRef.current = (headingRef.current + diff * 0.18 + 360) % 360;
+      const map = mapRef.current;
+      if (map && mapReady) map.setBearing(headingRef.current);
+      const cone = meMarkerRef.current?.cone;
+      if (cone) cone.style.transform = `translateX(-50%) rotate(0deg)`;
+      const now = performance.now();
+      if (now - lastState > 250) { lastState = now; setHeading(headingRef.current); }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("deviceorientationabsolute", onOrient as EventListener);
+      window.removeEventListener("deviceorientation", onOrient);
+    };
+  }, [compassOn, mapReady]);
+  // Cone aponta sempre para a frente real: rumo menos bearing do mapa
+  // (com bússola ativa dá 0 = para cima; desativada/manual, roda certo).
+  useEffect(() => {
+    const cone = meMarkerRef.current?.cone;
+    if (cone) cone.style.transform = `translateX(-50%) rotate(${heading - bearing}deg)`;
+  }, [heading, bearing, pos]);
 
   // Câmara a seguir-me: centro + rumo + pitch 60 (zoom do pinch fica).
   useEffect(() => {
@@ -670,16 +721,14 @@ export function CommunityMap(props: CommunityMapProps) {
     const c = map.getCenter();
     const target = pos ?? { lat: c.lat, lng: c.lng };
     const movedM = pos ? haversineM({ lat: c.lat, lng: c.lng }, pos) : 0;
-    const bearingDiff = Math.abs(((heading - map.getBearing() + 540) % 360) - 180);
-    if (movedM < 12 && bearingDiff < 3) return;
+    if (movedM < 4) return;
     map.easeTo({
       center: [target.lng, target.lat],
-      bearing: heading,
       pitch: pitchRef.current,
-      duration: 900,
+      duration: 600,
       essential: true,
     });
-  }, [pos, heading, follow, mapReady]);
+  }, [pos, follow, mapReady]);
 
   // Permissão de localização já dada no telemóvel/browser: ao abrir o
   // mapa, puxa a localização exata automaticamente (Zerox). A presença
@@ -748,19 +797,7 @@ export function CommunityMap(props: CommunityMapProps) {
       },
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 },
     );
-    // Bússola (quando o GPS está parado)
-    const onOrient = (e: DeviceOrientationEvent) => {
-      const webkit = (e as unknown as { webkitCompassHeading?: number }).webkitCompassHeading;
-      const h = webkit ?? (e.alpha != null ? 360 - e.alpha : null);
-      if (h != null && (posRef.current?.speed ?? 0) <= 0.6) targetHeadingRef.current = h;
-    };
-    window.addEventListener("deviceorientation", onOrient);
-    window.addEventListener("deviceorientationabsolute", onOrient as EventListener);
-    return () => {
-      navigator.geolocation.clearWatch(watchId);
-      window.removeEventListener("deviceorientation", onOrient);
-      window.removeEventListener("deviceorientationabsolute", onOrient as EventListener);
-    };
+    return () => { navigator.geolocation.clearWatch(watchId); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [privacy.trackingConsent]);
 
@@ -945,7 +982,7 @@ export function CommunityMap(props: CommunityMapProps) {
       const marker = new ml.Marker({ element: el, anchor: "center" })
         .setLngLat([pos.lng, pos.lat])
         .addTo(map);
-      meMarkerRef.current = { marker, chip, ring };
+      meMarkerRef.current = { marker, chip, ring, cone };
     }
     meMarkerRef.current.marker.setLngLat([pos.lng, pos.lat]);
     meMarkerRef.current.chip.textContent = visibleNow ? "Visível" : activity ? "Invisível" : "Tu";
@@ -1030,7 +1067,10 @@ export function CommunityMap(props: CommunityMapProps) {
     const next = pitchMode === "oblique" ? "top" : "oblique";
     setPitchMode(next);
     pitchRef.current = next === "top" ? 0 : PITCH;
-    mapRef.current?.easeTo({ pitch: pitchRef.current, duration: 600, essential: true });
+    const map = mapRef.current;
+    // 3D oficial building-3d só existe de zoom 14: aproximar o suficiente
+    // para os cubos aparecerem, não só inclinar a folha.
+    map?.easeTo({ pitch: pitchRef.current, zoom: next === "oblique" ? Math.max(map.getZoom(), 16.3) : map.getZoom(), duration: 600, essential: true });
   };
   const centerOnMe = () => {
     setFollow(true);
@@ -1237,11 +1277,18 @@ export function CommunityMap(props: CommunityMapProps) {
             )}
           </button>
           <button
-            aria-label="Norte para cima"
-            onClick={() =>
-              mapRef.current?.easeTo({ bearing: 0, pitch: pitchRef.current, duration: 500, essential: true })
-            }
-            className="pressable flex size-10 items-center justify-center rounded-full bg-white text-black shadow-lg"
+            aria-label={compassOn ? "Desativar bússola em tempo real" : "Ativar bússola em tempo real"}
+            aria-pressed={compassOn}
+            onClick={() => {
+              const next = !compassOn;
+              setCompassOn(next);
+              if (next) {
+                const doe = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
+                if (typeof doe.requestPermission === "function") void doe.requestPermission().catch(() => undefined);
+                setFollow(true);
+              }
+            }}
+            className={`pressable flex size-10 items-center justify-center rounded-full shadow-lg ${compassOn ? "bg-black text-[#4ade80]" : "bg-white text-black"}`}
           >
             <Navigation
               className="size-5"

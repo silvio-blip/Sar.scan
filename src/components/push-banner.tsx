@@ -1,7 +1,7 @@
 // Banner de push com a app aberta: ícone SVG personalizado animado,
 // entra a deslizar/vibrar como chamada e abre o destino ao tocar.
 import { useEffect, useRef, useState } from "react";
-import { pushIcon, type PushPayload } from "@/lib/push";
+import { playSoftMessageSound, pushIcon, type PushPayload } from "@/lib/push";
 
 export function PushBanner() {
   const [item, setItem] = useState<PushPayload | null>(null);
@@ -11,6 +11,8 @@ export function PushBanner() {
     const onPush = (e: Event) => {
       const detail = (e as CustomEvent<PushPayload>).detail;
       if (!detail?.title) return;
+      // Mensagem com app aberta: só som soft, sem banner nem vibração.
+      if (detail.type === "message") { playSoftMessageSound(); return; }
       setItem(detail);
       try {
         navigator.vibrate?.([180, 80, 180]);

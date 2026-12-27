@@ -20,6 +20,7 @@ import { visionJsonCall } from "./ai-rotation.server.js";
 import { scanQueue } from "./scan-queue.server.js";
 import { requireUser, isAdminUser } from "./auth.server.js";
 import { sendFcmPush, type PushType } from "./push.server.js";
+import { sendWebPush, vapidPublicKey } from "./webpush.server.js";
 
 loadEnv();
 
@@ -525,6 +526,30 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     }
   });
 
+  // Web Push: chave pública VAPID (BD privada) + guardar subscrição.
+  app.get("/api/push/vapid-public", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
+    const key = await vapidPublicKey();
+    if (!key) return res.status(503).json({ error: "VAPID não configurado." });
+    res.json({ key });
+  });
+  app.post("/api/push/subscribe", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
+    const sub = req.body?.subscription;
+    if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth)
+      return res.status(400).json({ error: "Subscrição inválida." });
+    const admin = supabaseAdmin as any;
+    if (!admin) return res.status(500).json({ error: "Supabase Admin não disponível." });
+    const { error } = await admin.from("push_tokens").upsert(
+      { user_id: user.id, token: JSON.stringify(sub), platform: "web" },
+      { onConflict: "user_id,token" },
+    );
+    if (error) return res.status(500).json({ error: "Não consegui guardar a subscrição." });
+    res.json({ success: true });
+  });
+
   // Push Comunidade: chamada/convite corrida/mensagem acorda o telemóvel
   // (FCM prioridade alta, canal urgente). Só entre amigos aceites ou
   // participantes da mesma corrida — nunca spam para estranhos.
@@ -553,19 +578,42 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       }
       if (!allowed) return res.status(403).json({ error: "Só amigos ou participantes da mesma corrida." });
       const { data: prof } = await admin.from("profiles").select("fcm_token,nome").eq("id", targetUserId).maybeSingle();
-      if (!prof?.fcm_token) return res.json({ success: false, message: "Sem token push registado." });
       const type = kind === "call" ? "call" : kind === "run" ? "flame" : "bell";
+      // Mensagem: título = quem enviou, corpo genérico (E2E: conteúdo nunca sai).
+      let pushTitle = String(title || "Sar Scan Comunidade").slice(0, 80);
+      let pushBody = String(body || "").slice(0, 180);
+      if (kind === "message") {
+        const { data: sender } = await admin.from("profiles").select("nome").eq("id", user.id).maybeSingle();
+        pushTitle = String(sender?.nome || "Nova mensagem").slice(0, 80);
+        pushBody = "Enviou-te uma mensagem na Comunidade.";
+      }
+      const pushUrl = typeof url === "string" && url.startsWith("/") ? url : "/comunidade";
+      // Web Push (browser/PWA fechado acorda igual ao APK).
+      let webSent = false;
+      const { data: subs } = await admin.from("push_tokens").select("token")
+        .eq("user_id", targetUserId).eq("platform", "web");
+      for (const row of subs ?? []) {
+        try {
+          const r = await sendWebPush(JSON.parse(row.token), {
+            notification: { title: pushTitle, body: pushBody },
+            data: { type, kind: String(kind || "community"), url: pushUrl, fromUserId: user.id },
+          });
+          if (r.success) webSent = true;
+          if (r.gone) await admin.from("push_tokens").delete().eq("user_id", targetUserId).eq("token", row.token);
+        } catch { /* subscrição inválida */ }
+      }
+      if (!prof?.fcm_token) return res.json({ success: webSent, web: webSent, message: webSent ? undefined : "Sem token push registado." });
       const sent = await sendFcmPush({
         token: prof.fcm_token,
-        title: String(title || "Sar Scan Comunidade").slice(0, 80),
-        body: String(body || "").slice(0, 180),
+        title: pushTitle,
+        body: pushBody,
         type: type as PushType,
-        url: typeof url === "string" && url.startsWith("/") ? url : "/comunidade",
+        url: pushUrl,
         data: { kind: String(kind || "community"), fromUserId: user.id },
       });
-      if (!sent.configured)
+      if (!sent.configured && !webSent)
         return res.json({ success: false, message: "Push Firebase não configurado: falta FIREBASE_SERVICE_ACCOUNT_JSON na BD privada Supabase." });
-      res.json({ success: sent.success });
+      res.json({ success: sent.success || webSent, web: webSent });
     } catch (error: unknown) {
       console.error("[Push] community/notify erro:", error);
       res.status(500).json({ error: "community notify failed" });
