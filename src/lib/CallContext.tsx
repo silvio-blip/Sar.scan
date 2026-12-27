@@ -80,6 +80,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const [speaker, setSpeaker] = useState(true);
   const [minimized, setMinimized] = useState(false);
+  const [incomingHidden, setIncomingHidden] = useState(false);
+  const incomingHiddenRef = useRef(false);
   const [showBrowserCallBlockDialog, setShowBrowserCallBlockDialog] = useState(false);
   const activeNotificationRef = useRef<Notification | null>(null);
 
@@ -157,18 +159,18 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       activeNotificationRef.current = null;
     }
 
-    // Remove from active_calls table if any
+    // UI fecha JÁ; limpar a BD em segundo plano (antes o await prendia
+    // o banner "Chamada terminada" se o delete demorasse/falhasse).
     if (user?.id) {
-      try {
-        await supabase
-          .from("active_calls")
-          .delete()
-          .or(`caller_id.eq.${user.id},receiver_id.eq.${user.id}`);
-      } catch (err) {
-        console.error("Error clearing active_calls:", err);
-      }
+      void supabase
+        .from("active_calls")
+        .delete()
+        .or(`caller_id.eq.${user.id},receiver_id.eq.${user.id}`)
+        .then(() => undefined, () => undefined);
     }
-
+    statusRef.current = { type: "idle" };
+    incomingHiddenRef.current = false;
+    setIncomingHidden(false);
     setActiveCall(null);
     setIncomingCall(null);
     setLocalStream(null);
@@ -214,6 +216,45 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [user?.id],
   );
 
+  // Fim/recusa tempo real para o OUTRO telemóvel: broadcast + UPDATE em
+  // active_calls (status ended/rejected). O DELETE realtime só traz a PK
+  // (replica identity), por isso o outro lado nunca identificava o fim.
+  const signalCallEnd = useCallback(
+    (targetId: string, reason: "ENDED" | "REJECTED") => {
+      if (!user?.id || !targetId) return;
+      sendCallSignal(targetId, reason);
+      const status = reason === "REJECTED" ? "rejected" : "ended";
+      void (supabase as any)
+        .from("active_calls")
+        .update({ status, end_reason: status, ended_at: new Date().toISOString() })
+        .or(
+          `and(caller_id.eq.${user.id},receiver_id.eq.${targetId}),and(caller_id.eq.${targetId},receiver_id.eq.${user.id})`,
+        )
+        .then(() => {
+          // Apagar só depois do UPDATE propagar para o outro dispositivo.
+          setTimeout(() => {
+            void supabase
+              .from("active_calls")
+              .delete()
+              .or(`caller_id.eq.${user.id},receiver_id.eq.${user.id}`)
+              .then(() => undefined, () => undefined);
+          }, 1500);
+        }, () => undefined);
+    },
+    [user?.id, sendCallSignal],
+  );
+  const signalCallEndRef = useRef(signalCallEnd);
+  useEffect(() => { signalCallEndRef.current = signalCallEnd; }, [signalCallEnd]);
+
+  // Tocar só se a notificação não foi escondida pelo recetor.
+  const startRinging = useCallback(() => {
+    if (incomingHiddenRef.current) return;
+    ringingAudioRef.current?.play().catch(() => undefined);
+    startVibration();
+  }, [startVibration]);
+  const startRingingRef = useRef(startRinging);
+  useEffect(() => { startRingingRef.current = startRinging; }, [startRinging]);
+
   const saveCallLog = useCallback(
     async (receiverId: string, duration: number, type: "missed" | "rejected" | "ended") => {
       if (!user || !receiverId) return;
@@ -249,7 +290,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const normalizedId = otherId.includes("_") ? otherId.split("_")[0] : otherId;
 
       const currentStatus = statusRef.current;
-      if (currentStatus.type === "idle" || currentStatus.type === "ended") return;
+      if (["idle", "ended", "rejected", "missed"].includes(currentStatus.type)) return;
 
       const finalDuration = durationRef.current;
 
@@ -280,21 +321,34 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       dialingAudioRef.current?.pause();
       stopVibration();
 
-      // Send signal to other peer if needed
+      // Sinalizar o outro telemóvel SEMPRE (broadcast + UPDATE BD):
+      // desligar/recusar/cancelar identifica-se em tempo real nos 2 lados.
       if (!skipSignal && normalizedId) {
-        sendCallSignal(normalizedId, finalDuration > 0 ? "ENDED" : "REJECTED");
+        signalCallEndRef.current(
+          normalizedId,
+          currentStatus.type === "ringing" || (finalDuration === 0 && currentStatus.type !== "calling")
+            ? "REJECTED"
+            : "ENDED",
+        );
       }
-
-      // Update UI Status
-      if (finalDuration > 0 || signalType === "ENDED") {
-        setStatus({ type: "ended" });
-        setTimeout(() => resetCall(), 3000);
-      } else if (signalType === "REJECTED" || finalType === "rejected") {
-        setStatus({ type: "rejected" });
-        setTimeout(() => resetCall(), 2000);
-      } else {
-        resetCall();
-      }
+      ringingAudioRef.current?.pause();
+      dialingAudioRef.current?.pause();
+      stopVibration();
+      // Estado final visível e auto-fecha (efeito abaixo): quem ligou e
+      // foi recusado vê "recusada"; quem tocava e o outro cancelou vê
+      // "não atendida"; em chamada vê "terminada". Tentar outra vez fica.
+      const finalStatus =
+        signalType === "REJECTED" || finalType === "rejected"
+          ? "rejected"
+          : skipSignal && currentStatus.type === "ringing"
+            ? "missed"
+            : finalDuration > 0 || signalType === "ENDED" || currentStatus.type === "connected"
+              ? "ended"
+              : currentStatus.type === "calling"
+                ? "ended"
+                : "missed";
+      statusRef.current = { type: finalStatus };
+      setStatus({ type: finalStatus });
 
       if (user?.id && normalizedId) {
         saveCallLog(normalizedId, finalDuration, finalType);
@@ -447,19 +501,18 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user?.id, otherUser, stopVibration, resetCall, handleCallEnd, sendCallSignal, status.type]);
 
   const rejectCall = useCallback(() => {
-    if (incomingCallRef.current) {
-      const otherId = incomingCallRef.current.peer;
-      console.log("Rejecting call from:", otherId);
-      sendCallSignal(otherId, "REJECTED");
-      incomingCallRef.current.close();
-      saveCallLog(otherId, 0, "rejected");
-    }
-    resetCall();
-  }, [sendCallSignal, saveCallLog, resetCall]);
+    const otherId = otherUserRef.current?.id || incomingCallRef.current?.peer || "";
+    if (otherId) handleCallEnd(otherId, false, "REJECTED");
+    else resetCall();
+  }, [handleCallEnd, resetCall]);
 
   const endCall = useCallback(() => {
+    if (["ended", "rejected", "missed"].includes(statusRef.current.type)) {
+      resetCall();
+      return;
+    }
     handleCallEnd(otherUser?.id || "");
-  }, [handleCallEnd, otherUser?.id]);
+  }, [handleCallEnd, otherUser?.id, resetCall]);
 
   const showNotification = useCallback(async (callerId: string) => {
     // Se o aplicativo estiver aberto e visível (foreground), NÃO mostre a Notificação Web superior
@@ -547,11 +600,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
               .catch((err) => console.warn("Autoplay audio blocked:", err));
           } else {
             setStatus({ type: "ringing" });
-            ringingAudioRef.current
-              ?.play()
-              .catch((err) => console.warn("Autoplay audio blocked:", err));
-            startVibrationRef.current();
+            startRingingRef.current();
           }
+        } else if (data.status === "ended" || data.status === "rejected") {
+          await supabase.from("active_calls").delete().eq("id", data.id);
         } else if (data.status === "connected") {
           // If was connected, we show "ended" because PeerJS connection is lost
           setStatus({ type: "idle" });
@@ -583,15 +635,23 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const newRow = payload.new;
             if (newRow.receiver_id === user.id && currentStatus.type === "idle") {
               fetchOtherUserProfileRef.current(newRow.caller_id);
+              setOtherUser((cur) => cur ?? { id: newRow.caller_id, nome: null, avatar_url: null });
               setStatus({ type: "ringing" });
-              ringingAudioRef.current
-                ?.play()
-                .catch((err) => console.warn("Autoplay audio blocked:", err));
-              startVibrationRef.current();
+              startRingingRef.current();
               showNotificationRef.current(newRow.caller_id);
             }
           } else if (payload.eventType === "UPDATE") {
             const nextRow = payload.new;
+            // Outro lado desligou/recusou: UPDATE traz a linha inteira.
+            if (
+              (nextRow.status === "ended" || nextRow.status === "rejected") &&
+              (nextRow.caller_id === user.id || nextRow.receiver_id === user.id) &&
+              !["idle", "ended", "rejected", "missed"].includes(statusRef.current.type)
+            ) {
+              const otherId = nextRow.caller_id === user.id ? nextRow.receiver_id : nextRow.caller_id;
+              handleCallEndRef.current(otherId, true, nextRow.status === "rejected" ? "REJECTED" : "ENDED");
+              return;
+            }
             if (
               nextRow.receiver_id === user.id &&
               nextRow.status === "connected" &&
@@ -650,9 +710,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return;
           }
           fetchOtherUserProfileRef.current(from);
+          setOtherUser((cur) => (cur?.id === from ? cur : { id: from, nome: cur?.nome ?? null, avatar_url: cur?.avatar_url ?? null }));
           setStatus({ type: "ringing" });
-          ringingAudioRef.current?.play().catch(() => {});
-          startVibrationRef.current();
+          startRingingRef.current();
           // Responder com o nosso PeerId: quem liga inicia a ligação PeerJS.
           const respond = (tries = 0) => {
             if (peerIdRef.current) {
@@ -786,11 +846,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           handleCallEndRef.current(otherSupabaseId, true);
         });
 
-        // Receiver hears the ringing sound
-        ringingAudioRef.current
-          ?.play()
-          .catch((err) => console.warn("Autoplay audio blocked:", err));
-        startVibrationRef.current();
+        startRingingRef.current();
       });
 
       newPeer.on("error", (err) => {
@@ -850,6 +906,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       peerRef.current = null;
     };
   }, [user?.id]);
+
+  // Banner final (terminada/recusada/não atendida) auto-fecha sempre.
+  useEffect(() => {
+    if (!["ended", "rejected", "missed"].includes(status.type)) return;
+    const id = setTimeout(() => resetCall(), 3000);
+    return () => clearTimeout(id);
+  }, [status.type, resetCall]);
 
   // Calling timeout
   useEffect(() => {
@@ -929,7 +992,26 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           no topo em tempo real atender/recusar; app fechada = push FCM
           acorda o telemóvel e ao abrir cai aqui. Em chamada: desligar,
           mutar voz, alto-falante e infos (quem, estado, duração). */}
-      {status.type !== "idle" && minimized && status.type !== "ringing" ? (
+      {status.type === "ringing" && incomingHidden ? (
+        /* Escondida pelo recetor (arrastou): faixa no topo, SEM som nem
+           vibração; quem liga continua a chamar. Tocar na faixa atende. */
+        <button
+          onClick={() => {
+            // Tocar na faixa NÃO atende: abre o ecrã da chamada com
+            // Atender/Recusar padrão (som/vibração voltam ao abrir).
+            incomingHiddenRef.current = false;
+            setIncomingHidden(false);
+            ringingAudioRef.current?.play().catch(() => undefined);
+            startVibration();
+          }}
+          aria-label={`Abrir chamada de ${otherUser?.nome || "utilizador"}`}
+          className="fixed inset-x-0 top-0 z-[120] flex items-center justify-center gap-2 bg-[#14532d] px-4 py-2.5 text-sm font-bold text-white shadow-lg"
+          style={{ paddingTop: "max(10px, var(--safe-top, 10px))" }}
+        >
+          <Phone className="size-4" strokeWidth={1.8} />
+          {otherUser?.nome || "Chamada"} está a ligar-te — toca para abrir
+        </button>
+      ) : status.type !== "idle" && minimized && status.type !== "ringing" ? (
         <button
           onClick={() => setMinimized(false)}
           aria-label="Reabrir chamada"
@@ -1062,7 +1144,23 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           initial={{ y: -90, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ type: "spring", stiffness: 380, damping: 30 }}
-          className="fixed inset-x-3 top-[max(12px,var(--safe-top,12px))] z-[120] mx-auto max-w-[470px] rounded-[26px] bg-black p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
+          drag={status.type === "ringing"}
+          dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+          dragElastic={0.7}
+          dragMomentum={false}
+          onDragEnd={(_, info) => {
+            // Arrastar para o lado/cima esconde (minimiza faixa topo):
+            // sem som/vibração, quem liga continua a chamar.
+            if (Math.abs(info.offset.x) > 80 || info.offset.y < -55) {
+              incomingHiddenRef.current = true;
+              setIncomingHidden(true);
+              ringingAudioRef.current?.pause();
+              stopVibration();
+              activeNotificationRef.current?.close();
+              activeNotificationRef.current = null;
+            }
+          }}
+          className="fixed inset-x-3 top-[max(12px,var(--safe-top,12px))] z-[120] mx-auto max-w-[470px] touch-none rounded-[26px] bg-black p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
           role="alertdialog"
           aria-label="Chamada Sar Scan"
         >
@@ -1148,13 +1246,37 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     </button>
                   </>
                 )}
-                <button
-                  onClick={endCall}
-                  aria-label="Desligar"
-                  className="pressable flex items-center gap-2 rounded-full bg-red-500 px-6 py-3 font-bold text-white"
-                >
-                  <PhoneOff className="size-5" strokeWidth={1.8} /> Desligar
-                </button>
+                {["ended", "rejected", "missed"].includes(status.type) ? (
+                  <>
+                    {otherUser?.id && (
+                      <button
+                        onClick={() => {
+                          const target = otherUser;
+                          const video = callVideo;
+                          resetCall();
+                          setTimeout(() => void startCall(target.id, { video, name: target.nome, avatarUrl: target.avatar_url }), 450);
+                        }}
+                        className="pressable flex items-center gap-2 rounded-full bg-[#4ade80] px-5 py-3 font-bold text-black"
+                      >
+                        <Phone className="size-5" strokeWidth={1.8} /> Tentar outra vez
+                      </button>
+                    )}
+                    <button
+                      onClick={() => resetCall()}
+                      className="pressable rounded-full bg-white/12 px-5 py-3 font-bold text-white"
+                    >
+                      Fechar
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    onClick={endCall}
+                    aria-label="Desligar"
+                    className="pressable flex items-center gap-2 rounded-full bg-red-500 px-6 py-3 font-bold text-white"
+                  >
+                    <PhoneOff className="size-5" strokeWidth={1.8} /> Desligar
+                  </button>
+                )}
               </>
             )}
           </div>

@@ -199,20 +199,21 @@ function applySarStyle(map: MLMap) {
     }
     try {
       if (layer.type === "background") {
-        map.setPaintProperty(layer.id, "background-color", "#d9e2cb");
+        map.setPaintProperty(layer.id, "background-color", "#c9dcb4");
       } else if (layer.type === "fill-extrusion") {
         map.removeLayer(layer.id); // substituído pelos edifícios Sar Scan
       } else if (layer.type === "fill") {
         if (sourceLayer === "building") {
-          map.setLayoutProperty(layer.id, "visibility", "none");
+          map.setPaintProperty(layer.id, "fill-color", "#9db98c");
+          map.setPaintProperty(layer.id, "fill-outline-color", "#5f7355");
         } else if (id.includes("water")) {
           map.setPaintProperty(layer.id, "fill-color", "#8fd0e8");
         } else if (/park|wood|grass|forest|meadow|landcover|green/.test(id)) {
-          map.setPaintProperty(layer.id, "fill-color", "#8fd19b");
+          map.setPaintProperty(layer.id, "fill-color", "#74b06e");
         } else if (id.includes("sand") || id.includes("beach")) {
           map.setPaintProperty(layer.id, "fill-color", "#f2ecd9");
         } else {
-          map.setPaintProperty(layer.id, "fill-color", "#e3e8d5");
+          map.setPaintProperty(layer.id, "fill-color", "#d3e2ba");
         }
       } else if (layer.type === "line") {
         if (id.includes("water")) {
@@ -220,7 +221,7 @@ function applySarStyle(map: MLMap) {
         } else if (id.includes("boundary") || id.includes("admin")) {
           map.setPaintProperty(layer.id, "line-color", "rgba(21,128,61,0.35)");
         } else if (/casing|outline|border/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#8fa382");
+          map.setPaintProperty(layer.id, "line-color", "#5f7355");
         } else if (/motorway|trunk/.test(id)) {
           map.setPaintProperty(layer.id, "line-color", "#f59e0b");
         } else if (/primary|secondary|tertiary/.test(id)) {
@@ -446,8 +447,16 @@ export function CommunityMap(props: CommunityMapProps) {
   const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapSlow, setMapSlow] = useState(false);
-  const [rasterFallback, setRasterFallback] = useState(false);
+  const [rasterFallback, setRasterFallback] = useState(true); // ruas raster já, 3D substitui quando provar desenho
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [locatePrompt, setLocatePrompt] = useState(false);
+  const [locateDismissed, setLocateDismissed] = useState(false);
+  // Sem posição ao fim de 5 s: prompt claro para permitir localização.
+  useEffect(() => {
+    if (pos) { setLocatePrompt(false); return; }
+    const id = setTimeout(() => setLocatePrompt(true), 5000);
+    return () => clearTimeout(id);
+  }, [pos]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [cssFullscreen, setCssFullscreen] = useState(false);
   const [bearing, setBearing] = useState(0);
@@ -533,26 +542,69 @@ export function CommunityMap(props: CommunityMapProps) {
         doubleClickZoom: true,
         keyboard: false,
         attributionControl: false,
-        fadeDuration: 120,
+        fadeDuration: 0,
+        renderWorldCopies: false,
       });
       mapRef.current = map;
       map.addControl(new ml.AttributionControl({ compact: true }), "bottom-left");
 
-      const markReady = () => {
-        if (cancelled || !map) return;
-        applySarStyle(map);
-        clearTimeout(slowTimer);
-        setMapSlow(false); setRasterFallback(false);
-        setMapReady(true);
+      // O raster OSM fica POR BAIXO até o WebGL provar que desenhou ruas
+      // (pixels reais do canvas). Causa do "tiles nas bordas e depois
+      // desaparecem" (vídeo 08:18): idle/load disparava, o raster saía e
+      // o canvas estava verde vazio no telemóvel. Sem prova, raster fica.
+      let verified = false;
+      let retriedStyle = false;
+      const verifyDrawn = () => {
+        if (cancelled || !map || verified) return;
         map.resize();
+        map.once("render", () => {
+          if (cancelled || !map || verified) return;
+          try {
+            const canvas = map.getCanvas();
+            const gl = (canvas.getContext("webgl2") || canvas.getContext("webgl")) as
+              | WebGLRenderingContext | WebGL2RenderingContext | null;
+            if (!gl || canvas.width < 10) throw new Error("sem canvas");
+            const px = new Uint8Array(4);
+            const colors = new Set<string>();
+            let nonBg = 0, total = 0;
+            for (let gy = 1; gy < 12; gy++) for (let gx = 1; gx < 12; gx++) {
+              gl.readPixels(
+                Math.floor((canvas.width * gx) / 12),
+                Math.floor((canvas.height * gy) / 12),
+                1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px,
+              );
+              total++;
+              colors.add(`${px[0] >> 4},${px[1] >> 4},${px[2] >> 4}`);
+              // fundo verde-claro ≈ (201,220,180); ruas/labels/edifícios diferem
+              if (Math.abs(px[0] - 201) + Math.abs(px[1] - 220) + Math.abs(px[2] - 180) > 60) nonBg++;
+            }
+            if (colors.size >= 6 && nonBg >= 8) {
+              verified = true;
+              applySarStyle(map);
+              clearTimeout(slowTimer);
+              setMapSlow(false); setRasterFallback(false);
+              setMapReady(true);
+              return;
+            }
+          } catch { /* mantém raster */ }
+          if (!retriedStyle && map.loaded()) {
+            retriedStyle = true;
+            map.setStyle("https://tiles.openfreemap.org/styles/positron");
+            map.once("style.load", () => { if (map) { applySarStyle(map); setTimeout(verifyDrawn, 1500); } });
+          } else {
+            setTimeout(verifyDrawn, 2500);
+          }
+        });
+        map.triggerRepaint();
       };
-      // Estilo Sar Scan assim que o estilo base chega; mas o overlay de
-      // loading só sai quando os TILES estão desenhados (idle/load).
-      // Antes saía no primeiro render e o utilizador via só o fundo
-      // verde vazio durante segundos — parecia mapa partido (Zerox).
-      map.once("style.load", () => { if (!cancelled && map) applySarStyle(map); });
-      map.once("idle", markReady);
-      map.on("load", markReady);
+      map.once("style.load", () => { if (!cancelled && map) { applySarStyle(map); setTimeout(verifyDrawn, 1200); } });
+      map.once("idle", verifyDrawn);
+      map.on("load", verifyDrawn);
+      // Canvas acompanha o contentor (barra do browser, rotação, fullscreen):
+      // tamanho errado = tiles cortados nas bordas/centro vazio.
+      const ro = new ResizeObserver(() => { map?.resize(); });
+      if (mapContainerRef.current) ro.observe(mapContainerRef.current);
+      (map as unknown as { __sarRo?: ResizeObserver }).__sarRo = ro;
       map.on("error", (e) => {
         // Erro de estilo/tiles/worker: mostrar retry em vez de loading eterno.
         if (!cancelled && !map?.loaded()) {
@@ -586,6 +638,7 @@ export function CommunityMap(props: CommunityMapProps) {
       personMarkersRef.current.clear();
       meMarkerRef.current?.marker.remove();
       meMarkerRef.current = null;
+      (map as unknown as { __sarRo?: ResizeObserver } | null)?.__sarRo?.disconnect();
       map?.remove();
       mapRef.current = null;
       setMapReady(false);
@@ -607,9 +660,9 @@ export function CommunityMap(props: CommunityMapProps) {
         ? STYLE_URL
         : "https://tiles.openfreemap.org/styles/positron",
     );
+    setRasterFallback(true);
     map.once("style.load", () => {
       applySarStyle(map);
-      setMapReady(true);
       map.resize();
     });
     setTimeout(() => {
@@ -649,6 +702,10 @@ export function CommunityMap(props: CommunityMapProps) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !follow || !pos) return;
+    const c = map.getCenter();
+    const movedM = haversineM({ lat: c.lat, lng: c.lng }, pos);
+    const bearingDiff = Math.abs(((heading - map.getBearing() + 540) % 360) - 180);
+    if (movedM < 12 && bearingDiff < 6) return;
     map.easeTo({
       center: [pos.lng, pos.lat],
       bearing: heading,
@@ -1009,9 +1066,15 @@ export function CommunityMap(props: CommunityMapProps) {
   // ancorava ao ancestral, não ao ecrã, e o canvas WebGL nascia com
   // tamanho errado/zero. No body é fullscreen real, atrás da barra (z-40).
   const center = pos ?? LISBON;
-  const rz = 15;
-  const rtx = Math.floor(((center.lng + 180) / 360) * 2 ** rz);
-  const rty = Math.floor(((1 - Math.log(Math.tan((center.lat * Math.PI) / 180) + 1 / Math.cos((center.lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** rz);
+  const rz = 16;
+  const rfx = ((center.lng + 180) / 360) * 2 ** rz;
+  const rfy = ((1 - Math.log(Math.tan((center.lat * Math.PI) / 180) + 1 / Math.cos((center.lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** rz;
+  const rtx = Math.floor(rfx);
+  const rty = Math.floor(rfy);
+  // Grelha 5×5 centrada EXATAMENTE na posição (fração do tile incluída):
+  // cobre o ecrã inteiro do telemóvel, sem centro vazio nem bordas cortadas.
+  const rasterLeft = `calc(50% - ${Math.round(((rfx - rtx) + 2) * 256)}px)`;
+  const rasterTop = `calc(50% - ${Math.round(((rfy - rty) + 2) * 256)}px)`;
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className="fixed inset-0 z-30 bg-[#d9e2cb]">
@@ -1037,9 +1100,9 @@ export function CommunityMap(props: CommunityMapProps) {
           aria-label="Mapa 3D da comunidade"
         />
         {rasterFallback && !mapReady && (
-          <div aria-label="Mapa" className="absolute inset-0 overflow-hidden bg-[#e8efe0]">
-            <div className="absolute left-1/2 top-1/2 grid -translate-x-1/2 -translate-y-1/2 grid-cols-3" style={{ width: 768, height: 768 }}>
-              {[-1,0,1].flatMap((dy) => [-1,0,1].map((dx) => (
+          <div aria-label="Mapa" className="pointer-events-none absolute inset-0 overflow-hidden bg-[#e8efe0]">
+            <div className="absolute grid grid-cols-5" style={{ width: 1280, height: 1280, left: rasterLeft, top: rasterTop }}>
+              {[-2,-1,0,1,2].flatMap((dy) => [-2,-1,0,1,2].map((dx) => (
                 <img key={`${dx},${dy}`} alt="" draggable={false} className="h-64 w-64 select-none"
                   src={`https://tile.openstreetmap.org/${rz}/${rtx + dx}/${rty + dy}.png`} />
               )))}
@@ -1059,7 +1122,7 @@ export function CommunityMap(props: CommunityMapProps) {
             </span>
           </div>
         )}
-        {mapSlow && !mapReady && (
+        {mapSlow && !mapReady && !rasterFallback && (
           <div className="absolute inset-x-3 bottom-3 z-30 flex items-center gap-3 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
             <MapPin className="size-5 shrink-0 text-black" strokeWidth={1.6} />
             <p className="min-w-0 flex-1 text-sm leading-snug text-black/70">
@@ -1110,6 +1173,34 @@ export function CommunityMap(props: CommunityMapProps) {
             </span>
           )}
         </div>
+
+        {locatePrompt && !pos && !locateDismissed && (
+          <div className="absolute inset-x-3 top-16 z-30 flex items-center gap-3 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
+              <MapPin className="size-5" strokeWidth={1.6} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-bold text-black">Não te localizámos</p>
+              <p className="text-sm leading-snug text-black/60">Permite a localização para o mapa centrar em ti. Só durante a atividade.</p>
+            </div>
+            <button
+              onClick={() => {
+                if (!privacy.trackingConsent) { consentAndStart(); return; }
+                navigator.geolocation?.getCurrentPosition(
+                  (p) => { setPos({ lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed }); setGeoError(null); setFollow(true); },
+                  () => props.onOpenPrivacy(),
+                  { enableHighAccuracy: true, timeout: 15000 },
+                );
+              }}
+              className="pressable shrink-0 rounded-full bg-black px-4 py-2.5 text-sm font-bold text-white"
+            >
+              Permitir localização
+            </button>
+            <button aria-label="Fechar" onClick={() => setLocateDismissed(true)} className="pressable flex size-8 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black">
+              <X className="size-4" strokeWidth={1.7} />
+            </button>
+          </div>
+        )}
 
         {/* Zoom / centrar / norte / tela cheia */}
         <div className="absolute right-3 top-3 z-30 flex flex-col gap-2">

@@ -178,7 +178,7 @@ function ComunidadePage() {
 
   if (loading && !user) {
     return (
-      <div className="space-y-4 pb-8" aria-busy="true" data-no-swipe="true">
+      <div className="space-y-4 pb-8" aria-busy="true" data-no-swipe="true" data-no-elastic="1">
         <div className="h-10 w-44 animate-pulse rounded-2xl bg-black/[0.07]" />
         <div className="h-[54dvh] min-h-[420px] animate-pulse rounded-[28px] bg-black/[0.07]" />
       </div>
@@ -188,7 +188,7 @@ function ComunidadePage() {
   return (
     // data-no-swipe: arrastar para o lado NUNCA muda de aba aqui dentro
     // (mapa, amigos, mensagens, corridas) — gestos só do conteúdo.
-    <div className="space-y-4 pb-8" data-no-swipe="true">
+    <div className="space-y-4 pb-8" data-no-swipe="true" data-no-elastic="1">
       {/* Sem cabeçalho Comunidade/Privacidade no topo (Zerox): a barra
           inferior já diz onde estamos; privacidade vive dentro do mapa. */}
 

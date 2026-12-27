@@ -649,6 +649,19 @@ function toMsg(raw: unknown, myId: string): LocalMsg | null {
   };
 }
 
+const LOC_PREFIX = "SARLOC:";
+function parseLocation(text: string): { lat: number; lng: number } | null {
+  if (!text.startsWith(LOC_PREFIX)) return null;
+  const [lat, lng] = text.slice(LOC_PREFIX.length).split(",").map(Number);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+function locationTile(lat: number, lng: number) {
+  const z = 16;
+  const x = Math.floor(((lng + 180) / 360) * 2 ** z);
+  const y = Math.floor(((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z);
+  return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+}
+
 const CONV_KEY = "sar-community-convs-v1";
 function loadConvs(): Record<string, string> {
   try {
@@ -807,6 +820,27 @@ export function MessagesPanel({
     } catch {
       setDraft(text);
       toast.error("Mensagem não enviada. Tenta outra vez.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const shareLocation = async () => {
+    if (!active || !convId || sending) return;
+    if (!("geolocation" in navigator)) { toast.error("Este dispositivo não tem GPS."); return; }
+    setSending(true);
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000 }),
+      );
+      // Vai dentro da mensagem E2E normal: servidor só vê ciphertext.
+      const text = `${LOC_PREFIX}${pos.coords.latitude.toFixed(6)},${pos.coords.longitude.toFixed(6)}`;
+      const result = await sendMessage(myId, convId, [myId, active.id], text);
+      if (result?.noKeyFor?.length) toast.info(`${active.name.split(" ")[0]} ainda não ativou as mensagens seguras.`);
+      else toast.success("Localização partilhada (encriptada).");
+      await refreshMsgs(convId);
+    } catch {
+      toast.error("Sem permissão de localização. Ativa-a nas definições do telemóvel.");
     } finally {
       setSending(false);
     }
@@ -1055,7 +1089,26 @@ export function MessagesPanel({
                       : "rounded-bl-md bg-black/[0.06] text-black"
                   } ${m.deleted ? "italic opacity-60" : ""}`}
                 >
-                  {m.deleted ? "Mensagem apagada" : m.text}
+                  {m.deleted ? (
+                    "Mensagem apagada"
+                  ) : parseLocation(m.text) ? (
+                    <span className="block">
+                      <img src={locationTile(parseLocation(m.text)!.lat, parseLocation(m.text)!.lng)} alt="" className="mb-2 h-32 w-56 max-w-full rounded-2xl object-cover" />
+                      <span className="flex items-center gap-1.5 font-bold">
+                        <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> Localização partilhada
+                      </span>
+                      <a
+                        href={`https://www.openstreetmap.org/?mlat=${parseLocation(m.text)!.lat}&mlon=${parseLocation(m.text)!.lng}#map=17/${parseLocation(m.text)!.lat}/${parseLocation(m.text)!.lng}`}
+                        target="_blank" rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className={`mt-1 inline-block font-semibold underline ${m.mine ? "text-[#4ade80]" : "text-[#166534]"}`}
+                      >
+                        Abrir no mapa
+                      </a>
+                    </span>
+                  ) : (
+                    m.text
+                  )}
                   <span className={`mt-1 block text-[11px] ${m.mine ? "text-white/50" : "text-black/40"}`}>
                     {new Date(m.ts).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}
                   </span>
@@ -1069,6 +1122,15 @@ export function MessagesPanel({
             style={{ paddingBottom: "0.25rem" }}
             className="flex w-full shrink-0 items-center gap-2 px-4 pt-2"
           >
+            <button
+              aria-label="Partilhar a minha localização"
+              title="Partilhar a minha localização"
+              onClick={() => void shareLocation()}
+              disabled={sending}
+              className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black disabled:opacity-40"
+            >
+              <MapPin className="size-5" strokeWidth={1.7} />
+            </button>
             <label className="flex flex-1 items-center rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.12)]">
               <input
                 value={draft}
@@ -1118,7 +1180,7 @@ export function MessagesPanel({
         {menuFor && (
           <Sheet onClose={() => setMenuFor(null)}>
             <p className="font-bold text-black">Apagar mensagem</p>
-            <p className="mt-1 truncate text-sm text-black/55">“{menuFor.text}”</p>
+            <p className="mt-1 truncate text-sm text-black/55">“{parseLocation(menuFor.text) ? "Localização partilhada" : menuFor.text}”</p>
             <div className="mt-4 space-y-2">
               <button
                 onClick={() => void remove(menuFor, false)}
@@ -1751,7 +1813,7 @@ export function PrivacyModal({
           <ShieldCheck className="size-5" strokeWidth={1.6} />
         </span>
         <div>
-          <p className="text-lg font-bold leading-tight text-black">Privacidade da localização</p>
+          <p className="py-0.5 text-lg font-bold leading-snug text-black">Privacidade da localização</p>
           <p className="text-sm text-black/55">Proteção máxima contra perseguição.</p>
         </div>
       </div>
@@ -1922,7 +1984,7 @@ export function Sheet({
   const dragControls = useDragControls();
   if (typeof document === "undefined") return null;
   return createPortal(
-    <motion.div className="fixed inset-0 z-[80] flex items-end justify-center" initial={false}>
+    <motion.div data-no-elastic="1" className="fixed inset-0 z-[80] flex items-end justify-center" initial={false}>
       <motion.button
         aria-label="Fechar"
         initial={{ opacity: 0 }}
@@ -1964,7 +2026,7 @@ export function Sheet({
         >
           <div className="mx-auto h-1.5 w-12 rounded-full bg-black/20" />
         </div>
-        <div className="min-h-0 overflow-y-auto px-5 pb-1 pt-1">{children}</div>
+        <div className="min-h-0 overflow-y-auto px-5 pb-1 pt-3">{children}</div>
       </motion.div>
     </motion.div>,
     document.body,
