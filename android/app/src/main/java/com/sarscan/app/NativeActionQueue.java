@@ -33,6 +33,26 @@ public class NativeActionQueue {
   public static String get(Context c, String k) {
     return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(k, null);
   }
+  /** Avisar JÁ o outro telemóvel para parar de tocar/vibrar via
+   * servidor (push call-ended), mesmo com realtime/JS mortos. */
+  public static void notifyCallEnded(Context c, String targetId) {
+    String token = get(c, "sb_token");
+    if (token == null || targetId == null) return;
+    new Thread(() -> {
+      try {
+        java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
+          new java.net.URL("https://sar-scan.vercel.app/api/community/notify").openConnection();
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("Authorization", "Bearer " + token);
+        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setDoOutput(true);
+        String body = "{\"targetUserId\":\"" + targetId + "\",\"kind\":\"call-ended\"}";
+        conn.getOutputStream().write(body.getBytes("UTF-8"));
+        conn.getResponseCode();
+        conn.disconnect();
+      } catch (Exception ignored) {}
+    }).start();
+  }
   /** PATCH REST Supabase com a sessão guardada (recusar/desligar/visto sem
    * abrir a app). Best-effort em thread própria. */
   public static void supabasePatch(Context c, String path, String jsonBody) {

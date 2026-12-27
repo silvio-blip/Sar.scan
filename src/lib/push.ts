@@ -31,6 +31,7 @@ export function pushIcon(type?: string): string {
 let registeredFor: string | null = null;
 let listenersReady = false;
 let resumeListenerReady = false;
+let authListenerReady = false;
 
 async function saveToken(userId: string, token: string) {
   // Conta acabada de criar: a linha em profiles pode ainda não existir
@@ -149,14 +150,34 @@ export async function registerPush(userId: string): Promise<boolean> {
       });
     }
     registeredFor = userId;
+    if (!authListenerReady) {
+      authListenerReady = true;
+      supabase.auth.onAuthStateChange((_e, session) => {
+        if (!registeredFor || !session) return;
+        void import("@/lib/native-call").then(({ nativeCallPlugin }) =>
+          nativeCallPlugin()?.setSession?.({
+            url: import.meta.env.VITE_SUPABASE_URL || "https://qqrynovbilducybxmlcj.supabase.co",
+            anonKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_aGAq8EnRg0A4KXIl861x_A_bhmL2p4-",
+            accessToken: session.access_token || "",
+            userId: registeredFor,
+          }).catch(() => undefined));
+      });
+    }
     // Sessão guardada no nativo: Recusar/Desligar/Visto sinalizam o
     // outro telemóvel sem abrir a app (PATCH active_calls/membros).
     void (async () => {
-      const { data } = await supabase.auth.getSession();
+      // Token fresco: recusar/desligar nativo usa esta sessão guardada;
+      // expirada = PATCH 401 silencioso e o outro telemóvel a tocar.
+      let { data } = await supabase.auth.getSession();
+      const exp = data.session?.expires_at ?? 0;
+      if (data.session && exp * 1000 < Date.now() + 5 * 60_000) {
+        const r = await supabase.auth.refreshSession().catch(() => null);
+        if (r?.data?.session) data = r.data;
+      }
       const { nativeCallPlugin } = await import("@/lib/native-call");
       await nativeCallPlugin()?.setSession?.({
         url: import.meta.env.VITE_SUPABASE_URL || "https://qqrynovbilducybxmlcj.supabase.co",
-        anonKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || "",
+        anonKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_aGAq8EnRg0A4KXIl861x_A_bhmL2p4-",
         accessToken: data.session?.access_token || "",
         userId,
       }).catch(() => undefined);

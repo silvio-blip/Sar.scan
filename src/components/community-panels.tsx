@@ -73,6 +73,7 @@ import {
   type Run,
 } from "@/lib/community";
 import { listLocalMessages } from "@/lib/community-local";
+import { SyncButton } from "@/components/device-sync";
 import type { PrivacySettings, SafeZone, VisibilityMode } from "./community-map";
 
 // ---------- leitura defensiva (a lib é de outro agente; integração ajusta) ----------
@@ -282,6 +283,7 @@ export function FriendsPanel({
   useEnsureCommunity(myId);
 
   const load = useCallback(async () => {
+    if (!myId) return; // sessão ainda a restaurar: nunca erro falso
     try {
       const data = await listFriends(myId);
       const f = (data.friends ?? []).map(toPerson).filter((p): p is Person => !!p && p.id !== myId);
@@ -960,10 +962,13 @@ export function MessagesPanel({
           </label>
         </div>
         <div className="flex-1 space-y-4">
-        <p className="flex items-center gap-2 px-1 text-sm text-black/55">
-          <Lock className="size-4 shrink-0" strokeWidth={1.6} />
-          Mensagens encriptadas ponta a ponta, guardadas só neste dispositivo.
-        </p>
+        <div className="flex items-center justify-between gap-3 px-1">
+          <p className="flex items-center gap-2 text-sm text-black/55">
+            <Lock className="size-4 shrink-0" strokeWidth={1.6} />
+            Encriptadas, só neste dispositivo.
+          </p>
+          <SyncButton myId={myId} onDone={() => { void refreshSummaries(); }} />
+        </div>
         {visibleRows.length === 0 ? (
           <EmptyCard
             title="Sem conversas ainda"

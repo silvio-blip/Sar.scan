@@ -51,6 +51,17 @@ export type { LocalConversationMeta, LocalMessage, SafeZone };
 // As tabelas da Comunidade ainda não estão nos tipos gerados da BD;
 // cliente sem genéricos + mapeamento manual das linhas.
 const db = supabase as unknown as SupabaseClient;
+/** Sessão expirada num dispositivo (outro aparelho/browser há horas
+ * fechado) fazia Amigos dar "Comunidade ainda a ativar" e Mensagens
+ * erro, enquanto noutro dispositivo estava tudo bem. Em erro,
+ * refrescar a sessão UMA vez e repetir antes de mostrar erro. */
+async function withSessionRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); } catch (e) {
+    const r = await supabase.auth.refreshSession().catch(() => null);
+    if (!r?.data?.session) throw e;
+    return fn();
+  }
+}
 type Row = Record<string, any>;
 
 // ---------- tipos ----------
@@ -578,7 +589,7 @@ export async function searchPeople(
 
 // ---------- amigos / bloqueios / denúncias ----------
 
-export async function listFriends(myId: string): Promise<FriendsResult> {
+async function listFriendsInner(myId: string): Promise<FriendsResult> {
   const { data, error } = await db
     .from("friendships")
     .select("*")
@@ -780,7 +791,7 @@ export async function getConversationMembers(
   return ((data ?? []) as Row[]).map((r) => String(r.user_id));
 }
 
-export async function getOrCreateDirectConversation(
+async function getOrCreateDirectConversationInner(
   myId: string,
   peerId: string,
 ): Promise<string> {
@@ -864,7 +875,7 @@ export async function createGroupConversation(
   return conversationId;
 }
 
-export async function listMyConversations(
+async function listMyConversationsInner(
   myId: string,
 ): Promise<ConversationSummary[]> {
   const { data: memberships, error } = await db
@@ -2139,3 +2150,9 @@ export async function markSeenByConversation(
     .maybeSingle();
   await markConversationRead(myId, conversationId, Number(data?.last_seq ?? 0));
 }
+
+// Wrappers com refresh de sessão (ver withSessionRetry).
+export const listFriends = (myId: string) => withSessionRetry(() => listFriendsInner(myId));
+export const listMyConversations = (myId: string) => withSessionRetry(() => listMyConversationsInner(myId));
+export const getOrCreateDirectConversation = (myId: string, peerId: string) =>
+  withSessionRetry(() => getOrCreateDirectConversationInner(myId, peerId));

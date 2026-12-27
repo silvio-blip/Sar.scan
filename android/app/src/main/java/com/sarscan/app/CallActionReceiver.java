@@ -21,6 +21,7 @@ public class CallActionReceiver extends BroadcastReceiver {
           NativeActionQueue.supabasePatch(c,
             "active_calls?caller_id=eq." + fromId + "&receiver_id=eq." + myId,
             "{\"status\":\"rejected\",\"end_reason\":\"rejected\"}");
+        NativeActionQueue.notifyCallEnded(c, fromId);
         a.put("type", "decline"); a.put("fromId", fromId);
       } else if (action.endsWith("END")) {
         CallForegroundService.stop(c);
@@ -30,6 +31,7 @@ public class CallActionReceiver extends BroadcastReceiver {
             "active_calls?or=(and(caller_id.eq." + myId + ",receiver_id.eq." + otherId
               + "),and(caller_id.eq." + otherId + ",receiver_id.eq." + myId + "))",
             "{\"status\":\"ended\",\"end_reason\":\"ended\"}");
+        NativeActionQueue.notifyCallEnded(c, otherId);
         a.put("type", "end"); a.put("fromId", otherId);
       } else if (action.endsWith("MUTE")) {
         a.put("type", "mute"); a.put("fromId", otherId);

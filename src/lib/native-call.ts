@@ -1,6 +1,17 @@
 // Ponte para o plugin nativo CallService (APK): notificações nativas de
 // chamada/mensagem e ações dos botões (Atender/Recusar/Mutar/Desligar/
 // Visto/Responder). Na web não existe — tudo no-op.
+//
+// CAUSA RAIZ (2026-12-27): o plugin NUNCA era registado no JS.
+// window.Capacitor.Plugins.CallService só existe depois de
+// registerPlugin("CallService") — sem isso nativeCallPlugin() devolvia
+// sempre null no APK: atender da notificação não consumia a ação,
+// setSession nunca guardava a sessão (recusar/desligar não sinalizava
+// o outro telemóvel), requestCallPermissions nunca pedia o microfone
+// nativo (modal de permissão esquisito em vez do pedido do sistema) e
+// stop() nunca parava o serviço a tocar/vibrar.
+import { Capacitor, registerPlugin } from "@capacitor/core";
+
 export type NativeAction = {
   type: "answer" | "decline" | "end" | "mute" | "callEnded" | "reply" | "markSeen" | "openUrl";
   fromId?: string;
@@ -21,12 +32,11 @@ type Plugin = {
   addListener?: (event: string, cb: (d: { action?: NativeAction }) => void) => Promise<unknown>;
 };
 
+const CallService = registerPlugin<Plugin>("CallService");
+
 export function nativeCallPlugin(): Plugin | null {
-  if (typeof window === "undefined") return null;
-  return (
-    (window as unknown as { Capacitor?: { Plugins?: Record<string, Plugin> } })
-      .Capacitor?.Plugins?.CallService ?? null
-  );
+  if (typeof window === "undefined" || !Capacitor.isNativePlatform()) return null;
+  return CallService;
 }
 
 let listenerReady = false;
@@ -46,15 +56,24 @@ export function onNativeAction(handler: (a: NativeAction) => void): () => void {
   return () => handlers.delete(handler);
 }
 
-/** Ações enfileiradas com a app fechada (atender/responder/visto...). */
-export async function consumeNativeActions(): Promise<NativeAction[]> {
-  try {
-    const r = await nativeCallPlugin()?.consumePendingActions?.();
-    const arr = JSON.parse(r?.actions || "[]");
-    return Array.isArray(arr) ? arr : [];
-  } catch {
-    return [];
+/** Ações enfileiradas com a app fechada (atender/responder/visto...).
+ * Consumir UMA vez e partilhar o resultado: CallContext e _app chamam
+ * os dois — quem consumisse primeiro apagava a fila e o outro perdia
+ * as ações dele (atender/responder desapareciam). */
+let consumePromise: Promise<NativeAction[]> | null = null;
+export function consumeNativeActions(): Promise<NativeAction[]> {
+  if (!consumePromise) {
+    consumePromise = (async () => {
+      try {
+        const r = await nativeCallPlugin()?.consumePendingActions?.();
+        const arr = JSON.parse(r?.actions || "[]");
+        return Array.isArray(arr) ? arr : [];
+      } catch {
+        return [];
+      }
+    })();
   }
+  return consumePromise;
 }
 
 /** APK: pedir permissão NATIVA (microfone + câmara se vídeo) ANTES do

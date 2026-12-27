@@ -30,10 +30,28 @@ import { getApiUrl } from "@/lib/utils";
 import { toPerson, type Person } from "@/lib/community-person";
 // Painéis lazy: abrir o mapa não faz parse de Amigos/Mensagens/Corridas
 // (dispositivos fracos/ANR). Carregam só ao entrar na secção.
-const FriendsPanel = lazy(() => import("@/components/community-panels").then((m) => ({ default: m.FriendsPanel })));
-const MessagesPanel = lazy(() => import("@/components/community-panels").then((m) => ({ default: m.MessagesPanel })));
-const RunsPanel = lazy(() => import("@/components/community-panels").then((m) => ({ default: m.RunsPanel })));
-const PrivacyModal = lazy(() => import("@/components/community-panels").then((m) => ({ default: m.PrivacyModal })));
+// Chunk velho em cache após deploy fazia Mensagens rebentar
+// ("Algo deu errado") num dispositivo e funcionar noutro: recarregar
+// UMA vez para apanhar o chunk novo antes de mostrar erro.
+function lazyPanel<K extends "FriendsPanel" | "MessagesPanel" | "RunsPanel" | "PrivacyModal">(key: K) {
+  return lazy(() =>
+    import("@/components/community-panels")
+      .then((m) => ({ default: m[key] as never }))
+      .catch((e) => {
+        const k = "sar-chunk-reload";
+        if (!sessionStorage.getItem(k)) {
+          sessionStorage.setItem(k, "1");
+          window.location.reload();
+          return new Promise<never>(() => undefined);
+        }
+        throw e;
+      }),
+  );
+}
+const FriendsPanel = lazyPanel("FriendsPanel");
+const MessagesPanel = lazyPanel("MessagesPanel");
+const RunsPanel = lazyPanel("RunsPanel");
+const PrivacyModal = lazyPanel("PrivacyModal");
 
 type Tab = "mapa" | "amigos" | "mensagens" | "corridas";
 

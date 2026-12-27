@@ -15,7 +15,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { nativeCallPlugin, onNativeAction, consumeNativeActions, ensureNativeCallPermissions, type NativeAction } from "@/lib/native-call";
 
 interface CallStatus {
-  type: "idle" | "calling" | "ringing" | "connected" | "ended" | "missed" | "rejected";
+  type: "idle" | "calling" | "ringing" | "connected" | "ended" | "missed" | "rejected" | "busy";
   startTime?: number;
 }
 
@@ -73,6 +73,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const localStreamRef = useRef<MediaStream | null>(null);
   const otherUserRef = useRef<UserProfile | null>(null);
   const callerIdRef = useRef<string | null>(null);
+  const pendingAnswerRef = useRef(false);
   const [showVoicePermissionDialog, setShowVoicePermissionDialog] = useState(false);
   const [muted, setMuted] = useState(false);
   const [callVideo, setCallVideo] = useState(false);
@@ -191,7 +192,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const sendCallSignal = useCallback(
     async (
       targetId: string,
-      type: "REJECTED" | "ENDED" | "CALL_REQUEST" | "CALL_RESPONSE",
+      type: "REJECTED" | "ENDED" | "BUSY" | "CALL_REQUEST" | "CALL_RESPONSE",
       additionalPayload: any = {},
     ) => {
       if (!user?.id) return;
@@ -227,7 +228,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sendCallSignal(targetId, reason);
       // Cancelar enquanto toca: push data-only pára o toque/vibração no
       // outro telemóvel e mostra "Chamada terminada" (app fechada).
-      if (["calling", "ringing"].includes(statusRef.current.type)) {
+      // SEMPRE (tocar, em chamada, erro, botão, recusa): o outro
+      // telemóvel pára já de tocar/vibrar e vê "Chamada terminada".
+      {
         void apiAuthHeaders().then((headers) =>
           fetch(getApiUrl("/api/community/notify"), {
             method: "POST",
@@ -310,12 +313,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const handleCallEnd = useCallback(
-    (otherId: string, skipSignal = false, signalType?: "REJECTED" | "ENDED") => {
+    (otherId: string, skipSignal = false, signalType?: "REJECTED" | "ENDED" | "BUSY") => {
       // Normalize otherId in case it's a PeerJS ID with random suffix
       const normalizedId = otherId.includes("_") ? otherId.split("_")[0] : otherId;
 
       const currentStatus = statusRef.current;
-      if (["idle", "ended", "rejected", "missed"].includes(currentStatus.type)) return;
+      if (["idle", "ended", "rejected", "missed", "busy"].includes(currentStatus.type)) return;
 
       const finalDuration = durationRef.current;
 
@@ -362,8 +365,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Estado final visível e auto-fecha (efeito abaixo): quem ligou e
       // foi recusado vê "recusada"; quem tocava e o outro cancelou vê
       // "não atendida"; em chamada vê "terminada". Tentar outra vez fica.
+      pendingAnswerRef.current = false;
+      void nativeCallPlugin()?.stop?.().catch(() => undefined);
       const finalStatus =
-        signalType === "REJECTED" || finalType === "rejected"
+        signalType === "BUSY"
+          ? "busy"
+          : signalType === "REJECTED" || finalType === "rejected"
           ? "rejected"
           : skipSignal && currentStatus.type === "ringing"
             ? "missed"
@@ -514,7 +521,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sendCallSignal(targetId, "CALL_REQUEST", { video: !!opts?.video });
         // Push FCM prioridade alta: acorda o telemóvel com a app fechada
         // (credencial Firebase só na BD privada, lida no servidor).
-        fetch(getApiUrl("/api/community/notify"), {
+        const notifyRes = await fetch(getApiUrl("/api/community/notify"), {
           method: "POST",
           headers: { "Content-Type": "application/json", ...(await apiAuthHeaders()) },
           body: JSON.stringify({
@@ -523,7 +530,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             video: !!opts?.video,
             url: `/comunidade?seccao=mensagens&pessoa=${user.id}`,
           }),
-        }).catch(() => {});
+        }).catch(() => null);
+        const notifyBody = await notifyRes?.json().catch(() => null) as { busy?: boolean } | null;
+        if (notifyBody?.busy && statusRef.current.type === "calling") {
+          // Destinatário já em chamada: notificação apareceu na mesma
+          // (servidor enviou), aqui vê-se logo "em outra chamada".
+          handleCallEndRef.current(targetId, false, "BUSY");
+        }
       } catch {
         toast.error("Sem acesso ao microfone. Permite o microfone para ligar.");
         setShowVoicePermissionDialog(true);
@@ -533,56 +546,77 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [user?.id, fetchOtherUserProfile, sendCallSignal, acquireCallStream],
   );
 
+  // Re-handshake: app fechada perdeu o CALL_REQUEST (broadcast), logo
+  // quem liga nunca recebeu o nosso PeerId e não há incomingCall.
+  // Responder CALL_RESPONSE com o PeerId faz quem liga iniciar o
+  // PeerJS; se o utilizador já tocou Atender, atende-se ao chegar.
+  const respondPeerId = useCallback((targetId: string) => {
+    let tries = 0;
+    const go = () => {
+      if (peerIdRef.current) sendCallSignal(targetId, "CALL_RESPONSE", { peerId: peerIdRef.current });
+      else if (tries++ < 30) setTimeout(go, 500);
+    };
+    go();
+  }, [sendCallSignal]);
+  const respondPeerIdRef = useRef(respondPeerId);
+  useEffect(() => { respondPeerIdRef.current = respondPeerId; }, [respondPeerId]);
+
   const answerCall = useCallback(async () => {
+    const otherId = otherUserRef.current?.id || callerIdRef.current || "";
     if (!incomingCallRef.current) {
-      if (status.type === "ringing" && otherUser) {
-        sendCallSignal(otherUser.id, "CALL_REQUEST");
+      // Atender sem PeerJS ainda (notificação com app fechada): NÃO
+      // enviar CALL_REQUEST (quem liga lia isso como "ocupado" e
+      // recusava = chamada terminava como não atendida). Pedir o
+      // PeerJS via CALL_RESPONSE e atender automaticamente ao chegar.
+      if (statusRef.current.type === "ringing" && otherId) {
+        pendingAnswerRef.current = true;
+        respondPeerId(otherId);
       }
       return;
     }
     try {
+      pendingAnswerRef.current = false;
       ringingAudioRef.current?.pause();
       stopVibration();
-
-      // Persistence update
-      if (user?.id && otherUser?.id) {
+      void nativeCallPlugin()?.stop?.().catch(() => undefined);
+      if (user?.id && otherId) {
         await supabase
           .from("active_calls")
           .update({ status: "connected" })
-          .match({ caller_id: otherUser.id, receiver_id: user.id });
+          .match({ caller_id: otherId, receiver_id: user.id });
       }
-
-      // Tentar obter acesso ao microfone no atendimento
+      // Permissão NATIVA primeiro (plugin registado): pedido do
+      // sistema Android, não modal esquisito nem getUserMedia cego.
       const stream = await acquireCallStream(callVideoRef.current);
       setLocalStream(stream);
+      localStreamRef.current = stream;
+      statusRef.current = { type: "connected" };
       setStatus({ type: "connected" });
-
       const currentIncoming = incomingCallRef.current;
       setIncomingCall(null);
+      incomingCallRef.current = null;
       setActiveCall(currentIncoming);
-
+      activeCallRef.current = currentIncoming;
       currentIncoming.answer(stream);
       currentIncoming.on("stream", (remote) => {
-        console.log("Remote stream received in answerCall");
         setRemoteStream(remote);
         if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
-                if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
+        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
       });
-
-      currentIncoming.on("close", () => {
-        console.log("Call connection closed in answerCall");
-        handleCallEnd(currentIncoming.peer, true);
-      });
+      currentIncoming.on("close", () => handleCallEnd(currentIncoming.peer, true));
+      currentIncoming.on("error", () => handleCallEnd(currentIncoming.peer, true));
     } catch (err) {
       console.error("Error in answerCall:", err);
-      toast.error("Erro ao atender chamada. Verifique o microfone.");
+      toast.error("Sem acesso ao microfone. Permite o microfone para atender.");
       setShowVoicePermissionDialog(true);
-      resetCall();
+      // Erro ao atender = sinalizar JÁ quem liga para parar.
+      if (otherId) handleCallEnd(otherId, false, "REJECTED");
+      else resetCall();
     }
-  }, [user?.id, otherUser, stopVibration, resetCall, handleCallEnd, sendCallSignal, status.type]);
+  }, [user?.id, stopVibration, resetCall, handleCallEnd, acquireCallStream, respondPeerId]);
 
   const rejectCall = useCallback(() => {
-    const otherId = otherUserRef.current?.id || incomingCallRef.current?.peer || "";
+    const otherId = otherUserRef.current?.id || callerIdRef.current || incomingCallRef.current?.peer || "";
     if (otherId) handleCallEnd(otherId, false, "REJECTED");
     else resetCall();
   }, [handleCallEnd, resetCall]);
@@ -592,8 +626,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       resetCall();
       return;
     }
-    handleCallEnd(otherUser?.id || "");
-  }, [handleCallEnd, otherUser?.id, resetCall]);
+    handleCallEnd(otherUserRef.current?.id || callerIdRef.current || "");
+  }, [handleCallEnd, resetCall]);
 
   const showNotification = useCallback(async (callerId: string) => {
     // Se o aplicativo estiver aberto e visível (foreground), NÃO mostre a Notificação Web superior
@@ -684,8 +718,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ?.play()
               .catch((err) => console.warn("Autoplay audio blocked:", err));
           } else {
+            callerIdRef.current = otherId;
             setStatus({ type: "ringing" });
+            statusRef.current = { type: "ringing" };
             startRingingRef.current();
+            // App estava fechada: o CALL_REQUEST perdeu-se. Responder
+            // já com o PeerId p/ quem liga criar o PeerJS (atender
+            // da notificação ou do ecrã funciona logo a seguir).
+            respondPeerIdRef.current(otherId);
           }
         } else if (data.status === "ended" || data.status === "rejected") {
           await supabase.from("active_calls").delete().eq("id", data.id);
@@ -732,7 +772,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (
               (nextRow.status === "ended" || nextRow.status === "rejected") &&
               (nextRow.caller_id === user.id || nextRow.receiver_id === user.id) &&
-              !["idle", "ended", "rejected", "missed"].includes(statusRef.current.type)
+              !["idle", "ended", "rejected", "missed", "busy"].includes(statusRef.current.type)
             ) {
               const otherId = nextRow.caller_id === user.id ? nextRow.receiver_id : nextRow.caller_id;
               handleCallEndRef.current(otherId, true, nextRow.status === "rejected" ? "REJECTED" : "ENDED");
@@ -789,11 +829,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           callVideoRef.current = !!signalVideo;
         }
         // If we receive a rejection or end signal, clean up
-        if (type === "REJECTED" || type === "ENDED") {
+        if (type === "REJECTED" || type === "ENDED" || type === "BUSY") {
           handleCallEndRef.current(from, true, type); // true = skip sending signal back
         } else if (type === "CALL_REQUEST") {
           if (statusRef.current.type !== "idle" && statusRef.current.type !== "ringing") {
-            sendCallSignal(from, "REJECTED");
+            // Já em chamada: quem liga vê "em outra chamada" já.
+            // A notificação push continua a aparecer normalmente.
+            sendCallSignal(from, "BUSY");
             return;
           }
           fetchOtherUserProfileRef.current(from);
@@ -820,9 +862,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const currentPeer = peerRef.current;
             const stream = localStreamRef.current;
 
-            if (currentPeer && stream) {
+            if (currentPeer && stream && !activeCallRef.current) {
               const call = currentPeer.call(senderPeerId, stream);
               setActiveCall(call);
+              activeCallRef.current = call;
 
               call.on("stream", (remote) => {
                 dialingAudioRef.current?.pause();
@@ -903,12 +946,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           statusRef.current.type !== "ringing" &&
           statusRef.current.type !== "calling"
         ) {
-          console.log("Busy, rejecting call. Current status:", statusRef.current.type);
+          const busyId = incoming.peer.includes("_") ? incoming.peer.split("_")[0] : incoming.peer;
+          sendCallSignal(busyId, "BUSY");
           incoming.close();
           return;
         }
 
         setIncomingCall(incoming);
+        incomingCallRef.current = incoming;
         setStatus({ type: "ringing" });
         // The sender's ID in PeerJS might be randomized, so we rely on the Supabase signal
         // to have already fetched the profile. Or we can try to parse the peer ID if it follows our pattern.
@@ -934,6 +979,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
 
         startRingingRef.current();
+        // Tocou Atender na notificação antes do PeerJS existir:
+        // atender agora automaticamente.
+        if (pendingAnswerRef.current) void answerCallRef.current();
       });
 
       newPeer.on("error", (err) => {
@@ -996,7 +1044,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Banner final (terminada/recusada/não atendida) auto-fecha sempre.
   useEffect(() => {
-    if (!["ended", "rejected", "missed"].includes(status.type)) return;
+    if (!["ended", "rejected", "missed", "busy"].includes(status.type)) return;
     const id = setTimeout(() => resetCall(), 3000);
     return () => clearTimeout(id);
   }, [status.type, resetCall]);
@@ -1062,8 +1110,16 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           else if (tries++ < 20) setTimeout(tryAnswer, 500);
         };
         tryAnswer();
-      } else if (a.type === "decline") rejectCallRef.current();
-      else if (a.type === "end") endCallRef.current();
+      } else if (a.type === "decline" || a.type === "end") {
+        void nativeCallPlugin()?.stop?.().catch(() => undefined);
+        if (["ringing", "calling", "connected"].includes(statusRef.current.type)) {
+          if (a.type === "decline") rejectCallRef.current(); else endCallRef.current();
+        } else if (a.fromId) {
+          // JS ainda idle (app fechada): sinalizar na mesma JÁ quem
+          // liga para parar de tocar/vibrar.
+          signalCallEndRef.current(a.fromId, a.type === "decline" ? "REJECTED" : "ENDED");
+        }
+      }
       else if (a.type === "mute") {
         setMuted((cur) => {
           const next = !cur;
@@ -1071,7 +1127,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return next;
         });
       } else if (a.type === "callEnded") {
-        if (["ringing", "calling"].includes(statusRef.current.type) && a.fromId)
+        void nativeCallPlugin()?.stop?.().catch(() => undefined);
+        if (["ringing", "calling", "connected"].includes(statusRef.current.type) && a.fromId)
           handleCallEndRef.current(a.fromId, true, "ENDED");
       }
     };
@@ -1295,6 +1352,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 {status.type === "ended" && "Chamada terminada"}
                 {status.type === "rejected" && "Chamada recusada"}
                 {status.type === "missed" && "Chamada não atendida"}
+                {status.type === "busy" && "Em outra chamada"}
               </p>
             </div>
             <span className={`size-2.5 shrink-0 rounded-full ${status.type === "connected" ? "bg-[#4ade80]" : "animate-pulse bg-[#4ade80]"}`} />
@@ -1361,7 +1419,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     </button>
                   </>
                 )}
-                {["ended", "rejected", "missed"].includes(status.type) ? (
+                {["ended", "rejected", "missed", "busy"].includes(status.type) ? (
                   <>
                     {otherUser?.id && (
                       <button

@@ -577,6 +577,18 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         }
       }
       if (!allowed) return res.status(403).json({ error: "Só amigos ou participantes da mesma corrida." });
+      // Destinatário já em chamada (connected com outra pessoa): a
+      // notificação continua a aparecer normalmente, mas quem liga
+      // sabe já que está "em outra chamada" (busy na resposta).
+      let busy = false;
+      if (kind === "call") {
+        const { data: inCall } = await admin.from("active_calls").select("id")
+          .eq("status", "connected")
+          .or(`caller_id.eq.${targetUserId},receiver_id.eq.${targetUserId}`)
+          .neq("caller_id", user.id).neq("receiver_id", user.id)
+          .limit(1);
+        busy = !!(inCall && inCall.length);
+      }
       const { data: prof } = await admin.from("profiles").select("fcm_token,nome").eq("id", targetUserId).maybeSingle();
       const type = kind === "call" ? "call" : kind === "run" ? "flame" : "bell";
       // Mensagem: título = quem enviou, corpo genérico (E2E: conteúdo nunca sai).
@@ -616,7 +628,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
           if (r.gone) await admin.from("push_tokens").delete().eq("user_id", targetUserId).eq("token", row.token);
         } catch { /* subscrição inválida */ }
       }
-      if (!prof?.fcm_token) return res.json({ success: webSent, web: webSent, message: webSent ? undefined : "Sem token push registado." });
+      if (!prof?.fcm_token) return res.json({ success: webSent, web: webSent, busy, message: webSent ? undefined : "Sem token push registado." });
       const sent = await sendFcmPush({
         token: prof.fcm_token,
         title: pushTitle,
@@ -631,7 +643,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       });
       if (!sent.configured && !webSent)
         return res.json({ success: false, message: "Push Firebase não configurado: falta FIREBASE_SERVICE_ACCOUNT_JSON na BD privada Supabase." });
-      res.json({ success: sent.success || webSent, web: webSent });
+      res.json({ success: sent.success || webSent, web: webSent, busy });
     } catch (error: unknown) {
       console.error("[Push] community/notify erro:", error);
       res.status(500).json({ error: "community notify failed" });

@@ -35,6 +35,7 @@ public class MainActivity extends BridgeActivity {
         try {
             JSONObject a = new JSONObject();
             if ("answer".equals(action)) {
+                CallForegroundService.stop(this);
                 CallNotifications.cancelIncoming(this);
                 a.put("type", "answer");
                 a.put("fromId", intent.getStringExtra("fromId"));
