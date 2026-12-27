@@ -23,3 +23,45 @@ export async function confirmBiometricUnlock(): Promise<boolean> {
   const { confirmWithDeviceCredential } = await import("./device-sync");
   return (await confirmWithDeviceCredential("Desbloquear Sar Scan")) === true;
 }
+
+// Interruptor único de desbloqueio biométrico, reutilizado em Editar
+// Perfil e em Perfil → Segurança (mesma fonte de estado, sem duplicar).
+// Ligar E desligar confirmam com o prompt nativo na hora: ninguém
+// desliga a proteção de outra pessoa sem a digital/PIN dela.
+import { useCallback, useEffect, useState } from "react";
+
+export function useBiometricUnlockToggle() {
+  const [native, setNative] = useState<boolean | null>(null);
+  const [available, setAvailable] = useState<boolean | null>(null);
+  const [on, setOn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    void (async () => {
+      const { isNativeApp, getNativeDeviceCapabilities } = await import("./device-sync");
+      if (!isNativeApp()) { setNative(false); setAvailable(false); return; }
+      setNative(true);
+      setOn(biometricUnlockEnabled());
+      const caps = await getNativeDeviceCapabilities();
+      setAvailable(caps?.biometricAvailable === true);
+    })();
+  }, []);
+
+  const toggle = useCallback(async () => {
+    if (busy || !native || !available) return;
+    setBusy(true);
+    setMsg(null);
+    const ok = await confirmBiometricUnlock();
+    setBusy(false);
+    if (!ok) {
+      setMsg("Não confirmado — o interruptor ficou como estava. Tenta outra vez.");
+      return;
+    }
+    const next = !biometricUnlockEnabled();
+    setBiometricUnlock(next);
+    setOn(next);
+  }, [busy, native, available]);
+
+  return { native, available, on, busy, msg, toggle };
+}

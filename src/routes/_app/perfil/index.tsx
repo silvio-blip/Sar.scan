@@ -36,6 +36,7 @@ import { MetasEditor } from "./metas";
 import { ObjetivoEditor } from "./objetivo";
 import { DadosFisicosEditor } from "./dados-fisicos";
 import { useTranslation, SUPPORTED_LANGUAGES } from "@/lib/strings";
+import { useBiometricUnlockToggle } from "@/lib/biometric-unlock";
 
 export const Route = createFileRoute("/_app/perfil/")({ component: PerfilPage });
 
@@ -47,22 +48,9 @@ export function PerfilPage() {
   const [pushActive, setPushActive] = useState(
     () => localStorage.getItem("push_notifications_active") !== "false",
   );
-  // Desbloqueio biométrico (só app instalada): interruptor em Segurança.
-  const [biometricNative, setBiometricNative] = useState(false);
-  const [biometricOn, setBiometricOn] = useState(false);
-  useEffect(() => {
-    void (async () => {
-      const [{ isNativeApp, getNativeDeviceCapabilities }, unlock] = await Promise.all([
-        import("@/lib/device-sync"),
-        import("@/lib/biometric-unlock"),
-      ]);
-      if (!isNativeApp()) return;
-      const caps = await getNativeDeviceCapabilities();
-      if (!caps?.biometricAvailable) return;
-      setBiometricNative(true);
-      setBiometricOn(unlock.biometricUnlockEnabled());
-    })();
-  }, []);
+  // Desbloqueio biométrico (só app instalada): mesmo interruptor/estado
+  // de Editar Perfil, fonte única em biometric-unlock.ts.
+  const biometric = useBiometricUnlockToggle();
 
   // Uma expansão de cada vez: abrir outra fecha a anterior com a mesma mola.
   const [open, setOpen] = useState<"metas" | "objetivo" | "dados" | null>(null);
@@ -225,27 +213,20 @@ export function PerfilPage() {
 
       {/* Segurança e conta */}
       <Section title={t("profile.sectionSecurity")}>
-        {biometricNative && (
+        {biometric.native && biometric.available && (
           <div className="flat-row relative flex min-w-0 items-center gap-4 overflow-visible px-5 py-4">
             <RowIcon Icon={Fingerprint} />
             <div className="flex-1 min-w-0 font-medium text-base text-black">
               Desbloquear com biometria
+              {biometric.msg && (
+                <p className="text-sm font-normal leading-snug text-black/55">{biometric.msg}</p>
+              )}
             </div>
             <Switch
               label=""
               color="#2E4A3B"
-              checked={biometricOn}
-              onChange={(checked) => {
-                void (async () => {
-                  const unlock = await import("@/lib/biometric-unlock");
-                  if (checked) {
-                    // Só liga se o prompt nativo confirmar neste telemóvel.
-                    if (!(await unlock.confirmBiometricUnlock())) return;
-                  }
-                  unlock.setBiometricUnlock(checked);
-                  setBiometricOn(checked);
-                })();
-              }}
+              checked={biometric.on}
+              onChange={() => void biometric.toggle()}
             />
           </div>
         )}

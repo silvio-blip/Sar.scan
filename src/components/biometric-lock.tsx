@@ -2,7 +2,7 @@
 // desbloquear com biometria. Se aceitar, cada abertura pede a
 // confirmação nativa (digital ou PIN/palavra-passe do dispositivo)
 // por cima da sessão — login/conta intactos. Recusar não bloqueia
-// nada; dá para ligar/desligar depois em Perfil → Segurança.
+// nada; dá para ligar/desligar depois em Editar Perfil.
 // Web nunca pede (só app nativa instalada).
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -116,7 +116,7 @@ export function BiometricLock() {
                 <p className="mt-1 text-sm leading-snug text-black/55">
                   Sempre que abrires a aplicação, pedimos a tua digital (ou o
                   PIN do telemóvel) antes de entrar. Podes desligar depois em
-                  Perfil → Segurança.
+                  Editar Perfil.
                 </p>
                 <button
                   onClick={() => void accept()}

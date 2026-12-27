@@ -10,6 +10,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ArrowLeft, Camera, Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { isInstalledApp, dataURLtoFile } from "@/lib/utils";
+import { useBiometricUnlockToggle } from "@/lib/biometric-unlock";
 import { useTranslation } from "@/lib/strings";
 
 export const Route = createFileRoute("/_app/perfil/editar")({ component: EditarPerfil });
@@ -27,6 +28,7 @@ function EditarPerfil() {
     void supabase.from("community_profiles").select("profile_privacy").eq("user_id", user.id).maybeSingle()
       .then(({ data }) => setPublicProfile(data?.profile_privacy === "public"));
   }, [user]);
+  const biometric = useBiometricUnlockToggle();
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const initials = (nome || profile?.email || "U").slice(0, 2).toUpperCase();
@@ -240,6 +242,35 @@ function EditarPerfil() {
           className={`relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-40 ${publicProfile ? "bg-[#22c55e]" : "bg-black/15"}`}
         >
           <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${publicProfile ? "left-7" : "left-1"}`} />
+        </button>
+      </div>
+
+      <div className="glass-card flex items-center gap-4 p-5">
+        <div className="min-w-0 flex-1">
+          <p className="font-bold text-neutral-900">Desbloquear com biometria</p>
+          <p className="mt-0.5 text-sm leading-snug text-black/55">
+            {biometric.native === false
+              ? "Só na aplicação instalada: ao abrir, pede a tua digital, rosto ou palavra-passe do telemóvel."
+              : biometric.available === false
+                ? "Este telemóvel não tem digital/rosto nem PIN ativo. Ativa o bloqueio de ecrã nas definições para poderes usar."
+                : biometric.on
+                  ? "Ativo: sempre que a aplicação abrir, pede a tua digital, rosto ou palavra-passe antes de entrar."
+                  : "Ao abrir a aplicação, pede a tua digital, rosto ou palavra-passe do telemóvel antes de entrar."}
+          </p>
+          {biometric.msg && (
+            <p className="mt-1.5 text-sm leading-snug text-black/65">{biometric.msg}</p>
+          )}
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={biometric.on}
+          aria-label="Desbloquear com biometria"
+          disabled={!biometric.native || !biometric.available || biometric.busy}
+          onClick={() => void biometric.toggle()}
+          className={`relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-40 ${biometric.on ? "bg-[#22c55e]" : "bg-black/15"}`}
+        >
+          <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${biometric.on ? "left-7" : "left-1"}`} />
         </button>
       </div>
 
