@@ -24,6 +24,7 @@ import {
   Trophy,
   UserPlus,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -40,6 +41,7 @@ import {
   inviteToRun,
   joinRun,
   listBets,
+  listBlocked,
   listFriends,
   listMyConversations,
   listMyRunParticipations,
@@ -58,6 +60,7 @@ import {
   shareMeal,
   subscribeInbox,
   subscribeTombstones,
+  unblockUser,
   type Bet,
   type CommunityProfile,
   type ConversationSummary,
@@ -157,6 +160,80 @@ export function ServerCard({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/** Perfil do utilizador (clicar na foto/nome): ver, mensagem, ligar
+ *  voz/vídeo, bloquear/desbloquear, denunciar. Design limpo Sar Scan. */
+export function ProfileSheet({
+  person,
+  isFriend,
+  isBlocked,
+  onClose,
+  onMessage,
+  onCall,
+  onToggleBlock,
+  onReport,
+}: {
+  person: Person;
+  isFriend: boolean;
+  isBlocked: boolean;
+  onClose: () => void;
+  onMessage?: (p: Person) => void;
+  onCall?: (p: Person, video?: boolean) => void;
+  onToggleBlock: (p: Person, blocked: boolean) => void;
+  onReport: (p: Person) => void;
+}) {
+  return (
+    <Sheet onClose={onClose}>
+      <div className="flex flex-col items-center text-center">
+        <Avatar person={person} size={88} />
+        <p className="mt-3 text-xl font-bold tracking-tight text-black">{person.name}</p>
+        {person.username && <p className="text-sm text-black/50">@{person.username}</p>}
+        <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-black/45">
+          <span className={`size-2 rounded-full ${isBlocked ? "bg-red-500" : "bg-[#22c55e]"}`} />
+          {isBlocked ? "Bloqueado por ti" : isFriend ? "Amigo · Comunidade Sar Scan" : "Comunidade Sar Scan"}
+        </p>
+      </div>
+      <div className="mt-5 grid grid-cols-3 gap-2">
+        <button
+          onClick={() => { onClose(); onMessage?.(person); }}
+          disabled={!isFriend || isBlocked}
+          className="pressable flex flex-col items-center gap-1.5 rounded-3xl bg-black py-3.5 text-sm font-bold text-white disabled:opacity-35"
+        >
+          <MessageCircle className="size-5 text-[#4ade80]" strokeWidth={1.6} /> Mensagem
+        </button>
+        <button
+          onClick={() => { onClose(); onCall?.(person, false); }}
+          disabled={!isFriend || isBlocked}
+          className="pressable flex flex-col items-center gap-1.5 rounded-3xl bg-black/[0.05] py-3.5 text-sm font-bold text-black disabled:opacity-35"
+        >
+          <Phone className="size-5" strokeWidth={1.6} /> Voz
+        </button>
+        <button
+          onClick={() => { onClose(); onCall?.(person, true); }}
+          disabled={!isFriend || isBlocked}
+          className="pressable flex flex-col items-center gap-1.5 rounded-3xl bg-black/[0.05] py-3.5 text-sm font-bold text-black disabled:opacity-35"
+        >
+          <Video className="size-5" strokeWidth={1.6} /> Vídeo
+        </button>
+      </div>
+      <div className="mt-2 space-y-2">
+        <button
+          onClick={() => onToggleBlock(person, isBlocked)}
+          className={`pressable flex w-full items-center justify-center gap-2 rounded-full py-3 font-bold ${isBlocked ? "bg-[#dcfce7] text-[#166534]" : "bg-red-50 text-red-600"}`}
+        >
+          <Ban className="size-4.5" strokeWidth={1.7} />
+          {isBlocked ? `Desbloquear ${person.name.split(" ")[0]}` : `Bloquear ${person.name.split(" ")[0]}`}
+        </button>
+        <button
+          onClick={() => onReport(person)}
+          className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.05] py-3 font-semibold text-black"
+        >
+          <Flag className="size-4.5" strokeWidth={1.7} /> Denunciar
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
 /** Garante perfil social + chave E2E deste dispositivo (idempotente). */
 function useEnsureCommunity(myId: string) {
   useEffect(() => {
@@ -171,7 +248,7 @@ function IconBtn({
   children,
 }: {
   label: string;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent) => void;
   danger?: boolean;
   children: React.ReactNode;
 }) {
@@ -198,7 +275,7 @@ export function FriendsPanel({
 }: {
   myId: string;
   onMessage: (p: Person) => void;
-  onCall: (p: Person) => void;
+  onCall: (p: Person, video?: boolean) => void;
   onFriendsChange?: (friends: Person[], incomingCount?: number) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -211,6 +288,8 @@ export function FriendsPanel({
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: "block" | "report"; person: Person } | null>(null);
+  const [blocked, setBlocked] = useState<Person[]>([]);
+  const [profileOf, setProfileOf] = useState<Person | null>(null);
   useEnsureCommunity(myId);
 
   const load = useCallback(async () => {
@@ -225,6 +304,9 @@ export function FriendsPanel({
           .filter((x): x is { entry: FriendEntry; person: Person } => !!x.person),
       );
       setOutgoingIds(new Set((data.outgoing ?? []).map((e) => toPerson(e)?.id).filter(Boolean) as string[]));
+      void listBlocked(myId)
+        .then((rows) => setBlocked(rows.map(toPerson).filter((p): p is Person => !!p && p.id !== myId)))
+        .catch(() => undefined);
       setError(false);
     } catch {
       setError(true);
@@ -288,7 +370,7 @@ export function FriendsPanel({
 
   return (
     <div className="space-y-5">
-      <label className="glass-card flex items-center gap-3 px-4 py-3.5">
+      <label className="flex items-center gap-2.5 rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.10)]">
         <Search className="size-5 shrink-0 text-black/40" strokeWidth={1.6} />
         <input
           value={query}
@@ -315,8 +397,20 @@ export function FriendsPanel({
           ) : (
             <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
               {results.map((p) => (
-                <div key={p.id} className="flex items-center gap-3 px-4 py-3">
-                  <Avatar person={p} />
+                <div
+                  key={p.id}
+                  {...(friendIds.has(p.id)
+                    ? {
+                        role: "button",
+                        tabIndex: 0,
+                        "aria-label": `Conversar com ${p.name}`,
+                        onClick: () => onMessage(p),
+                        onKeyDown: (e: React.KeyboardEvent) => e.key === "Enter" && onMessage(p),
+                      }
+                    : {})}
+                  className={`flex items-center gap-3 px-4 py-3 ${friendIds.has(p.id) ? "pressable cursor-pointer" : ""}`}
+                >
+                  <button aria-label={`Ver perfil de ${p.name}`} onClick={(e) => { e.stopPropagation(); setProfileOf(p); }} className="pressable shrink-0 rounded-full"><Avatar person={p} /></button>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-black">{p.name}</p>
                     {p.username && <p className="truncate text-sm text-black/50">@{p.username}</p>}
@@ -367,7 +461,7 @@ export function FriendsPanel({
           <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
             {incoming.map(({ entry, person }) => (
               <div key={entryId(entry) || person.id} className="flex items-center gap-3 px-4 py-3">
-                <Avatar person={person} />
+                <button aria-label={`Ver perfil de ${person.name}`} onClick={(e) => { e.stopPropagation(); setProfileOf(person); }} className="pressable shrink-0 rounded-full"><Avatar person={person} /></button>
                 <p className="min-w-0 flex-1 truncate font-semibold text-black">{person.name}</p>
                 <button
                   onClick={() =>
@@ -401,22 +495,40 @@ export function FriendsPanel({
         ) : (
           <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
             {friends.map((p) => (
-              <div key={p.id} className="flex items-center gap-3 px-4 py-3">
-                <Avatar person={p} />
+              // Clicar no cartão do amigo abre a conversa direta (Zerox);
+              // sem botão de ligar aqui — ligar vive no topo da conversa.
+              <div
+                key={p.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`Conversar com ${p.name}`}
+                onClick={() => onMessage(p)}
+                onKeyDown={(e) => e.key === "Enter" && onMessage(p)}
+                className="pressable flex cursor-pointer items-center gap-3 px-4 py-3"
+              >
+                <button aria-label={`Ver perfil de ${p.name}`} onClick={(e) => { e.stopPropagation(); setProfileOf(p); }} className="pressable shrink-0 rounded-full"><Avatar person={p} /></button>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold text-black">{p.name}</p>
                   {p.username && <p className="truncate text-sm text-black/50">@{p.username}</p>}
                 </div>
-                <IconBtn label={`Mensagem para ${p.name}`} onClick={() => onMessage(p)}>
-                  <MessageCircle className="size-5" strokeWidth={1.6} />
-                </IconBtn>
-                <IconBtn label={`Ligar a ${p.name}`} onClick={() => onCall(p)}>
-                  <Phone className="size-5" strokeWidth={1.6} />
-                </IconBtn>
-                <IconBtn label={`Bloquear ${p.name}`} danger onClick={() => setConfirm({ kind: "block", person: p })}>
+                <MessageCircle className="size-5 shrink-0 text-black/35" strokeWidth={1.6} />
+                <IconBtn
+                  label={`Bloquear ${p.name}`}
+                  danger
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirm({ kind: "block", person: p });
+                  }}
+                >
                   <Ban className="size-5" strokeWidth={1.6} />
                 </IconBtn>
-                <IconBtn label={`Denunciar ${p.name}`} onClick={() => setConfirm({ kind: "report", person: p })}>
+                <IconBtn
+                  label={`Denunciar ${p.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirm({ kind: "report", person: p });
+                  }}
+                >
                   <Flag className="size-5" strokeWidth={1.6} />
                 </IconBtn>
               </div>
@@ -424,6 +536,53 @@ export function FriendsPanel({
           </div>
         )}
       </section>
+
+      {blocked.length > 0 && (
+        <section>
+          <h2 className="section-label mb-2 px-1">Bloqueados · {blocked.length}</h2>
+          <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
+            {blocked.map((p) => (
+              <div key={p.id} className="flex items-center gap-3 px-4 py-3">
+                <button aria-label={`Ver perfil de ${p.name}`} onClick={() => setProfileOf(p)} className="pressable shrink-0 rounded-full">
+                  <Avatar person={p} />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-black">{p.name}</p>
+                  <p className="truncate text-sm text-red-500">Bloqueado por ti</p>
+                </div>
+                <button
+                  onClick={() => void act(() => unblockUser(myId, p.id), `${p.name} desbloqueado.`)}
+                  className="pressable rounded-full bg-[#dcfce7] px-4 py-2 text-sm font-bold text-[#166534]"
+                >
+                  Desbloquear
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <AnimatePresence>
+        {profileOf && (
+          <ProfileSheet
+            person={profileOf}
+            isFriend={friendIds.has(profileOf.id)}
+            isBlocked={blocked.some((b) => b.id === profileOf.id)}
+            onClose={() => setProfileOf(null)}
+            onMessage={onMessage}
+            onCall={onCall}
+            onToggleBlock={(person, isBlocked) => {
+              setProfileOf(null);
+              if (isBlocked) void act(() => unblockUser(myId, person.id), `${person.name} desbloqueado.`);
+              else setConfirm({ kind: "block", person });
+            }}
+            onReport={(person) => {
+              setProfileOf(null);
+              setConfirm({ kind: "report", person });
+            }}
+          />
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {confirm && (
@@ -503,11 +662,13 @@ export function MessagesPanel({
   friends,
   openWith,
   onOpened,
+  onCall,
 }: {
   myId: string;
   friends: Person[];
   openWith: Person | null;
   onOpened: () => void;
+  onCall: (p: Person, video?: boolean) => void;
 }) {
   const [active, setActive] = useState<Person | null>(null);
   const [convId, setConvId] = useState<string | null>(null);
@@ -520,6 +681,13 @@ export function MessagesPanel({
   const [query, setQuery] = useState("");
   const [extraFriends, setExtraFriends] = useState<Person[]>([]);
   const [peerProfiles, setPeerProfiles] = useState<Record<string, Person>>({});
+  const [profileOf, setProfileOf] = useState<Person | null>(null);
+  const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    void listBlocked(myId)
+      .then((rows) => setBlockedIds(new Set(rows.map(toPerson).filter(Boolean).map((p) => p!.id))))
+      .catch(() => undefined);
+  }, [myId, profileOf]);
   const bottomRef = useRef<HTMLDivElement>(null);
   useEnsureCommunity(myId);
 
@@ -705,44 +873,9 @@ export function MessagesPanel({
     const q = norm(query.trim());
     const visibleRows = q ? rows.filter((r) => norm(r.person.name).includes(q)) : rows;
     return (
-      <div className="flex min-h-[52dvh] flex-col">
-        <div className="flex-1 space-y-4">
-        <p className="flex items-center gap-2 px-1 text-sm text-black/55">
-          <Lock className="size-4 shrink-0" strokeWidth={1.6} />
-          Mensagens encriptadas ponta a ponta, guardadas só neste dispositivo.
-        </p>
-        {visibleRows.length === 0 ? (
-          <EmptyCard
-            title="Sem conversas ainda"
-            text="Adiciona amigos no separador Amigos: assim que o pedido for aceite, a pessoa aparece aqui para conversarem. As mensagens são encriptadas e ficam só neste dispositivo."
-          />
-        ) : (
-          <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
-            {visibleRows.map(({ person: p, preview, unread }) => (
-              <button
-                key={p.id}
-                onClick={() => void open(p)}
-                className="pressable flex w-full items-center gap-3 px-4 py-3 text-left"
-              >
-                <Avatar person={p} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-black">{p.name}</span>
-                  <span className="block truncate text-sm text-black/50">{preview}</span>
-                </span>
-                {unread > 0 ? (
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-xs font-bold text-[#4ade80]">
-                    {unread}
-                  </span>
-                ) : (
-                  <MessageCircle className="size-5 shrink-0 text-black/35" strokeWidth={1.6} />
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-        </div>
-        {/* Pesquisa bem em cima da barra de navegação inferior (Zerox). */}
-        <div className="sticky bottom-[calc(var(--main-padding-bottom,120px)+8px)] z-20 mt-4">
+      <div className="flex min-h-[52dvh] flex-col space-y-4">
+        {/* Pesquisa de conversas em cima (Zerox). */}
+        <div>
           <label className="flex items-center gap-2.5 rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.14)]">
             <Search className="size-5 shrink-0 text-black/40" strokeWidth={1.6} />
             <input
@@ -763,37 +896,143 @@ export function MessagesPanel({
             )}
           </label>
         </div>
+        <div className="flex-1 space-y-4">
+        <p className="flex items-center gap-2 px-1 text-sm text-black/55">
+          <Lock className="size-4 shrink-0" strokeWidth={1.6} />
+          Mensagens encriptadas ponta a ponta, guardadas só neste dispositivo.
+        </p>
+        {visibleRows.length === 0 ? (
+          <EmptyCard
+            title="Sem conversas ainda"
+            text="Adiciona amigos no separador Amigos: assim que o pedido for aceite, a pessoa aparece aqui para conversarem. As mensagens são encriptadas e ficam só neste dispositivo."
+          />
+        ) : (
+          <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
+            {visibleRows.map(({ person: p, preview, unread }) => (
+              <div
+                key={p.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`Conversar com ${p.name}`}
+                onClick={() => void open(p)}
+                onKeyDown={(e) => e.key === "Enter" && void open(p)}
+                className="pressable flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left"
+              >
+                <button
+                  aria-label={`Ver perfil de ${p.name}`}
+                  onClick={(e) => { e.stopPropagation(); setProfileOf(p); }}
+                  className="pressable shrink-0 rounded-full"
+                >
+                  <Avatar person={p} />
+                </button>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold text-black">{p.name}</span>
+                  <span className="block truncate text-sm text-black/50">{preview}</span>
+                </span>
+                {unread > 0 ? (
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-xs font-bold text-[#4ade80]">
+                    {unread}
+                  </span>
+                ) : (
+                  <MessageCircle className="size-5 shrink-0 text-black/35" strokeWidth={1.6} />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        </div>
+        <AnimatePresence>
+          {profileOf && (
+            <ProfileSheet
+              person={profileOf}
+              isFriend={allFriends.some((f) => f.id === profileOf.id)}
+              isBlocked={blockedIds.has(profileOf.id)}
+              onClose={() => setProfileOf(null)}
+              onMessage={(person) => void open(person)}
+              onCall={onCall}
+              onToggleBlock={(person, isBlocked) => {
+                setProfileOf(null);
+                void (isBlocked ? unblockUser(myId, person.id) : blockUser(myId, person.id))
+                  .then(() => toast.success(isBlocked ? `${person.name} desbloqueado.` : `${person.name} bloqueado.`))
+                  .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+              }}
+              onReport={(person) => {
+                setProfileOf(null);
+                void reportUser(myId, person.id, "Denúncia a partir das mensagens")
+                  .then(() => toast.success("Denúncia enviada. Obrigado."))
+                  .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+              }}
+            />
+          )}
+        </AnimatePresence>
       </div>
     );
   }
 
+  // Conversa aberta (Zerox, referência WhatsApp adaptada ao Sar Scan):
+  // foto+nome+estado no topo, vídeo/voz, input inferior quase colado à
+  // barra de navegação (a barra fica visível por baixo).
   return (
-    <div className="flex min-h-[52dvh] flex-col">
-      <div className="glass-card mb-3 flex items-center gap-3 px-4 py-3">
+    <div
+      style={{ bottom: "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px))" }}
+      className="fixed inset-x-0 top-0 z-40 mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-white text-black"
+    >
+      <header
+        style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top, 24px))" }}
+        className="relative isolate z-20 flex shrink-0 items-center gap-3 px-4 pb-3"
+      >
+        <div
+          aria-hidden="true"
+          data-glass-skip=""
+          className="top-blur-veil pointer-events-none absolute -inset-x-4 top-0 -bottom-16 z-0 transform-gpu"
+        />
         <button
           aria-label="Voltar às conversas"
           onClick={() => {
             setActive(null);
             setConvId(null);
           }}
-          className="pressable flex size-9 items-center justify-center rounded-full bg-black/[0.05] text-black"
+          className="pressable relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-black"
         >
           <ChevronDown className="size-5 rotate-90" strokeWidth={1.7} />
         </button>
-        <Avatar person={active} size={40} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-bold text-black">{active.name}</p>
-          <p className="flex items-center gap-1 text-xs text-black/50">
-            <Lock className="size-3" strokeWidth={1.7} /> Encriptado · só neste dispositivo
-          </p>
-        </div>
-      </div>
+        <button
+          aria-label={`Ver perfil de ${active.name}`}
+          onClick={() => setProfileOf(active)}
+          className="pressable relative z-10 flex min-w-0 flex-1 items-center gap-3 text-left"
+        >
+          <Avatar person={active} size={42} />
+          <span className="min-w-0">
+            <span className="block truncate text-[17px] font-bold tracking-tight text-black">{active.name}</span>
+            <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-black/55">
+              <span className="size-2 shrink-0 rounded-full bg-[#22c55e]" />
+              {active.username ? `@${active.username} · ` : ""}Encriptado · só neste dispositivo
+            </span>
+          </span>
+        </button>
+        <button
+          aria-label={`Videochamada com ${active.name}`}
+          title={`Videochamada com ${active.name}`}
+          onClick={() => onCall(active, true)}
+          className="pressable relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-black"
+        >
+          <Video className="size-5" strokeWidth={1.6} />
+        </button>
+        <button
+          aria-label={`Ligar a ${active.name}`}
+          title={`Ligar a ${active.name}`}
+          onClick={() => onCall(active, false)}
+          className="pressable relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-black text-[#4ade80]"
+        >
+          <Phone className="size-5" strokeWidth={1.6} />
+        </button>
+      </header>
 
       {error ? (
         <ServerCard onRetry={() => void open(active)} />
       ) : (
         <>
-          <div className="flex-1 space-y-2 px-0.5 pb-3">
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pb-3 pt-1">
             {msgs.length === 0 && (
               <p className="py-10 text-center text-sm text-black/50">
                 Ainda sem mensagens. Diz olá a {active.name.split(" ")[0]}.
@@ -822,7 +1061,11 @@ export function MessagesPanel({
             ))}
             <div ref={bottomRef} />
           </div>
-          <div className="sticky bottom-[calc(var(--main-padding-bottom,120px)+8px)] flex items-center gap-2">
+          {/* Input colado à parte inferior, largura 100% (Zerox). */}
+          <div
+            style={{ paddingBottom: "0.5rem" }}
+            className="flex w-full shrink-0 items-center gap-2 px-4 pt-2"
+          >
             <label className="flex flex-1 items-center rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.12)]">
               <input
                 value={draft}
@@ -844,6 +1087,30 @@ export function MessagesPanel({
         </>
       )}
 
+      <AnimatePresence>
+        {profileOf && (
+          <ProfileSheet
+            person={profileOf}
+            isFriend={allFriends.some((f) => f.id === profileOf.id)}
+            isBlocked={blockedIds.has(profileOf.id)}
+            onClose={() => setProfileOf(null)}
+            onMessage={() => setProfileOf(null)}
+            onCall={onCall}
+            onToggleBlock={(person, isBlocked) => {
+              setProfileOf(null);
+              void (isBlocked ? unblockUser(myId, person.id) : blockUser(myId, person.id))
+                .then(() => toast.success(isBlocked ? `${person.name} desbloqueado.` : `${person.name} bloqueado.`))
+                .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+            }}
+            onReport={(person) => {
+              setProfileOf(null);
+              void reportUser(myId, person.id, "Denúncia a partir da conversa")
+                .then(() => toast.success("Denúncia enviada. Obrigado."))
+                .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+            }}
+          />
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {menuFor && (
           <Sheet onClose={() => setMenuFor(null)}>

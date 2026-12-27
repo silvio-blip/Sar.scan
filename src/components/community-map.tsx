@@ -198,32 +198,34 @@ function applySarStyle(map: MLMap) {
     }
     try {
       if (layer.type === "background") {
-        map.setPaintProperty(layer.id, "background-color", "#e9f2ea");
+        map.setPaintProperty(layer.id, "background-color", "#e7ebdf");
       } else if (layer.type === "fill-extrusion") {
         map.removeLayer(layer.id); // substituído pelos edifícios Sar Scan
       } else if (layer.type === "fill") {
         if (sourceLayer === "building") {
           map.setLayoutProperty(layer.id, "visibility", "none");
         } else if (id.includes("water")) {
-          map.setPaintProperty(layer.id, "fill-color", "#a9dcc0");
+          map.setPaintProperty(layer.id, "fill-color", "#8fd0e8");
         } else if (/park|wood|grass|forest|meadow|landcover|green/.test(id)) {
-          map.setPaintProperty(layer.id, "fill-color", "#c8ecd4");
+          map.setPaintProperty(layer.id, "fill-color", "#a8dcb2");
         } else if (id.includes("sand") || id.includes("beach")) {
           map.setPaintProperty(layer.id, "fill-color", "#f2ecd9");
         } else {
-          map.setPaintProperty(layer.id, "fill-color", "#f4f6f1");
+          map.setPaintProperty(layer.id, "fill-color", "#eef0e6");
         }
       } else if (layer.type === "line") {
         if (id.includes("water")) {
-          map.setPaintProperty(layer.id, "line-color", "#8fd0ae");
+          map.setPaintProperty(layer.id, "line-color", "#5fb6d9");
         } else if (id.includes("boundary") || id.includes("admin")) {
           map.setPaintProperty(layer.id, "line-color", "rgba(21,128,61,0.35)");
         } else if (/casing|outline|border/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#d3dcd2");
-        } else if (/motorway|trunk|primary/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#e6f7ea");
+          map.setPaintProperty(layer.id, "line-color", "#aebba8");
+        } else if (/motorway|trunk/.test(id)) {
+          map.setPaintProperty(layer.id, "line-color", "#f5b942");
+        } else if (/primary|secondary|tertiary/.test(id)) {
+          map.setPaintProperty(layer.id, "line-color", "#ffd98a");
         } else if (/rail|transit/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#c9d2c9");
+          map.setPaintProperty(layer.id, "line-color", "#9aa79b");
         } else {
           map.setPaintProperty(layer.id, "line-color", "#ffffff");
         }
@@ -267,13 +269,13 @@ function applySarStyle(map: MLMap) {
             ["linear"],
             ["coalesce", ["get", "render_height"], 8],
             0,
-            "#ffffff",
+            "#d8e2d2",
             15,
-            "#eef6ef",
+            "#c9dcc4",
             40,
-            "#d9ecdd",
+            "#a9cba8",
             90,
-            "#a9d9ba",
+            "#74b586",
           ],
           "fill-extrusion-height": [
             "interpolate",
@@ -540,6 +542,10 @@ export function CommunityMap(props: CommunityMapProps) {
       // antes e o mapa já renderiza — nunca prender o utilizador no loading.
       map.once("style.load", markReady);
       map.on("load", markReady);
+      // Rede de segurança: se algum evento se perder (rede lenta/cache),
+      // o primeiro render/idle também tira o overlay de loading.
+      map.once("render", markReady);
+      map.once("idle", markReady);
       map.on("error", (e) => {
         // Erro de estilo/tiles/worker: mostrar retry em vez de loading eterno.
         if (!cancelled && !map?.loaded()) {

@@ -10,7 +10,7 @@ import type { MediaConnection } from "peerjs";
 import { toast } from "@/lib/toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Video, VideoOff, Volume2, VolumeX, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 interface CallStatus {
@@ -32,7 +32,7 @@ interface CallContextType {
   isCalling: boolean;
   status: CallStatus;
   callDuration: number;
-  startCall: (targetId: string) => Promise<void>;
+  startCall: (targetId: string, opts?: { video?: boolean }) => Promise<void>;
   answerCall: () => Promise<void>;
   rejectCall: () => void;
   endCall: () => void;
@@ -73,6 +73,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const otherUserRef = useRef<UserProfile | null>(null);
   const [showVoicePermissionDialog, setShowVoicePermissionDialog] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [callVideo, setCallVideo] = useState(false);
+  const [cameraOn, setCameraOn] = useState(true);
+  const callVideoRef = useRef(false);
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
   const [speaker, setSpeaker] = useState(true);
   const [minimized, setMinimized] = useState(false);
   const [showBrowserCallBlockDialog, setShowBrowserCallBlockDialog] = useState(false);
@@ -142,6 +147,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ringingAudioRef.current?.pause();
     dialingAudioRef.current?.pause();
     stopVibration();
+    setMinimized(false);
+    setCallVideo(false);
+    callVideoRef.current = false;
+    setMuted(false);
 
     if (activeNotificationRef.current) {
       activeNotificationRef.current.close();
@@ -312,14 +321,21 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const startCall = useCallback(
-    async (targetId: string) => {
+    async (targetId: string, opts?: { video?: boolean }) => {
       if (!user?.id || targetId === user.id) return;
       if (statusRef.current.type !== "idle") {
         toast.info("Já estás numa chamada.");
         return;
       }
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const wantVideo = !!opts?.video;
+        setCallVideo(wantVideo);
+        callVideoRef.current = wantVideo;
+        setCameraOn(true);
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: wantVideo ? { facingMode: "user" } : false,
+        });
         setLocalStream(stream);
         localStreamRef.current = stream;
         await fetchOtherUserProfile(targetId);
@@ -331,7 +347,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .insert({ caller_id: user.id, receiver_id: targetId, status: "ringing" })
           .then(() => {}, () => {});
         // Handshake PeerJS via broadcast
-        sendCallSignal(targetId, "CALL_REQUEST");
+        sendCallSignal(targetId, "CALL_REQUEST", { video: !!opts?.video });
         // Push FCM prioridade alta: acorda o telemóvel com a app fechada
         // (credencial Firebase só na BD privada, lida no servidor).
         fetch(getApiUrl("/api/community/notify"), {
@@ -375,6 +391,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Tentar obter acesso ao microfone no atendimento
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
+        video: callVideoRef.current ? { facingMode: "user" } : false,
       });
       setLocalStream(stream);
       setStatus({ type: "connected" });
@@ -388,6 +405,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.log("Remote stream received in answerCall");
         setRemoteStream(remote);
         if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
+                if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
       });
 
       currentIncoming.on("close", () => {
@@ -592,7 +610,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     channel
       .on("broadcast", { event: "call-signal" }, ({ payload }) => {
         console.log("Received call signal:", payload);
-        const { type, from, peerId: senderPeerId } = payload;
+        const { type, from, peerId: senderPeerId, video: signalVideo } = payload;
+        if (type === "CALL_REQUEST") {
+          setCallVideo(!!signalVideo);
+          callVideoRef.current = !!signalVideo;
+        }
         // If we receive a rejection or end signal, clean up
         if (type === "REJECTED" || type === "ENDED") {
           handleCallEndRef.current(from, true, type); // true = skip sending signal back
@@ -634,6 +656,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 setStatus({ type: "connected" });
                 setRemoteStream(remote);
                 if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
+                if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
               });
 
               call.on("close", () => {
@@ -847,6 +870,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status.type]);
 
+  useEffect(() => {
+    if (localVideoRef.current && localStream) localVideoRef.current.srcObject = localStream;
+    if (remoteVideoRef.current && remoteStream) remoteVideoRef.current.srcObject = remoteStream;
+  }, [localStream, remoteStream, minimized, status.type]);
+
   const isCalling = status.type !== "idle";
 
   const value: CallContextType = {
@@ -886,6 +914,123 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           {otherUser?.nome || "Chamada"} · {status.type === "connected" ? formatTime(callDuration) : "a chamar…"}
           {muted ? " · mutado" : ""} — toca para voltar
         </button>
+      ) : (status.type === "calling" || status.type === "connected") ? (
+        /* Quem liga / em chamada: página inteira com avatar do utilizador
+           (Zerox). Fechar/minimizar mantém a chamada (barra verde no topo). */
+        <motion.div
+          initial={{ opacity: 0, scale: 1.04 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed inset-0 z-[120] mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-[#0a1f14] text-white"
+          role="alertdialog"
+          aria-label="Chamada Sar Scan"
+        >
+          {callVideo && status.type === "connected" && (
+            <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 h-full w-full object-cover" />
+          )}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/60" />
+          <div
+            className="relative z-10 flex items-center justify-between px-4"
+            style={{ paddingTop: "max(14px, var(--safe-top, 14px))" }}
+          >
+            <span className="flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1.5 text-xs font-bold">
+              {callVideo ? <Video className="size-3.5" strokeWidth={1.8} /> : <Phone className="size-3.5" strokeWidth={1.8} />}
+              {callVideo ? "Vídeo" : "Voz"} · encriptada
+            </span>
+            <button
+              aria-label="Minimizar chamada"
+              title="Minimizar (a chamada continua)"
+              onClick={() => setMinimized(true)}
+              className="pressable flex size-10 items-center justify-center rounded-full bg-white/12 text-white"
+            >
+              <ChevronDown className="size-5" strokeWidth={1.7} />
+            </button>
+          </div>
+          <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+            {!(callVideo && status.type === "connected") && (
+              <>
+                <span className="relative">
+                  <span className={`absolute inset-0 rounded-full bg-[#4ade80]/30 ${status.type === "calling" ? "animate-ping" : ""}`} />
+                  <Avatar className="relative size-28 ring-4 ring-white/20">
+                    <AvatarImage src={otherUser?.avatar_url ?? undefined} alt="" />
+                    <AvatarFallback className="bg-white/15 text-4xl font-bold text-white">
+                      {(otherUser?.nome || "?").slice(0, 1).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                </span>
+                <p className="mt-2 text-2xl font-bold tracking-tight">{otherUser?.nome || "Atleta Sar Scan"}</p>
+              </>
+            )}
+            <p className="rounded-full bg-black/35 px-4 py-1.5 text-sm font-semibold text-white/90">
+              {status.type === "calling"
+                ? "A chamar… a notificar o outro telemóvel"
+                : `Em chamada · ${formatTime(callDuration)}${muted ? " · microfone mutado" : ""}`}
+            </p>
+            {callVideo && (
+              <video
+                ref={localVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="absolute bottom-2 right-4 h-36 w-24 rounded-3xl object-cover ring-2 ring-white/40"
+              />
+            )}
+          </div>
+          <div
+            className="relative z-10 flex items-center justify-center gap-3 px-6"
+            style={{ paddingBottom: "max(28px, var(--safe-bottom, 28px))" }}
+          >
+            <button
+              aria-label={muted ? "Desmutar voz" : "Mutar voz"}
+              aria-pressed={muted}
+              onClick={() => {
+                const next = !muted;
+                setMuted(next);
+                localStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = !next; });
+              }}
+              className={`pressable flex size-14 items-center justify-center rounded-full ${muted ? "bg-red-500 text-white" : "bg-white/15 text-white"}`}
+            >
+              {muted ? <MicOff className="size-6" strokeWidth={1.7} /> : <Mic className="size-6" strokeWidth={1.7} />}
+            </button>
+            {callVideo && (
+              <button
+                aria-label={cameraOn ? "Desligar câmara" : "Ligar câmara"}
+                aria-pressed={cameraOn}
+                onClick={() => {
+                  const next = !cameraOn;
+                  setCameraOn(next);
+                  localStreamRef.current?.getVideoTracks().forEach((t) => { t.enabled = next; });
+                }}
+                className={`pressable flex size-14 items-center justify-center rounded-full ${cameraOn ? "bg-white/15 text-white" : "bg-red-500 text-white"}`}
+              >
+                {cameraOn ? <Video className="size-6" strokeWidth={1.7} /> : <VideoOff className="size-6" strokeWidth={1.7} />}
+              </button>
+            )}
+            <button
+              aria-label={speaker ? "Alto-falante ligado" : "Alto-falante desligado"}
+              aria-pressed={speaker}
+              onClick={() => {
+                const next = !speaker;
+                setSpeaker(next);
+                const el = remoteAudioRef.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+                if (el) {
+                  el.volume = next ? 1 : 0.35;
+                  void el.setSinkId?.("").catch(() => undefined);
+                }
+              }}
+              className={`pressable flex size-14 items-center justify-center rounded-full ${speaker ? "bg-white text-black" : "bg-white/15 text-white"}`}
+            >
+              {speaker ? <Volume2 className="size-6" strokeWidth={1.7} /> : <VolumeX className="size-6" strokeWidth={1.7} />}
+            </button>
+            <button
+              onClick={endCall}
+              aria-label="Desligar"
+              className="pressable flex size-14 items-center justify-center rounded-full bg-red-500 text-white"
+            >
+              <PhoneOff className="size-6" strokeWidth={1.8} />
+            </button>
+          </div>
+        </motion.div>
       ) : status.type !== "idle" && (
         <motion.div
           initial={{ y: -90, opacity: 0 }}

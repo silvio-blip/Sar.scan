@@ -4,7 +4,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useCall } from "@/lib/CallContext";
 import { toast } from "@/lib/toast";
@@ -164,8 +163,8 @@ function ComunidadePage() {
   const onPosition = useCallback((p: { lat: number; lng: number } | null) => setCurrentPos(p), []);
 
   const call = useCallback(
-    (p: Person) => {
-      void startCall(p.id).catch(() => toast.error(`Não deu para ligar a ${p.name} agora.`));
+    (p: Person, video?: boolean) => {
+      void startCall(p.id, { video }).catch(() => toast.error(`Não deu para ligar a ${p.name} agora.`));
     },
     [startCall],
   );
@@ -190,21 +189,8 @@ function ComunidadePage() {
     // data-no-swipe: arrastar para o lado NUNCA muda de aba aqui dentro
     // (mapa, amigos, mensagens, corridas) — gestos só do conteúdo.
     <div className="space-y-4 pb-8" data-no-swipe="true">
-      <header className="flex items-start gap-3 pt-1">
-        <div className="min-w-0 flex-1">
-          <h1 className="ios-large-title text-black">Comunidade</h1>
-          <p className="mt-1 text-sm text-black/55">
-            Corre com amigos, sem seres rastreado fora da atividade.
-          </p>
-        </div>
-        <button
-          onClick={() => setPrivacyOpen(true)}
-          className="pressable mt-1 flex shrink-0 items-center gap-1.5 rounded-full bg-black px-3.5 py-2.5 text-sm font-bold text-white"
-        >
-          <ShieldCheck className="size-4 text-[#4ade80]" strokeWidth={1.7} /> Privacidade
-        </button>
-      </header>
-
+      {/* Sem cabeçalho Comunidade/Privacidade no topo (Zerox): a barra
+          inferior já diz onde estamos; privacidade vive dentro do mapa. */}
 
       <AnimatePresence mode="wait" initial={false}>
         <motion.section
@@ -247,6 +233,7 @@ function ComunidadePage() {
               friends={friends}
               openWith={openWith}
               onOpened={() => setOpenWith(null)}
+              onCall={call}
             />
           )}
           {tab === "corridas" && (
