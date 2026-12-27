@@ -295,6 +295,7 @@ export function ChatPage() {
   const [sending, setSending] = useState(false);
   const [optimisticMessages, setOptimisticMessages] = useState<Message[]>([]);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [visibleMsgCount, setVisibleMsgCount] = useState(60); // janela: histórico longo não monta tudo (ANR)
   const [clearOrigin, setClearOrigin] = useState<GlassGrowOrigin>(null);
   const [showLimitModal, setShowLimitModal] = useState(false);
   const [usageLimit, setUsageLimit] = useState<{ count: number; limit: number }>({
@@ -951,7 +952,13 @@ export function ChatPage() {
                 </div>
               </div>
             ) : (
-              allMessages.map((msg) => (
+              <>
+              {allMessages.length > visibleMsgCount && (
+                <button type="button" onClick={() => setVisibleMsgCount((c) => c + 60)} className="mx-auto block rounded-full bg-black/[0.05] px-4 py-2 text-xs font-semibold text-black/55">
+                  Ver mensagens anteriores ({allMessages.length - visibleMsgCount})
+                </button>
+              )}
+              {allMessages.slice(-visibleMsgCount).map((msg) => (
                 <ChatMessageItem
                   key={msg.id}
                   msg={msg}
@@ -959,7 +966,8 @@ export function ChatPage() {
                   onAcceptPlan={handleAcceptPlan}
                   onRejectPlan={handleRejectPlan}
                 />
-              ))
+              ))}
+              </>
             )}
 
             {sending && (

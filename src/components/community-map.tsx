@@ -941,7 +941,7 @@ export function CommunityMap(props: CommunityMapProps) {
   useEffect(() => {
     if (!privacy.trackingConsent) return;
     void publish();
-    const id = setInterval(() => void publish(), 5000);
+    const id = setInterval(() => { if (!document.hidden) void publish(); }, 5000);
     return () => clearInterval(id);
   }, [publish, privacy.trackingConsent, privacy.visibility, activity, running, inSafeZone]);
 
@@ -970,7 +970,7 @@ export function CommunityMap(props: CommunityMapProps) {
 
   useEffect(() => {
     void refreshNearby();
-    const id = setInterval(() => void refreshNearby(), 10000);
+    const id = setInterval(() => { if (!document.hidden) void refreshNearby(); }, 10000);
     let unsub: (() => void) | undefined;
     try {
       unsub = subscribePresence(() => void refreshNearby());
@@ -986,7 +986,7 @@ export function CommunityMap(props: CommunityMapProps) {
   // Relógio da atividade
   useEffect(() => {
     if (!activity) return;
-    const id = setInterval(() => setTick((t) => t + 1), 1000);
+    const id = setInterval(() => { if (!document.hidden) setTick((t) => t + 1); }, 1000);
     return () => clearInterval(id);
   }, [activity, controlsOpen]);
 

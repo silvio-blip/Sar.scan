@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from "react";
+import { getPerfTier } from "@/lib/perf-tier";
 
 /**
  * Vida dos cards SCRUBBED pelo scroll (Zerox, 2026-12-26): a animação
@@ -50,7 +51,7 @@ export function useScrollCardLife(
         }
         schedule();
       },
-      { rootMargin: "60% 0px 60% 0px" },
+      { rootMargin: getPerfTier() === "weak" ? "15% 0px 15% 0px" : "60% 0px 60% 0px" },
     );
     for (const el of cards) io.observe(el);
     // Geometria em cache (topo no documento + altura, via offsetTop):

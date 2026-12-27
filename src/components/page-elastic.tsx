@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useMotionValue, useTransform, useVelocity, animate, type MotionValue } from "motion/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { RoutePageSkeleton } from "./page-skeleton";
+import { getPerfTier } from "@/lib/perf-tier";
 
 // Efeito elástico reutilizável (Zerox, 2026-12-25), adaptado do AuthElastic:
 // envolve o conteúdo scrollável das páginas internas (shell _app).
@@ -262,7 +263,7 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
     })
     .filter((c) => { const r = rects.get(c)!; return r.bottom > -160 && r.top < window.innerHeight + 320; })
     .sort((a, b) => rects.get(a)!.top - rects.get(b)!.top)
-    .slice(0, 110);
+    .slice(0, getPerfTier() === "weak" ? 36 : 110); // fraco: menos corpos na física (ANR)
   const vh = window.innerHeight || 800;
   const scrollY = window.scrollY;
   const collected = els.map((el) => {
@@ -310,12 +311,12 @@ function collectGravityElements(wrap: HTMLElement): GravEl[] {
 // alternadas e velocidades acopladas com perda (choque macio,
 // sem ressaltos agressivos). O gap original é o mínimo quando já é
 // pequeno; gaps grandes podem fechar só até 8px.
-function resolveCollisions(els: GravEl[]) {
+function resolveCollisions(els: GravEl[], iters = 6) {
   // Componentes aninhados (card + dentro do card) compõem transforms;
   // colisão só entre irmãos não aninhados, senão anulava a diferença.
   const n = els.length - 1;
   if (n <= 0) return;
-  for (let iter = 0; iter < 6; iter++) {
+  for (let iter = 0; iter < iters; iter++) {
     // Passagens alternadas (cima->baixo / baixo->cima) sem alocar arrays por frame.
     const forward = iter % 2 === 0;
     for (let k = 0; k < n; k++) {
@@ -514,7 +515,7 @@ export function PageElastic({
         }
         const damping = 2 * Math.sqrt(stiffness * g.weight) * dampingRatio;
         // Subpassos: estável mesmo com frame lento, sem saltos.
-        const steps = 2;
+        const steps = getPerfTier() === "weak" ? 1 : 2;
         const h = dt / steps;
         for (let i = 0; i < steps; i++) {
           const acc = (stiffness * (gTarget - g.pos) - damping * g.vel) / g.weight;
@@ -535,7 +536,7 @@ export function PageElastic({
           moving = true;
       }
       // Colisões antes de desenhar: ordem/gaps sempre mantidos.
-      resolveCollisions(gravRef.current);
+      resolveCollisions(gravRef.current, getPerfTier() === "weak" ? 2 : 6);
       // A passagem para trás das colisões também respeita o clamp:
       // topo pos>=0, fundo pos<=0, sem velocidade para lá da origem.
       for (const g of gravRef.current) {

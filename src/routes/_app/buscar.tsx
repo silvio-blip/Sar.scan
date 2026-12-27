@@ -240,10 +240,10 @@ export function BuscarPage() {
 
   const showList = useMemo(() => variants ?? filtered, [variants, filtered]);
 
-  const [displayLimit, setDisplayLimit] = useState(30);
+  const [displayLimit, setDisplayLimit] = useState(18);
 
   useEffect(() => {
-    setDisplayLimit(30);
+    setDisplayLimit(18);
   }, [deferredQ, selectedCategory, variants]);
 
   const visibleList = useMemo(() => {
@@ -539,7 +539,7 @@ export function BuscarPage() {
           <GlassButton
             size="lg"
             className="animate-in fade-in duration-[260ms]"
-            onClick={() => setDisplayLimit((prev) => prev + 30)}
+            onClick={() => setDisplayLimit((prev) => prev + 18)}
           >
             {t("search.loadMore", { count: showList.length - displayLimit })}
           </GlassButton>

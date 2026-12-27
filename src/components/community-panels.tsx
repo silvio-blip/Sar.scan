@@ -81,25 +81,9 @@ const num = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-export interface Person {
-  id: string;
-  name: string;
-  avatarUrl: string | null;
-  username: string | null;
-}
-export function toPerson(raw: unknown): Person | null {
-  const r = rec(raw);
-  const inner = rec(r.profile ?? r.friend ?? r.peer ?? r.user ?? r.other);
-  const src = Object.keys(inner).length ? { ...r, ...inner } : r;
-  const id = str(src.userId ?? src.user_id ?? src.friend_id ?? src.peer_id ?? src.id);
-  if (!id) return null;
-  return {
-    id,
-    name: [src.displayName, src.nome, src.name, src.username].map(str).find((v) => v.trim()) ?? "Utilizador Sar Scan",
-    avatarUrl: (src.avatarUrl ?? src.avatar_url ?? null) as string | null,
-    username: (src.username ?? src.handle ?? null) as string | null,
-  };
-}
+export type { Person } from "@/lib/community-person";
+export { toPerson } from "@/lib/community-person";
+import type { Person } from "@/lib/community-person";
 function entryId(raw: unknown): string {
   const r = rec(raw);
   return str(r.friendshipId ?? r.id ?? r.request_id ?? r.friendship_id);

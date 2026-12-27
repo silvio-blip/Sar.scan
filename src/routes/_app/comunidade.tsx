@@ -2,7 +2,7 @@
 // Privacidade por defeito: perfil privado, rastreio desligado até consentimento
 // explícito, zonas seguras guardadas neste dispositivo.
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useAuth } from "@/lib/auth-context";
 import { useCall } from "@/lib/CallContext";
@@ -27,14 +27,13 @@ import {
 } from "@/components/community-map";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { getApiUrl } from "@/lib/utils";
-import {
-  FriendsPanel,
-  MessagesPanel,
-  PrivacyModal,
-  RunsPanel,
-  toPerson,
-  type Person,
-} from "@/components/community-panels";
+import { toPerson, type Person } from "@/lib/community-person";
+// Painéis lazy: abrir o mapa não faz parse de Amigos/Mensagens/Corridas
+// (dispositivos fracos/ANR). Carregam só ao entrar na secção.
+const FriendsPanel = lazy(() => import("@/components/community-panels").then((m) => ({ default: m.FriendsPanel })));
+const MessagesPanel = lazy(() => import("@/components/community-panels").then((m) => ({ default: m.MessagesPanel })));
+const RunsPanel = lazy(() => import("@/components/community-panels").then((m) => ({ default: m.RunsPanel })));
+const PrivacyModal = lazy(() => import("@/components/community-panels").then((m) => ({ default: m.PrivacyModal })));
 
 type Tab = "mapa" | "amigos" | "mensagens" | "corridas";
 
@@ -253,10 +252,10 @@ function ComunidadePage() {
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
         >
-          {tab === "amigos" && (
-            <FriendsPanel myId={myId} onMessage={message} onCall={call} onFriendsChange={onFriendsChange} />
+          {tab === "amigos" && (<Suspense fallback={null}>
+            <FriendsPanel myId={myId} onMessage={message} onCall={call} onFriendsChange={onFriendsChange} /></Suspense>
           )}
-          {tab === "mensagens" && (
+          {tab === "mensagens" && (<Suspense fallback={null}>
             <MessagesPanel
               myId={myId}
               friends={friends}
@@ -267,23 +266,23 @@ function ComunidadePage() {
                 setRouteRequest({ ...loc, label, nonce: Date.now() });
                 setTab("mapa");
               }}
-            />
+            /></Suspense>
           )}
-          {tab === "corridas" && (
-            <RunsPanel myId={myId} friends={friends} inviteTitle={inviteTitle} />
+          {tab === "corridas" && (<Suspense fallback={null}>
+            <RunsPanel myId={myId} friends={friends} inviteTitle={inviteTitle} /></Suspense>
           )}
         </motion.section>
       </AnimatePresence>
 
       <AnimatePresence>
-        {privacyOpen && (
+        {privacyOpen && (<Suspense fallback={null}>
           <PrivacyModal
             myId={myId}
             privacy={privacy}
             onChange={changePrivacy}
             currentPos={currentPos}
             onClose={() => setPrivacyOpen(false)}
-          />
+          /></Suspense>
         )}
       </AnimatePresence>
     </div>
