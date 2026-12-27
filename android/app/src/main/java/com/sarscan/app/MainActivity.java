@@ -19,12 +19,12 @@ public class MainActivity extends BridgeActivity {
         handleNativeIntent(getIntent());
     }
 
-    @Override protected void onResume() {
+    @Override public void onResume() {
         super.onResume();
         AppForeground.setVisible(true);
     }
 
-    @Override protected void onStop() {
+    @Override public void onStop() {
         AppForeground.setVisible(false);
         super.onStop();
     }
