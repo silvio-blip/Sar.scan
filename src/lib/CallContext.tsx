@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Video, VideoOff, Volume2, VolumeX, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { nativeCallPlugin, onNativeAction, consumeNativeActions, type NativeAction } from "@/lib/native-call";
+import { nativeCallPlugin, onNativeAction, consumeNativeActions, ensureNativeCallPermissions, type NativeAction } from "@/lib/native-call";
 
 interface CallStatus {
   type: "idle" | "calling" | "ringing" | "connected" | "ended" | "missed" | "rejected";
@@ -420,6 +420,67 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return `${mins}:${secs.toString().padStart(2, "0")}`;
   };
 
+
+  // Stream da chamada: permissão nativa primeiro (APK), depois
+  // getUserMedia. Vídeo negado/sem câmara => fallback só voz, nunca
+  // dizer "microfone sem acesso" quando o problema é a câmara.
+  const acquireCallStream = useCallback(async (wantVideo: boolean) => {
+    const native = await ensureNativeCallPermissions(wantVideo);
+    if (native && !native.mic) throw new Error("mic-denied");
+    const videoOk = wantVideo && (!native || native.camera);
+    if (videoOk) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+          video: { facingMode: "user" },
+        });
+        setCallVideo(true); callVideoRef.current = true; setCameraOn(true);
+        return s;
+      } catch (e) {
+        // Câmara falhou: tentar só voz antes de desistir.
+        try {
+          const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+          setCallVideo(false); callVideoRef.current = false; setCameraOn(false);
+          toast.info("Câmara sem acesso — chamada só com voz.");
+          return s;
+        } catch { throw new Error("mic-denied"); }
+      }
+    }
+    if (wantVideo) { setCallVideo(false); callVideoRef.current = false; setCameraOn(false); toast.info("Câmara sem acesso — chamada só com voz."); }
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch { throw new Error("mic-denied"); }
+  }, []);
+
+  // Ligar/desligar câmara DURANTE a chamada (também em chamada de voz:
+  // adquire a track e junta-a à ligação; desligar só a silencia).
+  const toggleCamera = useCallback(async () => {
+    const stream = localStreamRef.current;
+    const track = stream?.getVideoTracks()[0];
+    if (track && cameraOn) {
+      track.enabled = false; setCameraOn(false); return;
+    }
+    if (track && !cameraOn) {
+      track.enabled = true; setCameraOn(true); setCallVideo(true); callVideoRef.current = true; return;
+    }
+    try {
+      const native = await ensureNativeCallPermissions(true);
+      if (native && !native.camera) { toast.info("Câmara sem acesso."); return; }
+      const vs = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+      const vt = vs.getVideoTracks()[0];
+      if (!vt || !stream) return;
+      stream.addTrack(vt);
+      const pc = (activeCallRef.current as unknown as { peerConnection?: RTCPeerConnection } | null)?.peerConnection;
+      if (pc) {
+        const sender = pc.getSenders().find((s) => s.track?.kind === "video");
+        if (sender) await sender.replaceTrack(vt); else pc.addTrack(vt, stream);
+      }
+      setLocalStream(new MediaStream(stream.getTracks()));
+      setCameraOn(true); setCallVideo(true); callVideoRef.current = true;
+      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+    } catch { toast.info("Câmara sem acesso."); }
+  }, [cameraOn]);
+
   const startCall = useCallback(
     async (targetId: string, opts?: { video?: boolean; name?: string | null; avatarUrl?: string | null }) => {
       if (!user?.id || targetId === user.id) return;
@@ -438,10 +499,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCallVideo(wantVideo);
         callVideoRef.current = wantVideo;
         setCameraOn(true);
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: wantVideo ? { facingMode: "user" } : false,
-        });
+        const stream = await acquireCallStream(wantVideo);
         setLocalStream(stream);
         localStreamRef.current = stream;
         await fetchOtherUserProfile(targetId);
@@ -467,11 +525,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }),
         }).catch(() => {});
       } catch {
-        toast.error("Sem acesso ao microfone para ligar.");
+        toast.error("Sem acesso ao microfone. Permite o microfone para ligar.");
+        setShowVoicePermissionDialog(true);
         setStatus({ type: "idle" });
       }
     },
-    [user?.id, fetchOtherUserProfile, sendCallSignal],
+    [user?.id, fetchOtherUserProfile, sendCallSignal, acquireCallStream],
   );
 
   const answerCall = useCallback(async () => {
@@ -494,10 +553,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // Tentar obter acesso ao microfone no atendimento
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: callVideoRef.current ? { facingMode: "user" } : false,
-      });
+      const stream = await acquireCallStream(callVideoRef.current);
       setLocalStream(stream);
       setStatus({ type: "connected" });
 
@@ -1163,18 +1219,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             >
               {muted ? <MicOff className="size-6" strokeWidth={1.7} /> : <Mic className="size-6" strokeWidth={1.7} />}
             </button>
-            {callVideo && (
+            {(
               <button
-                aria-label={cameraOn ? "Desligar câmara" : "Ligar câmara"}
-                aria-pressed={cameraOn}
-                onClick={() => {
-                  const next = !cameraOn;
-                  setCameraOn(next);
-                  localStreamRef.current?.getVideoTracks().forEach((t) => { t.enabled = next; });
-                }}
-                className={`pressable flex size-14 items-center justify-center rounded-full ${cameraOn ? "bg-white/15 text-white" : "bg-red-500 text-white"}`}
+                aria-label={cameraOn && callVideo ? "Desligar câmara" : "Ligar câmara"}
+                aria-pressed={cameraOn && callVideo}
+                onClick={() => void toggleCamera()}
+                className={`pressable flex size-14 items-center justify-center rounded-full ${cameraOn && callVideo ? "bg-white/15 text-white" : "bg-red-500 text-white"}`}
               >
-                {cameraOn ? <Video className="size-6" strokeWidth={1.7} /> : <VideoOff className="size-6" strokeWidth={1.7} />}
+                {cameraOn && callVideo ? <Video className="size-6" strokeWidth={1.7} /> : <VideoOff className="size-6" strokeWidth={1.7} />}
               </button>
             )}
             <button
@@ -1408,7 +1460,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           <Button
             onClick={() => {
               setShowVoicePermissionDialog(false);
-              navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => {});
+              void ensureNativeCallPermissions(false).then(() => navigator.mediaDevices.getUserMedia({ audio: true })).catch(() => {});
             }}
             className="w-full h-11 rounded-2xl bg-white text-black font-black hover:bg-zinc-200"
           >

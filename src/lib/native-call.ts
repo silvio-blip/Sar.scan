@@ -16,6 +16,7 @@ type Plugin = {
   showMessage?: (o: object) => Promise<unknown>;
   cancelMessage?: (o: object) => Promise<unknown>;
   setSession?: (o: object) => Promise<unknown>;
+  requestCallPermissions?: (o: object) => Promise<{ mic?: boolean; camera?: boolean }>;
   consumePendingActions?: () => Promise<{ actions?: string }>;
   addListener?: (event: string, cb: (d: { action?: NativeAction }) => void) => Promise<unknown>;
 };
@@ -54,4 +55,16 @@ export async function consumeNativeActions(): Promise<NativeAction[]> {
   } catch {
     return [];
   }
+}
+
+/** APK: pedir permissão NATIVA (microfone + câmara se vídeo) ANTES do
+ * getUserMedia — sem isto o WebView recusa de imediato. Web: null
+ * (o próprio getUserMedia pede). */
+export async function ensureNativeCallPermissions(video: boolean): Promise<{ mic: boolean; camera: boolean } | null> {
+  const plugin = nativeCallPlugin();
+  if (!plugin?.requestCallPermissions) return null;
+  try {
+    const r = await plugin.requestCallPermissions({ video });
+    return { mic: !!r?.mic, camera: !!r?.camera };
+  } catch { return { mic: false, camera: false }; }
 }

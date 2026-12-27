@@ -9,6 +9,7 @@ import org.json.JSONObject;
  * e fila de ações das notificações. */
 @CapacitorPlugin(name = "CallService", permissions = {
   @Permission(strings = {Manifest.permission.RECORD_AUDIO}, alias = "mic"),
+  @Permission(strings = {Manifest.permission.CAMERA}, alias = "camera"),
   @Permission(strings = {Manifest.permission.POST_NOTIFICATIONS}, alias = "notif"),
   @Permission(strings = {Manifest.permission.BLUETOOTH_CONNECT}, alias = "bt"),
   @Permission(strings = {Manifest.permission.ACCESS_FINE_LOCATION,
@@ -30,10 +31,25 @@ public class CallServicePlugin extends Plugin {
       getContext().registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED);
     else getContext().registerReceiver(receiver, f);
   }
+  /** Pedir SÓ microfone (+câmara se vídeo) ANTES do getUserMedia:
+   * no WebView do Capacitor ele falha de imediato sem a permissão
+   * nativa já concedida ("microfone sem acesso"). */
+  @PluginMethod public void requestCallPermissions(PluginCall call) {
+    boolean video = Boolean.TRUE.equals(call.getBoolean("video", false));
+    String[] aliases = video ? new String[]{"mic", "camera"} : new String[]{"mic"};
+    boolean missing = false;
+    for (String a : aliases) if (getPermissionState(a) != PermissionState.GRANTED) missing = true;
+    if (!missing) { resolvePerms(call); return; }
+    requestPermissionForAliases(aliases, call, "callPerms");
+  }
+  @PermissionCallback private void callPerms(PluginCall call) { resolvePerms(call); }
+  private void resolvePerms(PluginCall call) {
+    JSObject ret = new JSObject();
+    ret.put("mic", getPermissionState("mic") == PermissionState.GRANTED);
+    ret.put("camera", getPermissionState("camera") == PermissionState.GRANTED);
+    call.resolve(ret);
+  }
   @PluginMethod public void start(PluginCall call) {
-    if (getPermissionState("mic") != PermissionState.GRANTED) {
-      requestAllPermissions(call, "perms"); return;
-    }
     boolean ringing = Boolean.TRUE.equals(call.getBoolean("ringing", false));
     if (!ringing) CallNotifications.cancelIncoming(getContext());
     CallForegroundService.start(getContext(),
@@ -42,7 +58,6 @@ public class CallServicePlugin extends Plugin {
       Boolean.TRUE.equals(call.getBoolean("muted", false)));
     call.resolve();
   }
-  @PermissionCallback private void perms(PluginCall call) { start(call); }
   @PluginMethod public void stop(PluginCall call) {
     CallForegroundService.stop(getContext());
     CallNotifications.cancelIncoming(getContext());
