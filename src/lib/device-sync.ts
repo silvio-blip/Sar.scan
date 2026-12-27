@@ -426,11 +426,11 @@ export async function confirmWithDeviceCredential(title = "Sincronizar dispositi
   if (!n) return null; // web: confirmação pelo código igual nos dois ecrãs
   if (!n.authenticate) return false; // APK antigo sem digital: nunca passar em silêncio
   try {
-    // Teto de 60s: nunca ficar "A pedir a tua digital..." para sempre
-    // se o resultado nativo se perder — devolve false e dá para repetir.
+    // Teto de 25s: nunca ficar "A pedir a tua digital..." preso —
+    // devolve false, a mensagem muda e o botão repete na hora.
     const r = await Promise.race([
       n.authenticate({ title }),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 60_000)),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 25_000)),
     ]);
     return Boolean(r.ok);
   } catch { return false; }

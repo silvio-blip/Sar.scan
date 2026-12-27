@@ -101,6 +101,9 @@ function SyncSheet({
     // do sistema aparece sozinha (APK). No navegador não há digital:
     // fica o botão com o código igual nos dois ecrãs.
     if (isNativeApp()) setNfcMsg("A pedir a tua digital ou palavra-passe…");
+    // Pequena espera p/ a folha renderizar e a activity estar resumed:
+    // pedir o prompt no mesmo instante da transição fazia-o não aparecer.
+    await new Promise((r) => setTimeout(r, 400));
     const ok = await confirmWithDeviceCredential();
     if (ok === true) {
       setNfcMsg(null);
@@ -540,6 +543,9 @@ function SyncSheet({
             <button
               onClick={() => void (async () => {
                 if (isNativeApp()) setNfcMsg("A pedir a tua digital ou palavra-passe…");
+    // Pequena espera p/ a folha renderizar e a activity estar resumed:
+    // pedir o prompt no mesmo instante da transição fazia-o não aparecer.
+    await new Promise((r) => setTimeout(r, 400));
     const ok = await confirmWithDeviceCredential();
                 if (ok === false) { setNfcMsg("Digital/palavra-passe não confirmada — sincronização não permitida."); return; }
                 await syncRef.current?.confirm();
@@ -703,12 +709,15 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
         await wait(300 + Math.random() * 900); // fase aleatória
         while (alive) {
           if (openRef.current) { await wait(800); if (!openRef.current && alive) startBg(); continue; }
-          // Emitir (HCE) ~1s, depois ler ~1s.
+          // Emitir (HCE) e ler em ciclo com durações ALEATÓRIAS:
+          // períodos iguais nos dois telemóveis podiam ficar em fase
+          // (os dois a ler / os dois a emitir ao mesmo tempo) para
+          // sempre e aproximar nunca reconhecia.
           if (bgPayload) await nfcArmNative(bgPayload);
-          await wait(950);
+          await wait(550 + Math.random() * 850);
           if (!alive || openRef.current) continue;
           await nfcReaderNative(true);
-          await wait(950);
+          await wait(550 + Math.random() * 850);
           await nfcReaderNative(false);
         }
       } else if (nfcAvailable()) {

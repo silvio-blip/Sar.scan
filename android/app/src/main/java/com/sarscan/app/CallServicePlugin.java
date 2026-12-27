@@ -92,11 +92,33 @@ public class CallServicePlugin extends Plugin {
    * palavra-passe/PIN do telemóvel). O intent do Keyguard não aparecia
    * em alguns Samsung (ficava "A pedir a tua digital..." para sempre);
    * o BiometricPrompt é o modal certo e devolve sempre resultado. */
+  private androidx.biometric.BiometricPrompt activePrompt;
   @PluginMethod public void authenticate(PluginCall call) {
     android.app.Activity activity = getActivity();
     if (activity == null) { JSObject r = new JSObject(); r.put("ok", false); call.resolve(r); return; }
+    // Resolve EXATAMENTE uma vez, sempre: sucesso, erro, exceção ou
+    // timeout nativo de 45s. Nunca preso em "A pedir a tua digital...".
+    java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
+    java.util.function.Consumer<Boolean> finish = ok -> {
+      if (done.compareAndSet(false, true)) {
+        JSObject r = new JSObject(); r.put("ok", ok); call.resolve(r);
+      }
+    };
     activity.runOnUiThread(() -> {
       try {
+        int can = androidx.biometric.BiometricManager.from(activity).canAuthenticate(
+          androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+          | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+        if (can != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
+          finish.accept(false); return;
+        }
+        if (activePrompt != null) { try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {} }
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+          if (!done.get()) {
+            if (activePrompt != null) { try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {} }
+            finish.accept(false);
+          }
+        }, 45000);
         androidx.biometric.BiometricPrompt prompt = new androidx.biometric.BiometricPrompt(
           (androidx.fragment.app.FragmentActivity) activity,
           androidx.core.content.ContextCompat.getMainExecutor(activity),
@@ -117,6 +139,7 @@ public class CallServicePlugin extends Plugin {
               androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
               | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
             .build();
+        activePrompt = prompt;
         prompt.authenticate(info);
       } catch (Throwable e) {
         // Fallback: intent do Keyguard (dispositivo sem biometria).
@@ -127,11 +150,11 @@ public class CallServicePlugin extends Plugin {
             ? km.createConfirmDeviceCredentialIntent(
                 call.getString("title", "Sincronizar dispositivos"),
                 "Confirma com a tua impressão digital ou palavra-passe") : null;
-          if (i == null) { JSObject r = new JSObject(); r.put("ok", false); call.resolve(r); return; }
+          if (i == null) { finish.accept(false); return; }
           authCall = call;
           activity.startActivityForResult(i, 7711);
         } catch (Throwable e2) {
-          JSObject r = new JSObject(); r.put("ok", false); call.resolve(r);
+          finish.accept(false);
         }
       }
     });
@@ -189,10 +212,33 @@ public class CallServicePlugin extends Plugin {
     call.reject("sem definições NFC");
   }
   /** Este dispositivo passa a emitir o código de sync por NFC (HCE). */
+  private volatile boolean readerWanted = false;
+  /** Sem setPreferredService o Android pode entregar o toque NFC a
+   * outra app/serviço (pagamentos) e o nosso HCE nunca é chamado —
+   * era uma causa de aproximar e nada acontecer. Com a app em
+   * primeiro plano, declarar o nosso serviço como preferido. */
+  private void setPreferredNfc(boolean on) {
+    try {
+      android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
+      android.app.Activity activity = getActivity();
+      if (adapter == null || activity == null) return;
+      android.nfc.cardemulation.CardEmulation ce =
+        android.nfc.cardemulation.CardEmulation.getInstance(adapter);
+      activity.runOnUiThread(() -> {
+        try {
+          if (on) ce.setPreferredService(activity,
+            new android.content.ComponentName(activity, SarNfcService.class));
+          else ce.unsetPreferredService(activity);
+        } catch (Throwable ignored) {}
+      });
+    } catch (Throwable ignored) {}
+  }
   @PluginMethod public void nfcArm(PluginCall call) {
     // Reader mode desliga a emulacao HCE: quem mostra o QR tem de SAIR
     // de reader mode para o outro telemovel o conseguir ler por NFC.
+    readerWanted = false;
     disableReaderSafe();
+    setPreferredNfc(true);
     if (nfcCall != null) { nfcCall.reject("armado"); nfcCall = null; }
     SarNfcService.payload = call.getString("payload");
     call.resolve();
@@ -212,6 +258,7 @@ public class CallServicePlugin extends Plugin {
     android.app.Activity activity = getActivity();
     if (adapter == null || !adapter.isEnabled() || activity == null) { call.reject("NFC indisponível"); return; }
     nfcCall = call;
+    readerWanted = true;
     enableReader(adapter, activity);
   }
   /** Liga/desliga SÓ o leitor (sem apagar o payload HCE): permite
@@ -219,15 +266,16 @@ public class CallServicePlugin extends Plugin {
    * reconhecerem ao aproximar, sem ninguém abrir modal nenhum. */
   @PluginMethod public void nfcReader(PluginCall call) {
     boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
-    if (!on) { disableReaderSafe(); call.resolve(); return; }
+    if (!on) { readerWanted = false; disableReaderSafe(); setPreferredNfc(true); call.resolve(); return; }
     android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
     android.app.Activity activity = getActivity();
     if (adapter == null || !adapter.isEnabled() || activity == null) { call.reject("NFC indisponível"); return; }
+    readerWanted = true;
     enableReader(adapter, activity);
     call.resolve();
   }
   private void enableReader(android.nfc.NfcAdapter adapter, android.app.Activity activity) {
-    adapter.enableReaderMode(activity, tag -> {
+    activity.runOnUiThread(() -> adapter.enableReaderMode(activity, tag -> {
       try {
         android.nfc.tech.IsoDep iso = android.nfc.tech.IsoDep.get(tag);
         if (iso == null) return;
@@ -249,11 +297,15 @@ public class CallServicePlugin extends Plugin {
           }
         }
       } catch (Exception ignored) {}
-    }, android.nfc.NfcAdapter.FLAG_READER_NFC_A | android.nfc.NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null);
+    }, android.nfc.NfcAdapter.FLAG_READER_NFC_A | android.nfc.NfcAdapter.FLAG_READER_NFC_B
+        | android.nfc.NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
+        | android.nfc.NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS, null));
   }
   @PluginMethod public void nfcStop(PluginCall call) {
     SarNfcService.payload = null;
+    readerWanted = false;
     disableReaderSafe();
+    setPreferredNfc(false);
     if (nfcCall != null) { nfcCall.reject("parado"); nfcCall = null; }
     call.resolve();
   }
@@ -268,7 +320,13 @@ public class CallServicePlugin extends Plugin {
     if (nfcCall != null) {
       PluginCall pending = nfcCall; nfcCall = null;
       nfcListen(pending);
+    } else if (readerWanted) {
+      // Ciclo Comunidade: leitor sobrevive a pausa/definições.
+      android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
+      android.app.Activity activity = getActivity();
+      if (adapter != null && adapter.isEnabled() && activity != null) enableReader(adapter, activity);
     }
+    if (SarNfcService.payload != null) setPreferredNfc(true);
   }
   @Override protected void handleOnDestroy() {
     disableReaderSafe();
