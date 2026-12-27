@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "node scripts/check-tdz.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "node scripts/check-tdz.mjs && node scripts/check-undefined.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "check-tdz": "node scripts/check-tdz.mjs"
+    "check-tdz": "node scripts/check-tdz.mjs",
+    "check-undefined": "node scripts/check-undefined.mjs"
   },
   "dependencies": {
     "@capacitor-community/text-to-speech": "^8.0.2",

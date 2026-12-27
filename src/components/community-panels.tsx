@@ -75,7 +75,6 @@ import {
   type Run,
 } from "@/lib/community";
 import { listLocalMessages } from "@/lib/community-local";
-import { SyncButton } from "@/components/device-sync";
 import type { PrivacySettings, SafeZone, VisibilityMode } from "./community-map";
 
 // ---------- leitura defensiva (a lib é de outro agente; integração ajusta) ----------
@@ -89,7 +88,7 @@ const num = (v: unknown): number | null => {
 
 export type { Person } from "@/lib/community-person";
 export { toPerson } from "@/lib/community-person";
-import type { Person } from "@/lib/community-person";
+import { toPerson, type Person } from "@/lib/community-person";
 function entryId(raw: unknown): string {
   const r = rec(raw);
   return str(r.friendshipId ?? r.id ?? r.request_id ?? r.friendship_id);
@@ -993,7 +992,6 @@ export function MessagesPanel({
             <Lock className="size-4 shrink-0" strokeWidth={1.6} />
             Encriptadas, só neste dispositivo.
           </p>
-          <SyncButton myId={myId} onDone={() => { void refreshSummaries(); }} />
         </div>
         {visibleRows.length === 0 ? (
           <EmptyCard

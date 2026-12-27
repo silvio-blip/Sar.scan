@@ -1,4 +1,4 @@
-// Botão + folha "Sincronizar" (Mensagens): transferir conversas locais
+// Folha "Sincronizar" (só atalho 4 dedos/NFC, sem botão): transferir conversas locais
 // para outro dispositivo da mesma conta, direto e encriptado, sem BD.
 // Emparelhar por QR, código, ou NFC quando o sistema permite.
 import { useEffect, useRef, useState } from "react";
@@ -15,26 +15,6 @@ import {
   nfcWrite,
   type SyncState,
 } from "@/lib/device-sync";
-
-export function SyncButton({ myId, onDone }: { myId: string; onDone?: () => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        onClick={() => setOpen(true)}
-        className="pressable flex shrink-0 items-center gap-1.5 rounded-full bg-black px-3.5 py-2 text-[13px] font-bold text-white"
-      >
-        <RefreshCw className="size-4 text-[#4ade80]" strokeWidth={1.8} />
-        Sincronizar
-      </button>
-      <AnimatePresence>
-        {open && (
-          <SyncSheet myId={myId} onClose={() => setOpen(false)} onDone={onDone} />
-        )}
-      </AnimatePresence>
-    </>
-  );
-}
 
 function SyncSheet({
   myId,
@@ -160,34 +140,41 @@ function SyncSheet({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      data-no-elastic
+      onTouchStart={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+      onTouchEnd={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[90] flex items-end justify-center sm:items-center"
       onClick={() => { if (state?.phase === "transferring") return; cleanup(); onClose(); }}
     >
       <motion.div
         initial={{ y: 40, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 40, opacity: 0 }}
+        exit={{ y: "100%", opacity: 0 }}
         drag="y"
         dragListener={false}
         dragControls={dragControls}
-        dragConstraints={{ top: 0, bottom: 0 }}
+        dragConstraints={{ top: 0, bottom: 0 }} // teto: nunca sobe mais que a altura máxima atual
         dragElastic={{ top: 0, bottom: 0.6 }}
         dragMomentum={false}
         dragSnapToOrigin
         onDragEnd={(_, info) => {
           if (state?.phase === "transferring") return;
-          if (info.offset.y > 90 || info.velocity.y > 550) { cleanup(); onClose(); }
+          if (info.offset.y > 24 || info.velocity.y > 200) { cleanup(); onClose(); }
         }}
         onClick={(e) => e.stopPropagation()}
         style={{
           maxHeight: "calc(100dvh - max(12px, env(safe-area-inset-top, 12px)))",
           paddingBottom: "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px) + 14px)",
         }}
-        className="w-full max-w-[440px] overflow-y-auto rounded-t-[28px] bg-white px-5 pt-2 text-black sm:rounded-[28px]"
+        className="w-full max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[28px] bg-white px-5 pt-2 text-black sm:rounded-[28px]"
       >
         <div
           aria-label="Arrastar para fechar"
-          onPointerDown={(e) => dragControls.start(e)}
+          onPointerDown={(e) => { e.stopPropagation(); dragControls.start(e); }}
           className="mx-auto mb-2 flex h-6 w-full cursor-grab touch-none items-center justify-center active:cursor-grabbing"
         >
           <span className="h-1.5 w-12 rounded-full bg-black/20" />
@@ -233,7 +220,7 @@ function SyncSheet({
               </div>
             )}
             <p className="mt-3 text-sm text-black/55">
-              No outro dispositivo: Mensagens → Sincronizar → Receber, e lê
+              No outro dispositivo: pressiona 4 dedos na Comunidade → Escanear QR, e lê
               este QR ou escreve o código:
             </p>
             <p className="mt-1 text-3xl font-black tracking-[0.3em]">{state.code}</p>
