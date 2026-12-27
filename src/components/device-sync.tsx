@@ -112,45 +112,159 @@ function SyncSheet({
     else if (code) void sync.startReceive(code);
   };
 
+  // Câmara QR em tempo real (Zerox): ao entrar em Escanear abre sozinha
+  // (permissão nativa primeiro no APK), deteta o QR automaticamente e o
+  // quadrado verde mapeia exatamente onde o QR está na imagem.
+  const [camLive, setCamLive] = useState(false);
+  const [qrBox, setQrBox] = useState<{ x: number; y: number; w: number; h: number; ok: boolean } | null>(null);
+  const scanStartingRef = useRef(false);
+
+  const stopScan = () => {
+    scanStopRef.current?.();
+    scanStopRef.current = null;
+    setCamLive(false);
+    setQrBox(null);
+  };
+
   const scanQr = async () => {
-    const Detector = (window as unknown as {
-      BarcodeDetector?: new (o: { formats: string[] }) => {
-        detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]>;
-      };
-    }).BarcodeDetector;
-    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+    if (scanStartingRef.current || scanStopRef.current) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
       setNfcMsg("Este dispositivo não lê QR aqui — escreve o código de 6 letras/números.");
       return;
     }
+    scanStartingRef.current = true;
     try {
+      // APK: permissão nativa ANTES do getUserMedia (senão o WebView
+      // recusa com "sem acesso" mesmo com permissão dada).
+      if (isNativeApp()) {
+        const { Camera } = await import("@capacitor/camera");
+        let check = await Camera.checkPermissions();
+        if (check?.camera !== "granted") {
+          check = await Camera.requestPermissions({ permissions: ["camera"] });
+        }
+        if (check?.camera !== "granted") {
+          setNfcMsg("Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números.");
+          return;
+        }
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment" },
+        video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 1280 } },
       });
       const video = videoRef.current;
-      if (!video) return;
+      if (!video) { stream.getTracks().forEach((t) => t.stop()); return; }
       video.srcObject = stream;
       await video.play();
-      const detector = new Detector({ formats: ["qr_code"] });
+      setCamLive(true);
+      setNfcMsg(null);
+
+      const Detector = (window as unknown as {
+        BarcodeDetector?: new (o: { formats: string[] }) => {
+          detect: (v: HTMLVideoElement) => Promise<{
+            rawValue: string;
+            boundingBox?: { x: number; y: number; width: number; height: number };
+          }[]>;
+        };
+      }).BarcodeDetector;
+      const detector = Detector ? new Detector({ formats: ["qr_code"] }) : null;
+      // Sem BarcodeDetector (WebView do APK): jsQR sobre frames do vídeo.
+      const jsQR = detector ? null : (await import("jsqr")).default;
+      const canvas = document.createElement("canvas");
+
       let alive = true;
+      let accepted = false;
       scanStopRef.current = () => {
         alive = false;
         stream.getTracks().forEach((t) => t.stop());
+        if (video.srcObject === stream) video.srcObject = null;
       };
-      const tick = async () => {
-        if (!alive) return;
-        const found = await detector.detect(video).catch(() => []);
-        if (found[0]?.rawValue) {
-          scanStopRef.current?.();
-          start("receive", found[0].rawValue);
+
+      // Coordenadas do frame -> % do vídeo mostrado (object-cover corta).
+      const toBox = (x: number, y: number, w: number, h: number) => {
+        const vw = video.videoWidth || 1;
+        const vh = video.videoHeight || 1;
+        const dw = video.clientWidth || 1;
+        const dh = video.clientHeight || 1;
+        const scale = Math.max(dw / vw, dh / vh);
+        const ox = (dw - vw * scale) / 2;
+        const oy = (dh - vh * scale) / 2;
+        return {
+          x: ((x * scale + ox) / dw) * 100,
+          y: ((y * scale + oy) / dh) * 100,
+          w: ((w * scale) / dw) * 100,
+          h: ((h * scale) / dh) * 100,
+        };
+      };
+
+      const onFound = (raw: string, box: { x: number; y: number; w: number; h: number }) => {
+        let ok = false;
+        try {
+          const p = JSON.parse(raw) as { sarSync?: number; code?: string };
+          ok = p.sarSync === 1 && !!p.code;
+        } catch { ok = false; }
+        setQrBox({ ...box, ok });
+        if (!ok || accepted) {
+          if (!ok) setNfcMsg("Esse QR não é de sincronização Sar Scan — aponta ao QR do outro dispositivo.");
           return;
         }
-        setTimeout(tick, 300);
+        accepted = true;
+        try { navigator.vibrate?.(80); } catch { /* sem vibração */ }
+        // Mostra o quadrado mapeado um instante e liga sozinho.
+        setTimeout(() => {
+          if (!alive) return;
+          stopScan();
+          start("receive", raw);
+        }, 450);
+      };
+
+      const tick = async () => {
+        if (!alive || accepted) return;
+        try {
+          if (video.readyState >= 2 && video.videoWidth > 0) {
+            if (detector) {
+              const found = await detector.detect(video).catch(() => []);
+              const f = found[0];
+              if (f?.rawValue) {
+                const bb = f.boundingBox;
+                onFound(f.rawValue, bb ? toBox(bb.x, bb.y, bb.width, bb.height) : { x: 25, y: 25, w: 50, h: 50 });
+              } else setQrBox(null);
+            } else if (jsQR) {
+              const scale = Math.min(1, 640 / video.videoWidth);
+              canvas.width = Math.round(video.videoWidth * scale);
+              canvas.height = Math.round(video.videoHeight * scale);
+              const ctx = canvas.getContext("2d", { willReadFrequently: true });
+              if (ctx) {
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const res = jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" });
+                if (res?.data) {
+                  const l = res.location;
+                  const xs = [l.topLeftCorner.x, l.topRightCorner.x, l.bottomLeftCorner.x, l.bottomRightCorner.x];
+                  const ys = [l.topLeftCorner.y, l.topRightCorner.y, l.bottomLeftCorner.y, l.bottomRightCorner.y];
+                  const minX = Math.min(...xs) / scale;
+                  const minY = Math.min(...ys) / scale;
+                  onFound(res.data, toBox(minX, minY, (Math.max(...xs) - Math.min(...xs)) / scale, (Math.max(...ys) - Math.min(...ys)) / scale));
+                } else setQrBox(null);
+              }
+            }
+          }
+        } catch { /* frame seguinte */ }
+        if (alive && !accepted) setTimeout(tick, 140);
       };
       void tick();
     } catch {
-      setNfcMsg("Sem acesso à câmara — escreve o código de 6 letras/números.");
+      setCamLive(false);
+      setNfcMsg("Sem acesso à câmara — permite a câmara ou escreve o código de 6 letras/números.");
+    } finally {
+      scanStartingRef.current = false;
     }
   };
+
+  // Entrar em Escanear = câmara aberta em tempo real, sem tocar em nada.
+  useEffect(() => {
+    if (mode === "receive" && !state) void scanQr();
+    if (mode !== "receive") stopScan();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, state]);
 
   const tryNfc = async () => {
     // App instalada: NFC nativo já está armado/à escuta sozinho.
@@ -297,13 +411,35 @@ function SyncSheet({
 
         {mode === "receive" && !state && (
           <div className="space-y-3">
-            <video ref={videoRef} playsInline muted className="aspect-square max-h-[42dvh] w-full rounded-3xl bg-black/[0.05] object-cover" />
-            <button
-              onClick={() => void scanQr()}
-              className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black px-5 py-3 font-bold text-white"
-            >
-              <QrCode className="size-5 text-[#4ade80]" strokeWidth={1.7} /> Ler QR com a câmara
-            </button>
+            <div className="relative overflow-hidden rounded-3xl bg-black">
+              <video ref={videoRef} playsInline muted autoPlay className="aspect-square max-h-[42dvh] w-full object-cover" />
+              {/* Quadrado guia; quando deteta, mapeia o QR exato */}
+              {qrBox ? (
+                <span
+                  aria-hidden
+                  className={`pointer-events-none absolute rounded-xl border-4 transition-all duration-150 ${qrBox.ok ? "border-[#22c55e] bg-[#22c55e]/15" : "border-amber-400 bg-amber-400/10"}`}
+                  style={{ left: `${qrBox.x}%`, top: `${qrBox.y}%`, width: `${qrBox.w}%`, height: `${qrBox.h}%` }}
+                />
+              ) : (
+                <span aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[58%] -translate-x-1/2 -translate-y-1/2">
+                  <span className="absolute left-0 top-0 size-8 rounded-tl-2xl border-l-4 border-t-4 border-white/90" />
+                  <span className="absolute right-0 top-0 size-8 rounded-tr-2xl border-r-4 border-t-4 border-white/90" />
+                  <span className="absolute bottom-0 left-0 size-8 rounded-bl-2xl border-b-4 border-l-4 border-white/90" />
+                  <span className="absolute bottom-0 right-0 size-8 rounded-br-2xl border-b-4 border-r-4 border-white/90" />
+                </span>
+              )}
+              <span className="absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-xs font-bold text-white">
+                {qrBox?.ok ? "QR detetado — a ligar…" : camLive ? "Aponta ao QR do outro dispositivo" : "A abrir a câmara…"}
+              </span>
+            </div>
+            {!camLive && (
+              <button
+                onClick={() => void scanQr()}
+                className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black px-5 py-3 font-bold text-white"
+              >
+                <QrCode className="size-5 text-[#4ade80]" strokeWidth={1.7} /> Ler QR com a câmara
+              </button>
+            )}
             <button
               onClick={() => void tryNfc()}
               className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.05] px-5 py-3 font-bold"
