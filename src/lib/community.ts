@@ -282,6 +282,19 @@ async function fetchProfiles(userIds: string[]): Promise<Map<string, CommunityPr
       map.set(profile.userId, profile);
     }
   }
+  // Nome/foto reais mesmo sem display_name na comunidade: public_profiles.
+  const nameless = unique.filter((id) => !map.get(id)?.displayName || !map.get(id)?.avatarUrl);
+  if (nameless.length > 0) {
+    try {
+      const { data: pub } = await (db as any).from("public_profiles").select("id, nome, avatar_url").in("id", nameless);
+      for (const row of (pub ?? []) as Row[]) {
+        const id = String(row.id ?? "");
+        if (!id) continue;
+        const cur = map.get(id) ?? placeholderProfile(id);
+        map.set(id, { ...cur, displayName: cur.displayName || (row.nome as string) || null, avatarUrl: cur.avatarUrl || (row.avatar_url as string) || null });
+      }
+    } catch { /* mantém o que há */ }
+  }
   return map;
 }
 

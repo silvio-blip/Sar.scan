@@ -94,7 +94,7 @@ export function toPerson(raw: unknown): Person | null {
   if (!id) return null;
   return {
     id,
-    name: str(src.displayName ?? src.nome ?? src.name ?? src.username ?? "Atleta Sar Scan"),
+    name: [src.displayName, src.nome, src.name, src.username].map(str).find((v) => v.trim()) ?? "Utilizador Sar Scan",
     avatarUrl: (src.avatarUrl ?? src.avatar_url ?? null) as string | null,
     username: (src.username ?? src.handle ?? null) as string | null,
   };
@@ -862,7 +862,7 @@ export function MessagesPanel({
         person:
           allFriends.find((f) => f.id === peerOf(c)) ??
           peerProfiles[peerOf(c)] ??
-          ({ id: peerOf(c), name: c.title || "Atleta Sar Scan", avatarUrl: null, username: null } as Person),
+          ({ id: peerOf(c), name: c.title || "Utilizador Sar Scan", avatarUrl: null, username: null } as Person),
         preview: c.lastMessagePreview || "Toca para conversar",
         unread: c.unread,
       })),
@@ -973,9 +973,11 @@ export function MessagesPanel({
   // Conversa aberta (Zerox, referência WhatsApp adaptada ao Sar Scan):
   // foto+nome+estado no topo, vídeo/voz, input inferior quase colado à
   // barra de navegação (a barra fica visível por baixo).
-  return (
+  // Portal body: fixed dentro do elástico ancorava ao ancestral e o
+  // input ficava longe da barra. Fundo = logo acima da cápsula da barra.
+  return createPortal(
     <div
-      style={{ bottom: "calc(var(--main-padding-bottom, 92px) - 30px + var(--safe-bottom, 0px))" }}
+      style={{ bottom: "calc(64px + var(--android-nav-bottom, 12px) + var(--safe-bottom, 0px))" }}
       className="fixed inset-x-0 top-0 z-40 mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-white text-black"
     >
       <header
@@ -1142,7 +1144,8 @@ export function MessagesPanel({
           </Sheet>
         )}
       </AnimatePresence>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -1264,7 +1267,7 @@ export function RunsPanel({
           .map((r) => {
             const person =
               toPerson(r.profile) ??
-              ({ id: r.userId, name: "Atleta Sar Scan", avatarUrl: null, username: null } as Person);
+              ({ id: r.userId, name: "Utilizador Sar Scan", avatarUrl: null, username: null } as Person);
             return { ...person, paceSecKm: r.avgPaceSecKm, distanceKm: r.distanceKm };
           })
           .sort((a, b) => (a.paceSecKm ?? Infinity) - (b.paceSecKm ?? Infinity));
@@ -1929,15 +1932,17 @@ export function Sheet({
         className="absolute inset-0 bg-black/45"
       />
       <motion.div
-        initial={{ y: 80, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 80, opacity: 0 }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
         transition={{ type: "spring", stiffness: 380, damping: 34 }}
         drag="y"
         dragListener={false}
         dragControls={dragControls}
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.6 }}
+        dragMomentum={false}
+        dragSnapToOrigin
         onDragEnd={(_, info) => {
           if (info.offset.y > 90 || info.velocity.y > 550) onClose();
         }}
@@ -1950,8 +1955,12 @@ export function Sheet({
       >
         <div
           aria-hidden="true"
-          onPointerDown={(e) => dragControls.start(e)}
-          className="shrink-0 cursor-grab touch-none px-5 pb-2 pt-3 active:cursor-grabbing"
+          data-no-elastic="1"
+          data-no-swipe="1"
+          onPointerDown={(e) => { e.stopPropagation(); dragControls.start(e); }}
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          className="shrink-0 cursor-grab touch-none select-none px-5 pb-3 pt-3 active:cursor-grabbing"
         >
           <div className="mx-auto h-1.5 w-12 rounded-full bg-black/20" />
         </div>

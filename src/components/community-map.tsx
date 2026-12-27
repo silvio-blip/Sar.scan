@@ -16,6 +16,7 @@
 // Rastro: linha própria conforme anda; dos outros, só de amigos autorizados
 // com posição exata (estranhos aproximados nunca ganham rastro preciso).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Crosshair,
@@ -445,6 +446,8 @@ export function CommunityMap(props: CommunityMapProps) {
   const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapSlow, setMapSlow] = useState(false);
+  const [rasterFallback, setRasterFallback] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [cssFullscreen, setCssFullscreen] = useState(false);
   const [bearing, setBearing] = useState(0);
@@ -488,8 +491,13 @@ export function CommunityMap(props: CommunityMapProps) {
     let cancelled = false;
     let map: MLMap | null = null;
     const slowTimer = setTimeout(() => {
-      if (!cancelled) setMapSlow(true);
-    }, 8000);
+      if (!cancelled) { setMapSlow(true); setRasterFallback(true); }
+    }, 6000);
+    // Sem WebGL (GPU/contexto recusado no telemóvel): raster já, nunca vazio.
+    try {
+      const c = document.createElement("canvas");
+      if (!c.getContext("webgl2") && !c.getContext("webgl")) setRasterFallback(true);
+    } catch { setRasterFallback(true); }
 
     void (async () => {
       const ml = await import("maplibre-gl");
@@ -534,7 +542,7 @@ export function CommunityMap(props: CommunityMapProps) {
         if (cancelled || !map) return;
         applySarStyle(map);
         clearTimeout(slowTimer);
-        setMapSlow(false);
+        setMapSlow(false); setRasterFallback(false);
         setMapReady(true);
         map.resize();
       };
@@ -549,7 +557,7 @@ export function CommunityMap(props: CommunityMapProps) {
         // Erro de estilo/tiles/worker: mostrar retry em vez de loading eterno.
         if (!cancelled && !map?.loaded()) {
           console.warn("[mapa] erro MapLibre:", e.error?.message ?? e);
-          setMapSlow(true);
+          setMapSlow(true); setRasterFallback(true);
         }
       });
       // Arrastar/rodar à mão desliga o seguir; pinch-zoom mantém o seguir.
@@ -569,8 +577,7 @@ export function CommunityMap(props: CommunityMapProps) {
       });
     })().catch((err) => {
       console.warn("[mapa] falha a iniciar MapLibre:", err);
-      if (!cancelled) setMapSlow(true);
-    });
+      if (!cancelled) { setMapSlow(true); setRasterFallback(true); } });
 
     return () => {
       cancelled = true;
@@ -997,7 +1004,16 @@ export function CommunityMap(props: CommunityMapProps) {
   // Mapa ocupa a PÁGINA INTEIRA (Zerox): fundo fullscreen atrás da barra
   // inferior transformada; controlos flutuam por cima, acima da barra.
   const navClear = "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px) + 8px)";
-  return (
+  // Portal para o body (causa raiz mapa vazio no telemóvel): dentro do
+  // PageElastic/page-slime (ancestral com transform) o fixed inset-0
+  // ancorava ao ancestral, não ao ecrã, e o canvas WebGL nascia com
+  // tamanho errado/zero. No body é fullscreen real, atrás da barra (z-40).
+  const center = pos ?? LISBON;
+  const rz = 15;
+  const rtx = Math.floor(((center.lng + 180) / 360) * 2 ** rz);
+  const rty = Math.floor(((1 - Math.log(Math.tan((center.lat * Math.PI) / 180) + 1 / Math.cos((center.lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** rz);
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <div className="fixed inset-0 z-30 bg-[#d9e2cb]">
       <div
         ref={wrapRef}
@@ -1020,8 +1036,22 @@ export function CommunityMap(props: CommunityMapProps) {
           style={{ touchAction: "none", overscrollBehavior: "none" }}
           aria-label="Mapa 3D da comunidade"
         />
+        {rasterFallback && !mapReady && (
+          <div aria-label="Mapa" className="absolute inset-0 overflow-hidden bg-[#e8efe0]">
+            <div className="absolute left-1/2 top-1/2 grid -translate-x-1/2 -translate-y-1/2 grid-cols-3" style={{ width: 768, height: 768 }}>
+              {[-1,0,1].flatMap((dy) => [-1,0,1].map((dx) => (
+                <img key={`${dx},${dy}`} alt="" draggable={false} className="h-64 w-64 select-none"
+                  src={`https://tile.openstreetmap.org/${rz}/${rtx + dx}/${rty + dy}.png`} />
+              )))}
+            </div>
+            <span className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full bg-black px-3 py-1.5 text-xs font-bold text-white shadow-lg">
+              <MapPin className="size-3.5 text-[#4ade80]" /> {pos ? "Estás aqui" : "Lisboa"}
+            </span>
+            <span className="absolute bottom-1 left-2 text-[10px] text-black/60">© OpenStreetMap</span>
+          </div>
+        )}
 
-        {!mapReady && (
+        {!mapReady && !rasterFallback && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[linear-gradient(180deg,#dff3e4_0%,#eef6ef_55%,#e9f2ea_100%)]">
             <span className="flex items-center gap-2 rounded-full bg-black px-4 py-2 text-sm font-semibold text-white">
               <span className="size-2 animate-pulse rounded-full bg-[#4ade80]" />
@@ -1146,8 +1176,14 @@ export function CommunityMap(props: CommunityMapProps) {
           </button>
         )}
 
+        {!privacy.trackingConsent && !controlsOpen && (
+          <button onClick={() => setControlsOpen(true)} style={{ bottom: navClear }}
+            className="pressable absolute inset-x-3 z-30 mx-auto flex w-fit items-center gap-2 rounded-full bg-black px-5 py-3 text-sm font-bold text-white shadow-lg">
+            <span className="h-1.5 w-10 rounded-full bg-white/40" /> Iniciar corrida ▴
+          </button>
+        )}
         {/* Sem consentimento: explicação ANTES de pedir GPS */}
-        {!privacy.trackingConsent && (
+        {!privacy.trackingConsent && controlsOpen && (
           <div style={{ bottom: navClear }} className="absolute inset-x-3 z-30 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
             <div className="flex items-start gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
@@ -1197,7 +1233,7 @@ export function CommunityMap(props: CommunityMapProps) {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 90, opacity: 0 }}
               transition={{ type: "spring", stiffness: 420, damping: 34 }}
-              style={{ bottom: privacy.trackingConsent ? `calc(${navClear} + 172px)` : navClear }} className="absolute inset-x-3 z-40 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.4)]"
+              style={{ bottom: `calc(${navClear} + 64px)` }} className="absolute inset-x-3 z-40 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.4)]"
             >
               <div className="flex items-center gap-3">
                 <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08] font-bold text-black">
@@ -1243,6 +1279,12 @@ export function CommunityMap(props: CommunityMapProps) {
           style={{ bottom: navClear }}
           className="absolute inset-x-3 z-30 space-y-3 rounded-[24px] bg-white/95 p-3 shadow-[0_18px_44px_rgba(0,0,0,0.3)]"
         >
+          <button onClick={() => setControlsOpen((o) => !o)} aria-expanded={controlsOpen}
+            className="pressable mx-auto flex items-center gap-2 rounded-full bg-black/[0.06] px-4 py-1.5 text-xs font-bold text-black">
+            <span className="h-1.5 w-10 rounded-full bg-black/25" />
+            {activity ? "Atividade a decorrer" : "Iniciar corrida"} {controlsOpen ? "▾" : "▴"}
+          </button>
+          {controlsOpen && (<>
           <div className="flex gap-2">
             {!activity ? (
               <button
@@ -1295,9 +1337,11 @@ export function CommunityMap(props: CommunityMapProps) {
               de localização — a presença expira quando paras.
             </p>
           </div>
+          </>)}
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
 

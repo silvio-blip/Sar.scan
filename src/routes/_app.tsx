@@ -544,6 +544,15 @@ function AppLayout() {
             const wrap = navWrapRef.current;
             if (tabEl && wrap) {
               const idx = [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement);
+              // Casinha (Voltar, 5.º) = SCANNER sempre (Zerox: ia para a IA,
+              // porque o 5.º índice da barra da app é o chat). Intercepta
+              // no toque, antes da lente, e navega direto.
+              if (isCommunity && idx === 4) {
+                e.preventDefault(); e.stopPropagation();
+                setOptimisticTab("/scanner");
+                navigate({ to: "/scanner" });
+                return;
+              }
               const to = isCommunity ? undefined : tabs[idx]?.to;
               if (to && to !== loc.pathname) router.preloadRoute({ to }).catch(() => {});
             }
