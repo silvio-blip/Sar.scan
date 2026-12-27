@@ -382,6 +382,50 @@ function AppLayout() {
     void import("@/lib/push").then((m) => m.registerPush(user.id)).catch(() => {});
   }, [user?.id]);
 
+  // Mensagens E2E em qualquer página: desencripta neste dispositivo e,
+  // com a app escondida/fechada em segundo plano, a notificação nativa
+  // passa a mostrar nome + texto real (nunca via servidor/push).
+  useEffect(() => {
+    if (!user?.id) return;
+    let unsub: (() => void) | undefined;
+    let cancelled = false;
+    void (async () => {
+      const [{ subscribeInbox, listPeopleByIds }, { nativeCallPlugin, onNativeAction, consumeNativeActions }] =
+        await Promise.all([import("@/lib/community"), import("@/lib/native-call")]);
+      if (cancelled) return;
+      unsub = subscribeInbox(user.id, (msg) => {
+        if (msg.mine || document.visibilityState === "visible") return;
+        void (async () => {
+          const people = await listPeopleByIds([msg.senderId]).catch(() => []);
+          const sender = (people[0] as { display_name?: string; nome?: string } | undefined)
+            ?.display_name || (people[0] as { nome?: string } | undefined)?.nome || "Nova mensagem";
+          await nativeCallPlugin()?.showMessage?.({
+            sender, text: msg.text, conversationId: msg.conversationId,
+            seq: String(msg.seq), senderId: msg.senderId,
+          }).catch(() => undefined);
+        })();
+      });
+      const handleNative = (a: { type: string; conversationId?: string; text?: string; url?: string }) => {
+        void (async () => {
+          const community = await import("@/lib/community");
+          if (a.type === "reply" && a.conversationId && a.text) {
+            await community.replyToConversation(user.id, a.conversationId, a.text).catch(() => undefined);
+            toast.success("Resposta enviada.");
+          } else if (a.type === "markSeen" && a.conversationId) {
+            await community.markSeenByConversation(user.id, a.conversationId).catch(() => undefined);
+          } else if (a.type === "openUrl" && a.url?.startsWith("/")) {
+            window.location.assign(a.url);
+          }
+        })();
+      };
+      const off = onNativeAction(handleNative as never);
+      void consumeNativeActions().then((actions) =>
+        actions.filter((a) => ["reply", "markSeen", "openUrl"].includes(a.type)).forEach(handleNative));
+      unsub = (() => { const u = unsub; return () => { u?.(); off(); }; })();
+    })();
+    return () => { cancelled = true; unsub?.(); };
+  }, [user?.id]);
+
   usePrefetchPopularFoods(!!user && !!profile?.onboarding_done);
 
   // Prefetch em idle de TODAS as abas (uma a uma, sem competir com o

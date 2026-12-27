@@ -1,0 +1,47 @@
+package com.sarscan.app;
+import android.content.*;
+import org.json.JSONObject;
+/** Botões das notificações nativas sem abrir a app: Recusar/Desligar
+ * sinalizam já o outro telemóvel (PATCH active_calls com a sessão),
+ * Mutar/Visto enfileiram para o JS + broadcast imediato se vivo. */
+public class CallActionReceiver extends BroadcastReceiver {
+  public void onReceive(Context c, Intent i) {
+    String action = i.getAction() == null ? "" : i.getAction();
+    String fromId = i.getStringExtra("fromId");
+    String otherId = i.getStringExtra("otherId");
+    String conversationId = i.getStringExtra("conversationId");
+    String seq = i.getStringExtra("seq");
+    String myId = NativeActionQueue.get(c, "sb_user");
+    try {
+      JSONObject a = new JSONObject();
+      if (action.endsWith("DECLINE")) {
+        CallForegroundService.stop(c);
+        CallNotifications.cancelIncoming(c);
+        if (myId != null && fromId != null)
+          NativeActionQueue.supabasePatch(c,
+            "active_calls?caller_id=eq." + fromId + "&receiver_id=eq." + myId,
+            "{\"status\":\"rejected\",\"end_reason\":\"rejected\"}");
+        a.put("type", "decline"); a.put("fromId", fromId);
+      } else if (action.endsWith("END")) {
+        CallForegroundService.stop(c);
+        CallNotifications.cancelIncoming(c);
+        if (myId != null && otherId != null)
+          NativeActionQueue.supabasePatch(c,
+            "active_calls?or=(and(caller_id.eq." + myId + ",receiver_id.eq." + otherId
+              + "),and(caller_id.eq." + otherId + ",receiver_id.eq." + myId + "))",
+            "{\"status\":\"ended\",\"end_reason\":\"ended\"}");
+        a.put("type", "end"); a.put("fromId", otherId);
+      } else if (action.endsWith("MUTE")) {
+        a.put("type", "mute"); a.put("fromId", otherId);
+      } else if (action.endsWith("MARK_SEEN")) {
+        CallNotifications.cancelMessage(c, conversationId);
+        if (myId != null && conversationId != null && seq != null)
+          NativeActionQueue.supabasePatch(c,
+            "conversation_members?conversation_id=eq." + conversationId + "&user_id=eq." + myId,
+            "{\"last_read_seq\":" + Long.parseLong(seq) + "}");
+        a.put("type", "markSeen"); a.put("conversationId", conversationId); a.put("seq", seq);
+      } else return;
+      NativeActionQueue.add(c, a);
+    } catch (Exception ignored) {}
+  }
+}

@@ -557,7 +557,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     const user = await authOr401(req, res);
     if (!user) return;
     try {
-      const { targetUserId, kind, title, body, url } = req.body || {};
+      const { targetUserId, kind, title, body, url, conversationId, seq, video } = req.body || {};
       if (!targetUserId || targetUserId === user.id)
         return res.status(400).json({ error: "targetUserId inválido." });
       const admin = supabaseAdmin as any;
@@ -582,12 +582,26 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       // Mensagem: título = quem enviou, corpo genérico (E2E: conteúdo nunca sai).
       let pushTitle = String(title || "Sar Scan Comunidade").slice(0, 80);
       let pushBody = String(body || "").slice(0, 180);
+      // Nome real de quem liga/envia (perfil) — notificação nativa:
+      // "X está a ligar-te" / mensagem com nome do remetente. Conteúdo
+      // da mensagem NUNCA vai no push (E2E, só desencripta no aparelho).
+      const { data: sender } = await admin.from("profiles").select("nome").eq("id", user.id).maybeSingle();
+      const senderName = String(sender?.nome || "Sar Scan").slice(0, 60);
       if (kind === "message") {
-        const { data: sender } = await admin.from("profiles").select("nome").eq("id", user.id).maybeSingle();
-        pushTitle = String(sender?.nome || "Nova mensagem").slice(0, 80);
+        pushTitle = senderName;
         pushBody = "Enviou-te uma mensagem na Comunidade.";
+      } else if (kind === "call") {
+        pushTitle = `${senderName} está a ligar-te`;
+        pushBody = video ? "Chamada de vídeo Sar Scan" : "Chamada de voz Sar Scan";
+      } else if (kind === "call-ended") {
+        pushTitle = "Chamada terminada";
+        pushBody = `${senderName} cancelou a chamada.`;
       }
-      const pushUrl = typeof url === "string" && url.startsWith("/") ? url : "/comunidade";
+      const pushUrl = kind === "message" && conversationId
+        ? `/comunidade?seccao=mensagens&conversa=${conversationId}&pessoa=${user.id}`
+        : kind === "call" || kind === "call-ended"
+          ? `/comunidade?seccao=mensagens&pessoa=${user.id}`
+          : typeof url === "string" && url.startsWith("/") ? url : "/comunidade";
       // Web Push (browser/PWA fechado acorda igual ao APK).
       let webSent = false;
       const { data: subs } = await admin.from("push_tokens").select("token")
@@ -596,7 +610,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         try {
           const r = await sendWebPush(JSON.parse(row.token), {
             notification: { title: pushTitle, body: pushBody },
-            data: { type, kind: String(kind || "community"), url: pushUrl, fromUserId: user.id },
+            data: { type, kind: String(kind || "community"), url: pushUrl, fromUserId: user.id, callerName: senderName, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
           });
           if (r.success) webSent = true;
           if (r.gone) await admin.from("push_tokens").delete().eq("user_id", targetUserId).eq("token", row.token);
@@ -609,7 +623,11 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         body: pushBody,
         type: type as PushType,
         url: pushUrl,
-        data: { kind: String(kind || "community"), fromUserId: user.id },
+        data: { kind: String(kind || "community"), fromUserId: user.id, callerName: senderName, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
+        // Chamada/mensagem Android: data-only p/ notificação nativa
+        // com botões (Atender/Recusar, Visto/Responder). Web Push acima
+        // mantém a notificação do browser/PWA.
+        dataOnly: kind === "call" || kind === "call-ended" || kind === "message",
       });
       if (!sent.configured && !webSent)
         return res.json({ success: false, message: "Push Firebase não configurado: falta FIREBASE_SERVICE_ACCOUNT_JSON na BD privada Supabase." });

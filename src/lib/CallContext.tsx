@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Video, VideoOff, Volume2, VolumeX, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { nativeCallPlugin, onNativeAction, consumeNativeActions, type NativeAction } from "@/lib/native-call";
 
 interface CallStatus {
   type: "idle" | "calling" | "ringing" | "connected" | "ended" | "missed" | "rejected";
@@ -71,6 +72,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const peerRef = useRef<Peer | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const otherUserRef = useRef<UserProfile | null>(null);
+  const callerIdRef = useRef<string | null>(null);
   const [showVoicePermissionDialog, setShowVoicePermissionDialog] = useState(false);
   const [muted, setMuted] = useState(false);
   const [callVideo, setCallVideo] = useState(false);
@@ -223,6 +225,21 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (targetId: string, reason: "ENDED" | "REJECTED") => {
       if (!user?.id || !targetId) return;
       sendCallSignal(targetId, reason);
+      // Cancelar enquanto toca: push data-only pára o toque/vibração no
+      // outro telemóvel e mostra "Chamada terminada" (app fechada).
+      if (["calling", "ringing"].includes(statusRef.current.type)) {
+        void apiAuthHeaders().then((headers) =>
+          fetch(getApiUrl("/api/community/notify"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...headers },
+            body: JSON.stringify({
+              targetUserId: targetId,
+              kind: "call-ended",
+              url: `/comunidade?seccao=mensagens&pessoa=${user.id}`,
+            }),
+          }),
+        ).catch(() => undefined);
+      }
       const status = reason === "REJECTED" ? "rejected" : "ended";
       void (supabase as any)
         .from("active_calls")
@@ -255,33 +272,41 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const startRingingRef = useRef(startRinging);
   useEffect(() => { startRingingRef.current = startRinging; }, [startRinging]);
 
+  // Registo da chamada DENTRO da conversa (cartão bonito nas mensagens):
+  // quem ligou, atendida/perdida/recusada, duração e hora. Guardado
+  // local neste dispositivo (cada lado guarda o seu ao terminar).
   const saveCallLog = useCallback(
     async (receiverId: string, duration: number, type: "missed" | "rejected" | "ended") => {
       if (!user || !receiverId) return;
-
-      let content = "";
-      if (type === "ended") {
-        const minutes = Math.floor(duration / 60);
-        const seconds = duration % 60;
-        const durationStr = `${minutes}:${seconds.toString().padStart(2, "0")}`;
-        content = `Chamada de voz terminada (${durationStr})`;
-      } else if (type === "missed") {
-        content = "Chamada não atendida";
-      } else if (type === "rejected") {
-        content = "Chamada recusada";
-      }
-
-      await supabase.from("direct_messages").insert({
-        sender_id: user.id,
-        receiver_id: receiverId,
-        content,
-        type: "call_log",
-      });
-
-      qc.invalidateQueries({ queryKey: ["dm"] });
-      qc.invalidateQueries({ queryKey: ["recent_chats"] });
+      try {
+        const [{ getOrCreateDirectConversation }, { saveLocalMessage }] = await Promise.all([
+          import("@/lib/community"),
+          import("@/lib/community-local"),
+        ]);
+        const conversationId = String(await getOrCreateDirectConversation(user.id, receiverId));
+        if (!conversationId) return;
+        const callerId = callerIdRef.current || user.id;
+        const outcome = duration > 0 ? "atendida" : type === "rejected" ? "recusada" : "perdida";
+        const log = {
+          callerId,
+          callerName: callerId === user.id ? "Tu" : otherUserRef.current?.nome || "Sar Scan",
+          video: callVideoRef.current,
+          outcome,
+          durationSec: duration,
+          at: new Date().toISOString(),
+        };
+        await saveLocalMessage({
+          conversationId,
+          seq: -Math.floor(Date.now() / 1000),
+          senderId: callerId,
+          text: `__SAR_CALL_LOG__${JSON.stringify(log)}`,
+          createdAt: log.at,
+          mine: callerId === user.id,
+          deleted: false,
+        });
+      } catch { /* registo é best-effort, nunca bloqueia o fim da chamada */ }
     },
-    [user, qc],
+    [user],
   );
 
   const handleCallEnd = useCallback(
@@ -407,6 +432,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (opts?.name || opts?.avatarUrl) {
         setOtherUser({ id: targetId, nome: opts.name ?? null, avatar_url: opts.avatarUrl ?? null });
       }
+      callerIdRef.current = user.id;
       try {
         const wantVideo = !!opts?.video;
         setCallVideo(wantVideo);
@@ -436,9 +462,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           body: JSON.stringify({
             targetUserId: targetId,
             kind: "call",
-            title: "Chamada Sar Scan",
-            body: "Estão a ligar-te na Comunidade.",
-            url: "/comunidade",
+            video: !!opts?.video,
+            url: `/comunidade?seccao=mensagens&pessoa=${user.id}`,
           }),
         }).catch(() => {});
       } catch {
@@ -559,6 +584,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const startCallRef = useRef(startCall);
   const showNotificationRef = useRef(showNotification);
   const answerCallRef = useRef(answerCall);
+  const rejectCallRef = useRef(rejectCall);
+  const endCallRef = useRef(endCall);
 
   useEffect(() => {
     fetchOtherUserProfileRef.current = fetchOtherUserProfile;
@@ -567,6 +594,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     startCallRef.current = startCall;
     showNotificationRef.current = showNotification;
     answerCallRef.current = answerCall;
+    rejectCallRef.current = rejectCall;
+    endCallRef.current = endCall;
   }, [
     fetchOtherUserProfile,
     startVibration,
@@ -634,6 +663,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (payload.eventType === "INSERT") {
             const newRow = payload.new;
             if (newRow.receiver_id === user.id && currentStatus.type === "idle") {
+              callerIdRef.current = newRow.caller_id;
               fetchOtherUserProfileRef.current(newRow.caller_id);
               setOtherUser((cur) => cur ?? { id: newRow.caller_id, nome: null, avatar_url: null });
               setStatus({ type: "ringing" });
@@ -698,6 +728,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.log("Received call signal:", payload);
         const { type, from, peerId: senderPeerId, video: signalVideo } = payload;
         if (type === "CALL_REQUEST") {
+          callerIdRef.current = from;
           setCallVideo(!!signalVideo);
           callVideoRef.current = !!signalVideo;
         }
@@ -945,11 +976,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // chamada — limite honesto do browser; no APK o serviço mantém-na.
   useEffect(() => {
     const inCall = status.type === "calling" || status.type === "ringing" || status.type === "connected";
-    const plugin = (window as unknown as { Capacitor?: { Plugins?: Record<string, { start?: (o: object) => Promise<unknown>; stop?: () => Promise<unknown> }> } })
-      .Capacitor?.Plugins?.CallService;
+    const plugin = nativeCallPlugin();
     let wake: { release: () => Promise<void> } | null = null;
     if (inCall) {
-      void plugin?.start?.({ title: otherUser?.nome || "Chamada Sar Scan", ringing: status.type === "ringing" }).catch(() => undefined);
+      void plugin?.start?.({ title: otherUser?.nome || "Chamada Sar Scan", fromId: otherUser?.id, ringing: status.type === "ringing", video: callVideoRef.current, muted }).catch(() => undefined);
       void (navigator as Navigator & { wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> } })
         .wakeLock?.request("screen").then((w) => { wake = w; }).catch(() => undefined);
     } else {
@@ -957,12 +987,45 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     return () => { void wake?.release().catch(() => undefined); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.type]);
+  }, [status.type, muted]);
 
   useEffect(() => {
     if (localVideoRef.current && localStream) localVideoRef.current.srcObject = localStream;
     if (remoteVideoRef.current && remoteStream) remoteVideoRef.current.srcObject = remoteStream;
   }, [localStream, remoteStream, minimized, status.type]);
+
+  // Botões da notificação nativa Android (Atender/Recusar/Mutar/Desligar)
+  // + ações enfileiradas com a app fechada ao abrir.
+  useEffect(() => {
+    const handle = (a: NativeAction) => {
+      if (a.type === "answer") {
+        // Espera a chamada a tocar restaurar (active_calls/PeerJS) e atende.
+        let tries = 0;
+        const tryAnswer = () => {
+          if (statusRef.current.type === "ringing") void answerCallRef.current();
+          else if (tries++ < 20) setTimeout(tryAnswer, 500);
+        };
+        tryAnswer();
+      } else if (a.type === "decline") rejectCallRef.current();
+      else if (a.type === "end") endCallRef.current();
+      else if (a.type === "mute") {
+        setMuted((cur) => {
+          const next = !cur;
+          localStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = !next; });
+          return next;
+        });
+      } else if (a.type === "callEnded") {
+        if (["ringing", "calling"].includes(statusRef.current.type) && a.fromId)
+          handleCallEndRef.current(a.fromId, true, "ENDED");
+      }
+    };
+    const off = onNativeAction(handle);
+    void consumeNativeActions().then((actions) =>
+      actions.filter((a) => ["answer", "decline", "end", "mute", "callEnded"].includes(a.type)).forEach(handle),
+    );
+    return off;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const isCalling = status.type !== "idle";
 

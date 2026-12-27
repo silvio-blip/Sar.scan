@@ -48,6 +48,10 @@ export async function sendFcmPush(opts: {
   type?: PushType;
   url?: string;
   data?: Record<string, string>;
+  /** Chamada/mensagem: só dados, sem notification payload — quem mostra
+   * é o serviço nativo Android (botões Atender/Recusar, Responder...).
+   * Com notification payload o sistema mostrava genérico sem ações. */
+  dataOnly?: boolean;
 }): Promise<{ success: boolean; configured: boolean; error?: string }> {
   const sa = await serviceAccount();
   if (!sa) return { success: false, configured: false, error: "FIREBASE_SERVICE_ACCOUNT_JSON em falta na BD privada (private.ai_provider_keys)" };
@@ -67,7 +71,7 @@ export async function sendFcmPush(opts: {
         body: JSON.stringify({
           message: {
             token: opts.token,
-            notification: { title: opts.title, body: opts.body, image: icon },
+            ...(opts.dataOnly ? {} : { notification: { title: opts.title, body: opts.body, image: icon } }),
             data: {
               ...(opts.data ?? {}),
               type,
@@ -77,17 +81,19 @@ export async function sendFcmPush(opts: {
             },
             android: {
               priority: "HIGH",
-              ttl: "3600s",
-              notification: {
-                channel_id: "sar_push",
-                icon: "ic_stat_droplet",
-                color: "#10b981",
-                sound: "default",
-                visibility: "PUBLIC",
-                notification_priority: "PRIORITY_MAX",
-                default_vibrate_timings: true,
-                image: icon,
-              },
+              ttl: opts.dataOnly ? "60s" : "3600s",
+              ...(opts.dataOnly ? { collapse_key: String(opts.data?.kind || type) } : {
+                notification: {
+                  channel_id: "sar_push",
+                  icon: "ic_stat_droplet",
+                  color: "#10b981",
+                  sound: "default",
+                  visibility: "PUBLIC",
+                  notification_priority: "PRIORITY_MAX",
+                  default_vibrate_timings: true,
+                  image: icon,
+                },
+              }),
             },
             apns: {
               headers: { "apns-priority": "10", "apns-push-type": "alert" },

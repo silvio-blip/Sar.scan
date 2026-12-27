@@ -149,6 +149,18 @@ export async function registerPush(userId: string): Promise<boolean> {
       });
     }
     registeredFor = userId;
+    // Sessão guardada no nativo: Recusar/Desligar/Visto sinalizam o
+    // outro telemóvel sem abrir a app (PATCH active_calls/membros).
+    void (async () => {
+      const { data } = await supabase.auth.getSession();
+      const { nativeCallPlugin } = await import("@/lib/native-call");
+      await nativeCallPlugin()?.setSession?.({
+        url: import.meta.env.VITE_SUPABASE_URL || "https://qqrynovbilducybxmlcj.supabase.co",
+        anonKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || "",
+        accessToken: data.session?.access_token || "",
+        userId,
+      }).catch(() => undefined);
+    })();
     await PushNotifications.register();
     // Ao voltar à app instalada, re-regista: apanha permissão concedida
     // nas definições e rotação de token sem precisar de novo login.

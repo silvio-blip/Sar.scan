@@ -14,6 +14,9 @@ import {
   Footprints,
   Lock,
   MapPin,
+  PhoneMissed,
+  PhoneIncoming,
+  PhoneOutgoing,
   MessageCircle,
   Phone,
   Plus,
@@ -635,6 +638,19 @@ function toMsg(raw: unknown, myId: string): LocalMsg | null {
 }
 
 const LOC_PREFIX = "SARLOC:";
+const CALL_LOG_PREFIX = "__SAR_CALL_LOG__";
+type CallLog = { callerId: string; callerName: string; video: boolean;
+  outcome: "atendida" | "perdida" | "recusada"; durationSec: number; at: string };
+function parseCallLog(text: string): CallLog | null {
+  if (!text.startsWith(CALL_LOG_PREFIX)) return null;
+  try { return JSON.parse(text.slice(CALL_LOG_PREFIX.length)) as CallLog; }
+  catch { return null; }
+}
+function fmtDuration(sec: number): string {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+    : `${m}:${String(s).padStart(2, "0")}`;
+}
 function parseLocation(text: string): { lat: number; lng: number } | null {
   if (!text.startsWith(LOC_PREFIX)) return null;
   const [lat, lng] = text.slice(LOC_PREFIX.length).split(",").map(Number);
@@ -1088,7 +1104,39 @@ export function MessagesPanel({
                 Ainda sem mensagens. Diz olá a {active.name.split(" ")[0]}.
               </p>
             )}
-            {msgs.map((m) => (
+            {msgs.map((m) => {
+              const log = !m.deleted ? parseCallLog(m.text) : null;
+              if (log) {
+                const mine = log.callerId === myId;
+                const Icon = log.outcome === "perdida" ? PhoneMissed
+                  : mine ? PhoneOutgoing : PhoneIncoming;
+                const label = log.outcome === "atendida"
+                  ? `Chamada ${log.video ? "de vídeo" : "de voz"} atendida`
+                  : log.outcome === "recusada" ? "Chamada recusada" : "Chamada perdida";
+                return (
+                  <div key={m.seq} className="flex justify-center">
+                    <div className="flex items-center gap-3 rounded-[22px] bg-black/[0.05] px-4 py-3">
+                      <span className={`flex size-10 shrink-0 items-center justify-center rounded-full ${
+                        log.outcome === "atendida" ? "bg-[#dcfce7] text-[#166534]" : "bg-[#fee2e2] text-[#b91c1c]"}`}>
+                        <Icon className="size-5" strokeWidth={1.8} />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[14px] font-bold leading-tight text-black">{label}</span>
+                        <span className="block text-[12px] leading-tight text-black/50">
+                          {mine ? "Ligaste tu" : `${log.callerName} ligou`}
+                          {log.durationSec > 0 ? ` · ${fmtDuration(log.durationSec)}` : ""}
+                          {" · "}{new Date(m.ts).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      </span>
+                      <button aria-label="Ligar outra vez" onClick={() => onCall(active, log.video)}
+                        className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-black text-[#4ade80]">
+                        {log.video ? <Video className="size-4" strokeWidth={1.8} /> : <Phone className="size-4" strokeWidth={1.8} />}
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+              return (
               <div key={m.seq} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
                 <button
                   onClick={() => setMenuFor(m)}
@@ -1125,7 +1173,8 @@ export function MessagesPanel({
                   </span>
                 </button>
               </div>
-            ))}
+              );
+            })}
             <div ref={bottomRef} />
           </div>
           {/* Input colado à parte inferior, largura 100% (Zerox). */}

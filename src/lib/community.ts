@@ -1033,7 +1033,7 @@ export async function sendMessage(
         fetch(getApiUrl("/api/community/notify"), {
           method: "POST",
           headers: { "Content-Type": "application/json", ...headers },
-          body: JSON.stringify({ targetUserId, kind: "message", url: "/comunidade" }),
+          body: JSON.stringify({ targetUserId, kind: "message", url: "/comunidade", conversationId, seq }),
         }),
       )
       .catch(() => undefined);
@@ -2109,4 +2109,33 @@ export function subscribeCallSignals(
     void db.removeChannel(activeCallsChannel);
     void db.removeChannel(signalsChannel);
   };
+}
+
+/** Responder direto da notificação nativa: membros da conversa + envio
+ * E2E normal (encripta neste dispositivo, como qualquer mensagem). */
+export async function replyToConversation(
+  myId: string,
+  conversationId: string,
+  text: string,
+): Promise<void> {
+  const { data } = await db
+    .from("conversation_members")
+    .select("user_id")
+    .eq("conversation_id", conversationId);
+  const memberIds = (data ?? []).map((r: Row) => String(r.user_id));
+  if (!memberIds.includes(myId)) memberIds.push(myId);
+  await sendMessage(myId, conversationId, memberIds, text);
+}
+
+/** Marcar como visto da notificação: lê o last_seq atual e marca lida. */
+export async function markSeenByConversation(
+  myId: string,
+  conversationId: string,
+): Promise<void> {
+  const { data } = await db
+    .from("conversations")
+    .select("last_seq")
+    .eq("id", conversationId)
+    .maybeSingle();
+  await markConversationRead(myId, conversationId, Number(data?.last_seq ?? 0));
 }

@@ -156,7 +156,12 @@ export async function saveLocalMessage(message: LocalMessage): Promise<LocalMess
       conversationId: toSave.conversationId,
       lastSeq: toSave.seq,
       lastMessageAt: toSave.createdAt,
-      lastMessagePreview: toSave.deleted ? null : toSave.text.slice(0, 120),
+      lastMessagePreview: toSave.deleted ? null
+        : toSave.text.startsWith("__SAR_CALL_LOG__")
+          ? (() => { try { const l = JSON.parse(toSave.text.slice(16));
+              return `📞 Chamada ${l.outcome}${l.durationSec ? ` · ${Math.floor(l.durationSec/60)}:${String(l.durationSec%60).padStart(2,"0")}` : ""}`;
+            } catch { return "📞 Chamada"; } })()
+          : toSave.text.slice(0, 120),
     });
   }
   return toSave;

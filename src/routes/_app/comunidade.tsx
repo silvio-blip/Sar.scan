@@ -41,10 +41,13 @@ type Tab = "mapa" | "amigos" | "mensagens" | "corridas";
 // _app.tsx) e esta página leem/escrevem o mesmo sítio, sem estado duplicado.
 export const Route = createFileRoute("/_app/comunidade")({
   component: ComunidadePage,
-  validateSearch: (search: Record<string, unknown>): { seccao: Tab } => ({
+  validateSearch: (search: Record<string, unknown>): { seccao: Tab; pessoa?: string; conversa?: string } => ({
     seccao: (["mapa", "amigos", "mensagens", "corridas"] as Tab[]).includes(search.seccao as Tab)
       ? (search.seccao as Tab)
       : "mapa",
+    // Tocar notificação (mensagem/chamada) abre a conversa/perfil exato.
+    pessoa: typeof search.pessoa === "string" ? search.pessoa : undefined,
+    conversa: typeof search.conversa === "string" ? search.conversa : undefined,
   }),
 });
 const PRIVACY_KEY = "sar-community-privacy-v1";
@@ -62,7 +65,7 @@ function loadPrivacy(): PrivacySettings {
 function ComunidadePage() {
   const { user, profile, loading } = useAuth();
   const { startCall } = useCall();
-  const { seccao: tab } = Route.useSearch();
+  const { seccao: tab, pessoa: pessoaParam } = Route.useSearch();
   const navigate = useNavigate();
   const setTab = useCallback(
     (next: Tab) => void navigate({ to: "/comunidade", search: { seccao: next }, replace: true }),
@@ -78,6 +81,18 @@ function ComunidadePage() {
   const [currentPos, setCurrentPos] = useState<{ lat: number; lng: number } | null>(null);
   const [routeRequest, setRouteRequest] = useState<{ lat: number; lng: number; label: string; nonce: number } | null>(null);
   const ensuredForRef = useRef<string | null>(null);
+  const openedPessoaRef = useRef<string | null>(null);
+  // Notificação tocada: abre logo a conversa exata do remetente/quem ligou.
+  useEffect(() => {
+    if (!pessoaParam || !myId || openedPessoaRef.current === pessoaParam) return;
+    openedPessoaRef.current = pessoaParam;
+    void (async () => {
+      const { listPeopleByIds } = await import("@/lib/community");
+      const people = await listPeopleByIds([pessoaParam]).catch(() => []);
+      const person = people.map(toPerson).find(Boolean);
+      if (person) setOpenWith(person);
+    })();
+  }, [pessoaParam, myId]);
 
   const myId = user?.id ?? "";
   const myName = profile?.nome || profile?.email || "Eu";
