@@ -82,7 +82,7 @@ function RootComponent() {
           {/* Notificação interna: bolha Liquid Glass a sair do topo, só faixa superior. */}
           <PwaInstall />
           <PushBanner />
-          <GlassToaster side="top" align="center" offset={10} labels={{ less: "Mostrar menos", clear: "Limpar" }} className="sar-toast-veil w-[min(26rem,calc(100vw-1.25rem))]" />
+          <GlassToaster gather={false} side="top" align="center" offset={10} labels={{ less: "Mostrar menos", clear: "Limpar" }} className="sar-toast-veil w-[min(26rem,calc(100vw-1.25rem))]" />
         </CallProvider>
       </AuthProvider>
     </QueryClientProvider>

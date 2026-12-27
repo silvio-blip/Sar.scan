@@ -22,38 +22,33 @@ function convert(opts?: ToastOptions) {
   };
 }
 
-// Comunidade (Zerox): a bolha Liquid Glass sobre o mapa WebGL desenhava
-// objetos brancos (snapshot do fundo falha) e sem tremor. Aqui: pill
-// sólida + tremor da tela (transform) + vibração real do telemóvel.
-function communityToast(message: string, kind: string) {
+// Bolha Liquid Glass da biblioteca + tela inteira a tremer/vibrar
+// (Zerox, global): o gather da biblioteca pintava um círculo branco
+// (snapshot DOM falha com vídeo/canvas/transforms) em vez da vibração.
+// gather={false} no GlassToaster mata o círculo; o tremor é transform
+// da página inteira + vibração real, sincronizado com a bolha.
+function shakeScreen(kind: string) {
   try { navigator.vibrate?.(kind === "error" ? [60, 40, 60] : [35, 45, 35]); } catch { /* sem vibração */ }
-  const el = document.createElement("div");
-  el.textContent = message;
-  el.setAttribute("role", "status");
-  el.style.cssText = "position:fixed;left:50%;top:calc(max(12px,env(safe-area-inset-top,12px)) + 8px);transform:translateX(-50%);z-index:120;max-width:min(92vw,460px);background:#000;color:#fff;border:1px solid rgba(74,222,128,.55);border-radius:9999px;padding:11px 18px;font:600 14px system-ui;text-align:center;box-shadow:0 16px 40px rgba(0,0,0,.4)";
-  document.body.appendChild(el);
+  const el = document.querySelector("main") ?? document.body;
   el.animate(
-    [{ transform: "translateX(-50%) translateY(-14px) scale(.94)", opacity: 0 },
-     { transform: "translateX(calc(-50% - 5px)) translateY(2px) scale(1.02)", opacity: 1, offset: 0.35 },
-     { transform: "translateX(calc(-50% + 5px)) translateY(0)", offset: 0.55 },
-     { transform: "translateX(calc(-50% - 3px))", offset: 0.72 },
-     { transform: "translateX(-50%)", opacity: 1 }],
-    { duration: 520, easing: "cubic-bezier(.2,1.4,.3,1)" },
+    [{ transform: "translate3d(0,0,0) scale(1)" },
+     { transform: "translate3d(-5px,2px,0) scale(.995)", offset: 0.18 },
+     { transform: "translate3d(5px,-2px,0) scale(1.004)", offset: 0.38 },
+     { transform: "translate3d(-4px,1px,0)", offset: 0.58 },
+     { transform: "translate3d(3px,-1px,0)", offset: 0.76 },
+     { transform: "translate3d(0,0,0) scale(1)" }],
+    { duration: 560, easing: "cubic-bezier(.2,1.3,.3,1)" },
   );
-  document.body.animate(
-    [{ transform: "translateX(0)" }, { transform: "translateX(-4px)" }, { transform: "translateX(4px)" }, { transform: "translateX(-2px)" }, { transform: "translateX(0)" }],
-    { duration: 320, easing: "ease-out" },
-  );
-  setTimeout(() => { el.animate([{ opacity: 1 }, { opacity: 0, transform: "translateX(-50%) translateY(-8px)" }], { duration: 240 }).onfinish = () => el.remove(); }, 3400);
 }
-const inCommunity = () => typeof location !== "undefined" && location.pathname.startsWith("/comunidade");
-const base = (message: string, opts?: ToastOptions) =>
-  inCommunity() ? communityToast(message, "info") : (glassToast as (m: string, o?: unknown) => unknown)(message, convert(opts));
+const base = (message: string, opts?: ToastOptions) => {
+  shakeScreen("info");
+  return (glassToast as (m: string, o?: unknown) => unknown)(message, convert(opts));
+};
 
 export const toast = Object.assign(base, {
-  success: (m: string, o?: ToastOptions) => inCommunity() ? communityToast(m, "success") : glassToast.success(m, convert(o) as never),
-  error: (m: string, o?: ToastOptions) => inCommunity() ? communityToast(m, "error") : glassToast.error(m, convert(o) as never),
-  info: (m: string, o?: ToastOptions) => inCommunity() ? communityToast(m, "info") : glassToast.info(m, convert(o) as never),
+  success: (m: string, o?: ToastOptions) => { shakeScreen("success"); return glassToast.success(m, convert(o) as never); },
+  error: (m: string, o?: ToastOptions) => { shakeScreen("error"); return glassToast.error(m, convert(o) as never); },
+  info: (m: string, o?: ToastOptions) => { shakeScreen("info"); return glassToast.info(m, convert(o) as never); },
   warning: (m: string, o?: ToastOptions) =>
     (glassToast as { warning?: typeof glassToast.info }).warning?.(m, convert(o) as never) ??
     glassToast.info(m, convert(o) as never),
