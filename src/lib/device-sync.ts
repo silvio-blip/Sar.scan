@@ -16,6 +16,9 @@
 // acabou) — no browser, NFC só LÊ o código da app instalada. Dito na
 // interface, sem fingir que "Aproximar" no browser envia alguma coisa.
 import type Peer from "peerjs";
+import { isNativeApp } from "./native-app";
+
+export { isNativeApp };
 import type { DataConnection } from "peerjs";
 import {
   listLocalConversations,
@@ -342,13 +345,7 @@ export function nfcAvailable(): boolean {
   return typeof window !== "undefined" && "NDEFReader" in window;
 }
 
-/** Estamos dentro da app instalada (APK)? Aí o NFC é nativo (HCE/leitor). */
-export function isNativeApp(): boolean {
-  const cap = (window as unknown as {
-    Capacitor?: { isNativePlatform?: () => boolean };
-  }).Capacitor;
-  return Boolean(cap?.isNativePlatform?.());
-}
+/** Estamos dentro da app instalada (APK)? Deteção única em native-app.ts. */
 
 type NdefRecord = {
   recordType?: string;

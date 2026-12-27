@@ -3,7 +3,7 @@
 // Canal Android de importância máxima + prioridade alta no servidor =
 // acorda o dispositivo com a app fechada, como uma chamada. Na web/PWA
 // quem mostra é o service worker (public/sw.js, evento push).
-import { Capacitor } from "@capacitor/core";
+import { isNativeApp } from "./native-app";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { supabase } from "@/integrations/supabase/client";
 import { apiAuthHeaders } from "./api-auth";
@@ -106,7 +106,7 @@ async function registerWebPush(): Promise<boolean> {
 }
 
 export async function registerPush(userId: string): Promise<boolean> {
-  if (!Capacitor.isNativePlatform()) return registerWebPush();
+  if (!isNativeApp()) return registerWebPush();
   try {
     let perm = await PushNotifications.checkPermissions();
     if (perm.receive !== "granted") perm = await PushNotifications.requestPermissions();

@@ -12,7 +12,7 @@ import {
   Smartphone,
   Info,
 } from "lucide-react";
-import { Capacitor } from "@capacitor/core";
+import { isNativeApp } from "@/lib/native-app";
 import { LocalNotifications } from "@capacitor/local-notifications";
 
 // Na web o @capacitor/core também define window.Capacitor (plataforma
@@ -20,9 +20,9 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 // navegador e chamava a implementação web do LocalNotifications, que
 // rebenta ("B.bind is not a function") nos métodos não implementados.
 // Só a plataforma nativa pode chamar o plugin.
-function isNativePlatform(): boolean {
+function isNativeApp(): boolean {
   try {
-    return Capacitor.isNativePlatform();
+    return isNativeApp();
   } catch {
     return false;
   }
@@ -89,7 +89,7 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
   }, [active, times, userId]);
 
   const syncNativeNotifications = async (isReminderActive: boolean, scheduleTimes: string[]) => {
-    if (!isNativePlatform()) return;
+    if (!isNativeApp()) return;
     if (!Array.isArray(scheduleTimes)) scheduleTimes = [];
 
     try {
@@ -224,7 +224,7 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
 
     // 1. Native Offline Local reminder test fallback (só nativo; na web
     // o plugin não existe e o teste segue só pelo push FCM abaixo)
-    if (isNativePlatform()) {
+    if (isNativeApp()) {
       try {
         await LocalNotifications.schedule({
           notifications: [

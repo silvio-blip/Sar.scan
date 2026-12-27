@@ -9,67 +9,41 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as TermosRouteImport } from './routes/termos'
-import { Route as SignupRouteImport } from './routes/signup'
-import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as PoliticaRouteImport } from './routes/politica'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
-import { Route as DireitosPrivacidadeRouteImport } from './routes/direitos-privacidade'
-import { Route as AdminRouteImport } from './routes/admin'
-import { Route as AppRouteImport } from './routes/_app'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AppScannerRouteImport } from './routes/_app/scanner'
-import { Route as AppScanRouteImport } from './routes/_app/scan'
-import { Route as AppPremiumRouteImport } from './routes/_app/premium'
-import { Route as AppDiarioRouteImport } from './routes/_app/diario'
-import { Route as AppComunidadeRouteImport } from './routes/_app/comunidade'
-import { Route as AppChatRouteImport } from './routes/_app/chat'
+import { Route as AppRouteImport } from './routes/_app'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as DireitosPrivacidadeRouteImport } from './routes/direitos-privacidade'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as PoliticaRouteImport } from './routes/politica'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SignupRouteImport } from './routes/signup'
+import { Route as TermosRouteImport } from './routes/termos'
 import { Route as AppBuscarRouteImport } from './routes/_app/buscar'
+import { Route as AppChatRouteImport } from './routes/_app/chat'
+import { Route as AppComunidadeRouteImport } from './routes/_app/comunidade'
+import { Route as AppDiarioRouteImport } from './routes/_app/diario'
+import { Route as AppPremiumRouteImport } from './routes/_app/premium'
+import { Route as AppScanRouteImport } from './routes/_app/scan'
+import { Route as AppScannerRouteImport } from './routes/_app/scanner'
 import { Route as AppPerfilIndexRouteImport } from './routes/_app/perfil/index'
-import { Route as AppPerfilRecompensasRouteImport } from './routes/_app/perfil/recompensas'
-import { Route as AppPerfilObjetivoRouteImport } from './routes/_app/perfil/objetivo'
-import { Route as AppPerfilMetasRouteImport } from './routes/_app/perfil/metas'
-import { Route as AppPerfilExcluirContaRouteImport } from './routes/_app/perfil/excluir-conta'
-import { Route as AppPerfilEditarRouteImport } from './routes/_app/perfil/editar'
-import { Route as AppPerfilDadosFisicosRouteImport } from './routes/_app/perfil/dados-fisicos'
-import { Route as AppPerfilCalibracaoMaoRouteImport } from './routes/_app/perfil/calibracao-mao'
-import { Route as AppPerfilAssinaturaRouteImport } from './routes/_app/perfil/assinatura'
 import { Route as AppPerfilAlterarSenhaRouteImport } from './routes/_app/perfil/alterar-senha'
+import { Route as AppPerfilAssinaturaRouteImport } from './routes/_app/perfil/assinatura'
+import { Route as AppPerfilCalibracaoMaoRouteImport } from './routes/_app/perfil/calibracao-mao'
+import { Route as AppPerfilDadosFisicosRouteImport } from './routes/_app/perfil/dados-fisicos'
+import { Route as AppPerfilEditarRouteImport } from './routes/_app/perfil/editar'
+import { Route as AppPerfilExcluirContaRouteImport } from './routes/_app/perfil/excluir-conta'
+import { Route as AppPerfilMetasRouteImport } from './routes/_app/perfil/metas'
+import { Route as AppPerfilObjetivoRouteImport } from './routes/_app/perfil/objetivo'
+import { Route as AppPerfilRecompensasRouteImport } from './routes/_app/perfil/recompensas'
 
-const TermosRoute = TermosRouteImport.update({
-  id: '/termos',
-  path: '/termos',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SignupRoute = SignupRouteImport.update({
-  id: '/signup',
-  path: '/signup',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ResetPasswordRoute = ResetPasswordRouteImport.update({
-  id: '/reset-password',
-  path: '/reset-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PoliticaRoute = PoliticaRouteImport.update({
-  id: '/politica',
-  path: '/politica',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
-  id: '/forgot-password',
-  path: '/forgot-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DireitosPrivacidadeRoute = DireitosPrivacidadeRouteImport.update({
-  id: '/direitos-privacidade',
-  path: '/direitos-privacidade',
+const AppRoute = AppRouteImport.update({
+  id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -77,38 +51,44 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppRoute = AppRouteImport.update({
-  id: '/_app',
+const DireitosPrivacidadeRoute = DireitosPrivacidadeRouteImport.update({
+  id: '/direitos-privacidade',
+  path: '/direitos-privacidade',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppScannerRoute = AppScannerRouteImport.update({
-  id: '/scanner',
-  path: '/scanner',
-  getParentRoute: () => AppRoute,
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const AppScanRoute = AppScanRouteImport.update({
-  id: '/scan',
-  path: '/scan',
-  getParentRoute: () => AppRoute,
+const PoliticaRoute = PoliticaRouteImport.update({
+  id: '/politica',
+  path: '/politica',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const AppPremiumRoute = AppPremiumRouteImport.update({
-  id: '/premium',
-  path: '/premium',
-  getParentRoute: () => AppRoute,
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const AppDiarioRoute = AppDiarioRouteImport.update({
-  id: '/diario',
-  path: '/diario',
-  getParentRoute: () => AppRoute,
+const SignupRoute = SignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const AppComunidadeRoute = AppComunidadeRouteImport.update({
-  id: '/comunidade',
-  path: '/comunidade',
+const TermosRoute = TermosRouteImport.update({
+  id: '/termos',
+  path: '/termos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppBuscarRoute = AppBuscarRouteImport.update({
+  id: '/buscar',
+  path: '/buscar',
   getParentRoute: () => AppRoute,
 } as any)
 const AppChatRoute = AppChatRouteImport.update({
@@ -116,9 +96,29 @@ const AppChatRoute = AppChatRouteImport.update({
   path: '/chat',
   getParentRoute: () => AppRoute,
 } as any)
-const AppBuscarRoute = AppBuscarRouteImport.update({
-  id: '/buscar',
-  path: '/buscar',
+const AppComunidadeRoute = AppComunidadeRouteImport.update({
+  id: '/comunidade',
+  path: '/comunidade',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDiarioRoute = AppDiarioRouteImport.update({
+  id: '/diario',
+  path: '/diario',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPremiumRoute = AppPremiumRouteImport.update({
+  id: '/premium',
+  path: '/premium',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppScanRoute = AppScanRouteImport.update({
+  id: '/scan',
+  path: '/scan',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppScannerRoute = AppScannerRouteImport.update({
+  id: '/scanner',
+  path: '/scanner',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPerfilIndexRoute = AppPerfilIndexRouteImport.update({
@@ -126,39 +126,9 @@ const AppPerfilIndexRoute = AppPerfilIndexRouteImport.update({
   path: '/perfil/',
   getParentRoute: () => AppRoute,
 } as any)
-const AppPerfilRecompensasRoute = AppPerfilRecompensasRouteImport.update({
-  id: '/perfil/recompensas',
-  path: '/perfil/recompensas',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPerfilObjetivoRoute = AppPerfilObjetivoRouteImport.update({
-  id: '/perfil/objetivo',
-  path: '/perfil/objetivo',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPerfilMetasRoute = AppPerfilMetasRouteImport.update({
-  id: '/perfil/metas',
-  path: '/perfil/metas',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPerfilExcluirContaRoute = AppPerfilExcluirContaRouteImport.update({
-  id: '/perfil/excluir-conta',
-  path: '/perfil/excluir-conta',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPerfilEditarRoute = AppPerfilEditarRouteImport.update({
-  id: '/perfil/editar',
-  path: '/perfil/editar',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPerfilDadosFisicosRoute = AppPerfilDadosFisicosRouteImport.update({
-  id: '/perfil/dados-fisicos',
-  path: '/perfil/dados-fisicos',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPerfilCalibracaoMaoRoute = AppPerfilCalibracaoMaoRouteImport.update({
-  id: '/perfil/calibracao-mao',
-  path: '/perfil/calibracao-mao',
+const AppPerfilAlterarSenhaRoute = AppPerfilAlterarSenhaRouteImport.update({
+  id: '/perfil/alterar-senha',
+  path: '/perfil/alterar-senha',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPerfilAssinaturaRoute = AppPerfilAssinaturaRouteImport.update({
@@ -166,9 +136,39 @@ const AppPerfilAssinaturaRoute = AppPerfilAssinaturaRouteImport.update({
   path: '/perfil/assinatura',
   getParentRoute: () => AppRoute,
 } as any)
-const AppPerfilAlterarSenhaRoute = AppPerfilAlterarSenhaRouteImport.update({
-  id: '/perfil/alterar-senha',
-  path: '/perfil/alterar-senha',
+const AppPerfilCalibracaoMaoRoute = AppPerfilCalibracaoMaoRouteImport.update({
+  id: '/perfil/calibracao-mao',
+  path: '/perfil/calibracao-mao',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPerfilDadosFisicosRoute = AppPerfilDadosFisicosRouteImport.update({
+  id: '/perfil/dados-fisicos',
+  path: '/perfil/dados-fisicos',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPerfilEditarRoute = AppPerfilEditarRouteImport.update({
+  id: '/perfil/editar',
+  path: '/perfil/editar',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPerfilExcluirContaRoute = AppPerfilExcluirContaRouteImport.update({
+  id: '/perfil/excluir-conta',
+  path: '/perfil/excluir-conta',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPerfilMetasRoute = AppPerfilMetasRouteImport.update({
+  id: '/perfil/metas',
+  path: '/perfil/metas',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPerfilObjetivoRoute = AppPerfilObjetivoRouteImport.update({
+  id: '/perfil/objetivo',
+  path: '/perfil/objetivo',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPerfilRecompensasRoute = AppPerfilRecompensasRouteImport.update({
+  id: '/perfil/recompensas',
+  path: '/perfil/recompensas',
   getParentRoute: () => AppRoute,
 } as any)
 
@@ -361,60 +361,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/termos': {
-      id: '/termos'
-      path: '/termos'
-      fullPath: '/termos'
-      preLoaderRoute: typeof TermosRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/signup': {
-      id: '/signup'
-      path: '/signup'
-      fullPath: '/signup'
-      preLoaderRoute: typeof SignupRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/reset-password': {
-      id: '/reset-password'
-      path: '/reset-password'
-      fullPath: '/reset-password'
-      preLoaderRoute: typeof ResetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/politica': {
-      id: '/politica'
-      path: '/politica'
-      fullPath: '/politica'
-      preLoaderRoute: typeof PoliticaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/forgot-password': {
-      id: '/forgot-password'
-      path: '/forgot-password'
-      fullPath: '/forgot-password'
-      preLoaderRoute: typeof ForgotPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/direitos-privacidade': {
-      id: '/direitos-privacidade'
-      path: '/direitos-privacidade'
-      fullPath: '/direitos-privacidade'
-      preLoaderRoute: typeof DireitosPrivacidadeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin': {
-      id: '/admin'
-      path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof AdminRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app': {
@@ -424,46 +375,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/scanner': {
-      id: '/_app/scanner'
-      path: '/scanner'
-      fullPath: '/scanner'
-      preLoaderRoute: typeof AppScannerRouteImport
-      parentRoute: typeof AppRoute
+    '/direitos-privacidade': {
+      id: '/direitos-privacidade'
+      path: '/direitos-privacidade'
+      fullPath: '/direitos-privacidade'
+      preLoaderRoute: typeof DireitosPrivacidadeRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/scan': {
-      id: '/_app/scan'
-      path: '/scan'
-      fullPath: '/scan'
-      preLoaderRoute: typeof AppScanRouteImport
-      parentRoute: typeof AppRoute
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/premium': {
-      id: '/_app/premium'
-      path: '/premium'
-      fullPath: '/premium'
-      preLoaderRoute: typeof AppPremiumRouteImport
-      parentRoute: typeof AppRoute
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/diario': {
-      id: '/_app/diario'
-      path: '/diario'
-      fullPath: '/diario'
-      preLoaderRoute: typeof AppDiarioRouteImport
-      parentRoute: typeof AppRoute
+    '/politica': {
+      id: '/politica'
+      path: '/politica'
+      fullPath: '/politica'
+      preLoaderRoute: typeof PoliticaRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/comunidade': {
-      id: '/_app/comunidade'
-      path: '/comunidade'
-      fullPath: '/comunidade'
-      preLoaderRoute: typeof AppComunidadeRouteImport
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/signup': {
+      id: '/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/termos': {
+      id: '/termos'
+      path: '/termos'
+      fullPath: '/termos'
+      preLoaderRoute: typeof TermosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/buscar': {
+      id: '/_app/buscar'
+      path: '/buscar'
+      fullPath: '/buscar'
+      preLoaderRoute: typeof AppBuscarRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/chat': {
@@ -473,11 +445,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppChatRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/buscar': {
-      id: '/_app/buscar'
-      path: '/buscar'
-      fullPath: '/buscar'
-      preLoaderRoute: typeof AppBuscarRouteImport
+    '/_app/comunidade': {
+      id: '/_app/comunidade'
+      path: '/comunidade'
+      fullPath: '/comunidade'
+      preLoaderRoute: typeof AppComunidadeRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/diario': {
+      id: '/_app/diario'
+      path: '/diario'
+      fullPath: '/diario'
+      preLoaderRoute: typeof AppDiarioRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/premium': {
+      id: '/_app/premium'
+      path: '/premium'
+      fullPath: '/premium'
+      preLoaderRoute: typeof AppPremiumRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/scan': {
+      id: '/_app/scan'
+      path: '/scan'
+      fullPath: '/scan'
+      preLoaderRoute: typeof AppScanRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/scanner': {
+      id: '/_app/scanner'
+      path: '/scanner'
+      fullPath: '/scanner'
+      preLoaderRoute: typeof AppScannerRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/perfil/': {
@@ -487,53 +487,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPerfilIndexRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/perfil/recompensas': {
-      id: '/_app/perfil/recompensas'
-      path: '/perfil/recompensas'
-      fullPath: '/perfil/recompensas'
-      preLoaderRoute: typeof AppPerfilRecompensasRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/perfil/objetivo': {
-      id: '/_app/perfil/objetivo'
-      path: '/perfil/objetivo'
-      fullPath: '/perfil/objetivo'
-      preLoaderRoute: typeof AppPerfilObjetivoRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/perfil/metas': {
-      id: '/_app/perfil/metas'
-      path: '/perfil/metas'
-      fullPath: '/perfil/metas'
-      preLoaderRoute: typeof AppPerfilMetasRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/perfil/excluir-conta': {
-      id: '/_app/perfil/excluir-conta'
-      path: '/perfil/excluir-conta'
-      fullPath: '/perfil/excluir-conta'
-      preLoaderRoute: typeof AppPerfilExcluirContaRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/perfil/editar': {
-      id: '/_app/perfil/editar'
-      path: '/perfil/editar'
-      fullPath: '/perfil/editar'
-      preLoaderRoute: typeof AppPerfilEditarRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/perfil/dados-fisicos': {
-      id: '/_app/perfil/dados-fisicos'
-      path: '/perfil/dados-fisicos'
-      fullPath: '/perfil/dados-fisicos'
-      preLoaderRoute: typeof AppPerfilDadosFisicosRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/perfil/calibracao-mao': {
-      id: '/_app/perfil/calibracao-mao'
-      path: '/perfil/calibracao-mao'
-      fullPath: '/perfil/calibracao-mao'
-      preLoaderRoute: typeof AppPerfilCalibracaoMaoRouteImport
+    '/_app/perfil/alterar-senha': {
+      id: '/_app/perfil/alterar-senha'
+      path: '/perfil/alterar-senha'
+      fullPath: '/perfil/alterar-senha'
+      preLoaderRoute: typeof AppPerfilAlterarSenhaRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/perfil/assinatura': {
@@ -543,11 +501,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPerfilAssinaturaRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/perfil/alterar-senha': {
-      id: '/_app/perfil/alterar-senha'
-      path: '/perfil/alterar-senha'
-      fullPath: '/perfil/alterar-senha'
-      preLoaderRoute: typeof AppPerfilAlterarSenhaRouteImport
+    '/_app/perfil/calibracao-mao': {
+      id: '/_app/perfil/calibracao-mao'
+      path: '/perfil/calibracao-mao'
+      fullPath: '/perfil/calibracao-mao'
+      preLoaderRoute: typeof AppPerfilCalibracaoMaoRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/perfil/dados-fisicos': {
+      id: '/_app/perfil/dados-fisicos'
+      path: '/perfil/dados-fisicos'
+      fullPath: '/perfil/dados-fisicos'
+      preLoaderRoute: typeof AppPerfilDadosFisicosRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/perfil/editar': {
+      id: '/_app/perfil/editar'
+      path: '/perfil/editar'
+      fullPath: '/perfil/editar'
+      preLoaderRoute: typeof AppPerfilEditarRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/perfil/excluir-conta': {
+      id: '/_app/perfil/excluir-conta'
+      path: '/perfil/excluir-conta'
+      fullPath: '/perfil/excluir-conta'
+      preLoaderRoute: typeof AppPerfilExcluirContaRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/perfil/metas': {
+      id: '/_app/perfil/metas'
+      path: '/perfil/metas'
+      fullPath: '/perfil/metas'
+      preLoaderRoute: typeof AppPerfilMetasRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/perfil/objetivo': {
+      id: '/_app/perfil/objetivo'
+      path: '/perfil/objetivo'
+      fullPath: '/perfil/objetivo'
+      preLoaderRoute: typeof AppPerfilObjetivoRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/perfil/recompensas': {
+      id: '/_app/perfil/recompensas'
+      path: '/perfil/recompensas'
+      fullPath: '/perfil/recompensas'
+      preLoaderRoute: typeof AppPerfilRecompensasRouteImport
       parentRoute: typeof AppRoute
     }
   }

@@ -1,3 +1,4 @@
+import { isNativeApp } from "@/lib/native-app";
 import {
   createFileRoute,
   Outlet,
@@ -329,7 +330,7 @@ function AppLayout() {
 
   useEffect(() => {
     let handle: any = null;
-    if (typeof window !== "undefined" && (window as any).Capacitor) {
+    if (isNativeApp()) {
       try {
         App.addListener("backButton", ({ canGoBack }: { canGoBack?: boolean }) => {
           if (canGoBack) {

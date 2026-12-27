@@ -11,6 +11,7 @@
 // nativo (modal de permissão esquisito em vez do pedido do sistema) e
 // stop() nunca parava o serviço a tocar/vibrar.
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import { isNativeApp } from "./native-app";
 
 export type NativeAction = {
   type: "answer" | "decline" | "end" | "mute" | "callEnded" | "reply" | "markSeen" | "openUrl";
@@ -35,7 +36,7 @@ type Plugin = {
 const CallService = registerPlugin<Plugin>("CallService");
 
 export function nativeCallPlugin(): Plugin | null {
-  if (typeof window === "undefined" || !Capacitor.isNativePlatform()) return null;
+  if (typeof window === "undefined" || !isNativeApp()) return null;
   return CallService;
 }
 

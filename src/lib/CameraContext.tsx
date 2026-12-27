@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import { isNativeApp } from "@/lib/native-app";
 import { toast } from "@/lib/toast";
 import { initAppNotifications } from "./notifications";
 
@@ -125,8 +126,7 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Devolve true se permissão concedida, false se negada, null web.
   const ensurePermissions = useCallback(async (): Promise<boolean | null> => {
     try {
-      const cap = typeof window !== "undefined" && (window as any).Capacitor;
-      if (cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) {
+      if (isNativeApp()) {
         if (!permissionCheckedRef.current) {
           permissionCheckedRef.current = true;
           await initAppNotifications().catch(() => {});

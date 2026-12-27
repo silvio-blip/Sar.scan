@@ -1,10 +1,10 @@
 import { LocalNotifications } from "@capacitor/local-notifications";
-import { Capacitor } from "@capacitor/core";
+import { isNativeApp } from "./native-app";
 
 // Só nativo: em PWA/web o plugin LocalNotifications não está implementado
 // e rebenta ("B.bind is not a function"). isInstalledApp() contava PWA
 // standalone como "instalado" e deixava passar esse caminho.
-const isNativeApp = () => Capacitor.isNativePlatform();
+// Deteção única em ./native-app.
 
 export async function initAppNotifications() {
   try {

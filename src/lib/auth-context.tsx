@@ -13,7 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 // google-play.functions (38KB + plugin de compras) fora do bundle inicial:
 // só entra por import dinâmico no nativo/quando sincroniza assinatura.
 import { getApiUrl } from "./utils";
-import { Capacitor } from "@capacitor/core";
+import { isNativeApp } from "@/lib/native-app";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { OAUTH_DEEP_LINK } from "./oauth";
@@ -702,7 +702,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Retorno do login social no app instalado (deep link OAuth).
   // Web não precisa disto: o Supabase deteta a sessão no URL.
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
+    if (!isNativeApp()) return;
 
     const handleUrl = async (url: string) => {
       if (!url.startsWith(OAUTH_DEEP_LINK)) return;
@@ -749,7 +749,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Automatic background price re-scanning (Google Play) & subscription status verification
   useEffect(() => {
-    if (Capacitor.isNativePlatform()) {
+    if (isNativeApp()) {
       import("./google-play.functions")
         .then((m) => m.syncGooglePlayPrices())
         .catch((e) => console.warn("[Auth] Background Play Store price scan:", e));

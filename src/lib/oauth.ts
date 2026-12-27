@@ -1,4 +1,4 @@
-import { Capacitor } from "@capacitor/core";
+import { isNativeApp } from "./native-app";
 import { supabase } from "@/integrations/supabase/client";
 
 // Google ZERO redirect (Zerox 2026-12-26): nunca sair da página/app.
@@ -20,7 +20,7 @@ const GOOGLE_CLIENT_ID =
   ((import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) ||
     (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID as string | undefined))?.trim() || "";
 
-export const googleWebAvailable = () => !Capacitor.isNativePlatform() && !!GOOGLE_CLIENT_ID;
+export const googleWebAvailable = () => !isNativeApp() && !!GOOGLE_CLIENT_ID;
 
 type PromptNotification = {
   isNotDisplayed: () => boolean;
@@ -161,6 +161,6 @@ export function signInWithProvider(provider: SocialProvider): Promise<SocialSign
 async function signInOnce(_provider: SocialProvider): Promise<SocialSignInResult> {
   // Só Google: web usa signInGoogleWebPrompt (modal FedCM na página);
   // aqui só APK, sem redirect de fallback — erro fica na página.
-  if (Capacitor.isNativePlatform()) return signInGoogleNative();
+  if (isNativeApp()) return signInGoogleNative();
   throw new Error("Google indisponível nesta página.");
 }

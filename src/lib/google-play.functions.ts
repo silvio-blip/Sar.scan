@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { getApiUrl, isInstalledApp } from "./utils";
 import { toast } from "@/lib/toast";
 import { Capacitor } from "@capacitor/core";
+import { isNativeApp } from "./native-app";
 import { Browser } from "@capacitor/browser";
 import { NativePurchases, PURCHASE_TYPE, type Product } from "@capgo/native-purchases";
 import { supabase } from "@/integrations/supabase/client";
@@ -113,17 +114,7 @@ export function getBasePlanId(productIdOrPlan: string): string {
  * Safety check to detect if running inside real native Android/iOS Capacitor context.
  * In a web browser / desktop preview, this returns false so web uses Stripe Checkout.
  */
-export const isCapacitor = (): boolean => {
-  if (typeof window === "undefined") return false;
-  try {
-    if (Capacitor.isNativePlatform()) return true;
-    const platform = Capacitor.getPlatform();
-    if (platform === "android" || platform === "ios") return true;
-  } catch (e) {
-    console.debug("[Play IAP] isCapacitor detection exception:", e);
-  }
-  return false;
-};
+export const isCapacitor = (): boolean => isNativeApp();
 
 const PLAY_PRICES_STORAGE_KEY = "sar_scan_google_play_prices_cache";
 
@@ -228,7 +219,7 @@ export async function fetchGooglePlayPrices(): Promise<Record<string, PlayProduc
   }
 
   try {
-    if (!Capacitor.isNativePlatform()) {
+    if (!isNativeApp()) {
       return cachedPlayPrices;
     }
   } catch {

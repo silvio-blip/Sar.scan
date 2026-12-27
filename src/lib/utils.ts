@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { Capacitor } from "@capacitor/core";
+import { isNativeApp } from "./native-app";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -25,16 +25,7 @@ export function getApiUrl(path: string): string {
 
   // 2. Detecção de ambiente Web vs Nativo (Capacitor / Android / iOS)
   const origin = window.location.origin;
-  const isCapacitorLocal =
-    !origin ||
-    origin === "null" ||
-    origin === "file://" ||
-    origin.startsWith("file:") ||
-    origin.startsWith("capacitor:") ||
-    origin.startsWith("ionic:") ||
-    origin.startsWith("http-extension:") ||
-    origin.includes("localhost") ||
-    origin.includes("127.0.0.1");
+  const isCapacitorLocal = isNativeApp();
 
   // Se estiver rodando na Web normal em um domínio público (ex: *.run.app, *.lovable.app, etc.)
   if (!isCapacitorLocal && origin) {
@@ -52,87 +43,10 @@ export function getApiUrl(path: string): string {
   return `${remoteProductionApi}${cleanPath}`;
 }
 
+/** App nativa instalada (APK/iOS)? Deteção única em native-app.ts.
+ *  PWA standalone é browser e já não conta como nativo. */
 export function isInstalledApp(): boolean {
-  if (typeof window === "undefined") return false;
-
-  // 1. Official Capacitor native platform check
-  try {
-    if (Capacitor.isNativePlatform()) return true;
-    const platform = Capacitor.getPlatform();
-    if (platform === "android" || platform === "ios") return true;
-  } catch (e) {
-    // Ignored in non-native environments
-    console.debug("[Env Detection] NativePlatform check error:", e);
-  }
-
-  // 2. Global window.Capacitor inspection
-  try {
-    const cap = (window as any).Capacitor;
-    if (cap) {
-      if (typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) return true;
-      if (typeof cap.getPlatform === "function") {
-        const p = cap.getPlatform();
-        if (p === "android" || p === "ios") return true;
-      }
-      if (cap.isNative === true || cap.platform === "android" || cap.platform === "ios") {
-        return true;
-      }
-      if (cap.Plugins && typeof cap.Plugins === "object" && Object.keys(cap.Plugins).length > 0) {
-        return true;
-      }
-    }
-  } catch (e) {
-    console.debug("[Env Detection] Global Capacitor check error:", e);
-  }
-
-  // 3. Native bridge or custom app injections (Android WebView JavascriptInterface or WebKit)
-  if (
-    (window as any).androidBridge !== undefined ||
-    (window as any).Android !== undefined ||
-    (window as any).webkit?.messageHandlers !== undefined
-  ) {
-    return true;
-  }
-
-  // 4. Custom protocols typical of compiled app views
-  const protocol = window.location.protocol || "";
-  if (["capacitor:", "http-extension:", "file:", "ionic:"].includes(protocol)) {
-    return true;
-  }
-
-  // 5. Hostname localhost combined with Capacitor or mobile WebView
-  const hostname = window.location.hostname || "";
-  const origin = window.location.origin || "";
-  if (
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    origin.includes("localhost") ||
-    origin.includes("127.0.0.1") ||
-    origin.startsWith("file:")
-  ) {
-    if ((window as any).Capacitor !== undefined) return true;
-  }
-
-  // 6. UserAgent check for Android/iOS WebView / Standalone mode
-  if (typeof navigator !== "undefined" && navigator.userAgent) {
-    const ua = navigator.userAgent;
-    if (/Capacitor|Cordova/i.test(ua)) return true;
-    if (/Android.*wv/i.test(ua)) return true;
-    if ((navigator as any).standalone === true) return true;
-  }
-
-  // 7. Check if window.matchMedia standalone is true (PWA / installed webview)
-  if (typeof window.matchMedia === "function") {
-    try {
-      if (window.matchMedia("(display-mode: standalone)").matches) {
-        return true;
-      }
-    } catch (e) {
-      console.debug("[Env Detection] matchMedia error:", e);
-    }
-  }
-
-  return false;
+  return isNativeApp();
 }
 
 export { getFoodEmoji, FOOD_EMOJI_CATEGORIES, DEFAULT_FOOD_EMOJI } from "./food-emoji";
