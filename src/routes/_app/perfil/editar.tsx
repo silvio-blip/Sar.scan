@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { sweepSuccess } from "@/lib/sweep-success";
-import React, { useState, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { Label } from "@/components/ui/label";
@@ -21,6 +21,12 @@ function EditarPerfil() {
   const [nome, setNome] = useState(profile?.nome ?? "");
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatar_url ?? "");
   const [saving, setSaving] = useState(false);
+  const [publicProfile, setPublicProfile] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!user) return;
+    void supabase.from("community_profiles").select("profile_privacy").eq("user_id", user.id).maybeSingle()
+      .then(({ data }) => setPublicProfile(data?.profile_privacy === "public"));
+  }, [user]);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const initials = (nome || profile?.email || "U").slice(0, 2).toUpperCase();
@@ -130,6 +136,10 @@ function EditarPerfil() {
       .from("profiles")
       .update({ nome: nome.trim(), avatar_url: avatarUrl || null })
       .eq("id", user.id);
+    if (!error && publicProfile !== null) {
+      await supabase.from("community_profiles")
+        .upsert({ user_id: user.id, profile_privacy: publicProfile ? "public" : "private" }, { onConflict: "user_id" });
+    }
     setSaving(false);
     if (error) {
       toast.error(error.message);
@@ -209,6 +219,28 @@ function EditarPerfil() {
             inputClassName="font-medium"
           />
         </div>
+      </div>
+
+      <div className="glass-card flex items-center gap-4 p-5">
+        <div className="min-w-0 flex-1">
+          <p className="font-bold text-neutral-900">Perfil público</p>
+          <p className="mt-0.5 text-sm leading-snug text-black/55">
+            {publicProfile
+              ? "Apareces nas sugestões e na pesquisa da Comunidade."
+              : "Privado: nunca apareces nas sugestões; só te encontram pelo nome exato."}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={publicProfile === true}
+          aria-label="Perfil público"
+          disabled={publicProfile === null}
+          onClick={() => setPublicProfile((v) => !v)}
+          className={`relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-40 ${publicProfile ? "bg-[#22c55e]" : "bg-black/15"}`}
+        >
+          <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${publicProfile ? "left-7" : "left-1"}`} />
+        </button>
       </div>
 
       <GlassButton

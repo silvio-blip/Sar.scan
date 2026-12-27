@@ -619,7 +619,30 @@ export async function searchPeople(
     p_query: q,
   });
   assertNoError(error, "Não foi possível pesquisar pessoas.");
-  return ((data ?? []) as Row[]).slice(0, limit).map(mapProfile);
+  // Privado SÓ por nome/@username EXATO (Zerox) — nunca em pesquisa
+  // parcial nem sugestões. Defesa no cliente além da RPC.
+  const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const fq = fold(q);
+  return ((data ?? []) as Row[]).map(mapProfile)
+    .filter((p) => p.profilePrivacy === "public"
+      || fold(p.username) === fq
+      || fold(p.displayName ?? "") === fq)
+    .slice(0, limit);
+}
+
+/** Sugestões para Adicionar: SÓ perfis públicos, nunca privados. */
+export async function suggestPeople(myId: string, limit = 30): Promise<CommunityProfile[]> {
+  const { data, error } = await db
+    .from("community_profiles")
+    .select("*")
+    .eq("profile_privacy", "public")
+    .neq("visibility", "invisible")
+    .neq("user_id", myId)
+    .limit(limit);
+  if (error) { console.warn("[Comunidade] sugestões falharam:", error); return []; }
+  const rows = ((data ?? []) as Row[]).map(mapProfile);
+  const enriched = await fetchProfiles(rows.map((r) => r.userId));
+  return rows.map((r) => enriched.get(r.userId) ?? r);
 }
 
 // ---------- amigos / bloqueios / denúncias ----------

@@ -57,9 +57,11 @@ import {
   placeBet,
   removeSafeZone,
   reportUser,
+  removeFriend,
   respondRunInvite,
   respondFriendRequest,
   searchPeople,
+  suggestPeople,
   sendFriendRequest,
   sendMessage,
   shareMeal,
@@ -182,6 +184,7 @@ export function ProfileSheet({
   onCall,
   onToggleBlock,
   onReport,
+  onRemoveFriend,
 }: {
   person: Person;
   isFriend: boolean;
@@ -191,6 +194,7 @@ export function ProfileSheet({
   onCall?: (p: Person, video?: boolean) => void;
   onToggleBlock: (p: Person, blocked: boolean) => void;
   onReport: (p: Person) => void;
+  onRemoveFriend?: (p: Person) => void;
 }) {
   return (
     <Sheet onClose={onClose}>
@@ -227,6 +231,15 @@ export function ProfileSheet({
         </button>
       </div>
       <div className="mt-2 space-y-2">
+        {isFriend && onRemoveFriend && (
+          <button
+            onClick={() => onRemoveFriend(person)}
+            className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.05] py-3 font-bold text-black"
+          >
+            <Users className="size-4.5" strokeWidth={1.7} />
+            Remover amigo
+          </button>
+        )}
         <button
           onClick={() => onToggleBlock(person, isBlocked)}
           className={`pressable flex w-full items-center justify-center gap-2 rounded-full py-3 font-bold ${isBlocked ? "bg-[#dcfce7] text-[#166534]" : "bg-red-50 text-red-600"}`}
@@ -300,6 +313,8 @@ export function FriendsPanel({
   const [searchError, setSearchError] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: "block" | "report"; person: Person } | null>(null);
   const [blocked, setBlocked] = useState<Person[]>([]);
+  const [suggestions, setSuggestions] = useState<Person[]>([]);
+  const [requestsOpen, setRequestsOpen] = useState(false);
   const [profileOf, setProfileOf] = useState<Person | null>(null);
   useSyncGestureOff(Boolean(profileOf || confirm));
   useEnsureCommunity(myId);
@@ -320,9 +335,12 @@ export function FriendsPanel({
       void listBlocked(myId)
         .then((rows) => setBlocked(rows.map(toPerson).filter((p): p is Person => !!p && p.id !== myId)))
         .catch(() => undefined);
+      void suggestPeople(myId)
+        .then((rows) => setSuggestions(rows.map(toPerson).filter((p): p is Person => !!p && p.id !== myId)))
+        .catch(() => undefined);
       setError(null);
     } catch (e) {
-      console.warn("[Comunidade] Amigos falhou:", e);
+      console.warn("[Comunidade] Adicionar falhou:", e);
       setError({ detail: describeCommunityError(e), session: isSessionExpired(e) });
     } finally {
       setLoading(false);
@@ -393,8 +411,42 @@ export function FriendsPanel({
 
   if (error && !loading) return <ServerCard detail={error.detail} sessionExpired={error.session} onRetry={() => { setError(null); setLoading(true); void load(); }} />;
 
+  const requestRow = ({ entry, person }: { entry: FriendEntry; person: Person }) => (
+    <div key={entryId(entry) || person.id} className="flex items-center gap-3 px-4 py-3">
+      <button aria-label={`Ver perfil de ${person.name}`} onClick={() => setProfileOf(person)} className="pressable shrink-0 rounded-full"><Avatar person={person} /></button>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold text-black">{person.name}</p>
+        <p className="truncate text-sm text-black/50">Quer ser teu amigo</p>
+      </div>
+      <button
+        onClick={() => void act(() => respondFriendRequest(entryId(entry), true), `${person.name} é agora teu amigo. Já podes enviar mensagens.`)}
+        className="pressable rounded-full bg-black px-4 py-2 text-sm font-bold text-white"
+      >Aceitar</button>
+      <button
+        onClick={() => void act(() => respondFriendRequest(entryId(entry), false), "Pedido recusado.")}
+        className="pressable rounded-full bg-black/[0.06] px-4 py-2 text-sm font-semibold text-black"
+      >Recusar</button>
+    </div>
+  );
+
   return (
     <div className="space-y-5">
+      {incoming.length === 1 && (
+        <section>
+          <h2 className="section-label mb-2 px-1">Pedido recebido</h2>
+          <div className="glass-card overflow-hidden">{requestRow(incoming[0])}</div>
+        </section>
+      )}
+      {incoming.length > 1 && (
+        <button
+          onClick={() => setRequestsOpen(true)}
+          className="pressable flex w-full items-center gap-3 rounded-3xl bg-black px-5 py-4 text-left font-bold text-white"
+        >
+          <Users className="size-5 text-[#4ade80]" strokeWidth={1.7} />
+          <span className="flex-1">Pedidos recebidos</span>
+          <span className="flex size-7 items-center justify-center rounded-full bg-[#22c55e] text-sm font-black text-black">{incoming.length}</span>
+        </button>
+      )}
       <label className="flex items-center gap-2.5 rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.10)]">
         <Search className="size-5 shrink-0 text-black/40" strokeWidth={1.6} />
         <input
@@ -418,10 +470,10 @@ export function FriendsPanel({
           ) : searchError ? (
             <EmptyCard title="Pesquisa falhou" text="Não deu para pesquisar agora. Confirma a ligação e tenta outra vez." />
           ) : results.length === 0 ? (
-            <EmptyCard title="Ninguém encontrado" text="Confirma o nome ou o @username e tenta outra vez. Quem tem conta Sar Scan aparece aqui, mesmo sem nunca ter aberto a Comunidade." />
+            <EmptyCard title="Ninguém encontrado" text="Perfis públicos aparecem na pesquisa; perfil privado só pelo nome ou @username exato." />
           ) : (
             <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
-              {results.map((p) => (
+              {results.filter((p) => !friendIds.has(p.id)).map((p) => (
                 <div
                   key={p.id}
                   {...(friendIds.has(p.id)
@@ -480,87 +532,39 @@ export function FriendsPanel({
         </section>
       )}
 
-      {incoming.length > 0 && (
+      {query.trim().length < 2 && (
         <section>
-          <h2 className="section-label mb-2 px-1">Pedidos recebidos · {incoming.length}</h2>
-          <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
-            {incoming.map(({ entry, person }) => (
-              <div key={entryId(entry) || person.id} className="flex items-center gap-3 px-4 py-3">
-                <button aria-label={`Ver perfil de ${person.name}`} onClick={(e) => { e.stopPropagation(); setProfileOf(person); }} className="pressable shrink-0 rounded-full"><Avatar person={person} /></button>
-                <p className="min-w-0 flex-1 truncate font-semibold text-black">{person.name}</p>
-                <button
-                  onClick={() =>
-                    void act(() => respondFriendRequest(entryId(entry), true), `${person.name} é agora teu amigo. Já podes enviar mensagens.`)
-                  }
-                  className="pressable rounded-full bg-black px-4 py-2 text-sm font-bold text-white"
-                >
-                  Aceitar
-                </button>
-                <button
-                  onClick={() => void act(() => respondFriendRequest(entryId(entry), false), "Pedido recusado.")}
-                  className="pressable rounded-full bg-black/[0.06] px-4 py-2 text-sm font-semibold text-black"
-                >
-                  Recusar
-                </button>
-              </div>
-            ))}
-          </div>
+          <h2 className="section-label mb-2 px-1">Sugestões</h2>
+          {loading ? (
+            <div className="glass-card px-5 py-8 text-center text-sm text-black/50">A carregar sugestões…</div>
+          ) : suggestions.filter((p) => !friendIds.has(p.id) && !incomingById.has(p.id) && !outgoingIds.has(p.id)).length === 0 ? (
+            <EmptyCard
+              title="Sem sugestões agora"
+              text="Só aparecem aqui perfis públicos. Pesquisa pelo nome exato para encontrar quem tem perfil privado."
+            />
+          ) : (
+            <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
+              {suggestions
+                .filter((p) => !friendIds.has(p.id) && !incomingById.has(p.id) && !outgoingIds.has(p.id))
+                .map((p) => (
+                  <div key={p.id} className="flex items-center gap-3 px-4 py-3">
+                    <button aria-label={`Ver perfil de ${p.name}`} onClick={() => setProfileOf(p)} className="pressable shrink-0 rounded-full"><Avatar person={p} /></button>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-black">{p.name}</p>
+                      {p.username && <p className="truncate text-sm text-black/50">@{p.username}</p>}
+                    </div>
+                    <button
+                      onClick={() => void act(() => sendFriendRequest(myId, p.id), `Pedido enviado a ${p.name}.`)}
+                      className="pressable flex items-center gap-1.5 rounded-full bg-black px-3.5 py-2 text-sm font-bold text-white"
+                    >
+                      <UserPlus className="size-4" strokeWidth={1.7} /> Adicionar
+                    </button>
+                  </div>
+                ))}
+            </div>
+          )}
         </section>
       )}
-
-      <section>
-        <h2 className="section-label mb-2 px-1">Os meus amigos{friends.length ? ` · ${friends.length}` : ""}</h2>
-        {loading ? (
-          <div className="glass-card px-5 py-8 text-center text-sm text-black/50">A carregar amigos…</div>
-        ) : friends.length === 0 ? (
-          <EmptyCard
-            title="Ainda sem amigos aqui"
-            text="Pesquisa pelo nome acima e envia o primeiro pedido. Só amigos autorizados veem a tua posição exata no mapa."
-          />
-        ) : (
-          <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
-            {friends.map((p) => (
-              // Clicar no cartão do amigo abre a conversa direta (Zerox);
-              // sem botão de ligar aqui — ligar vive no topo da conversa.
-              <div
-                key={p.id}
-                role="button"
-                tabIndex={0}
-                aria-label={`Conversar com ${p.name}`}
-                onClick={() => onMessage(p)}
-                onKeyDown={(e) => e.key === "Enter" && onMessage(p)}
-                className="pressable flex cursor-pointer items-center gap-3 px-4 py-3"
-              >
-                <button aria-label={`Ver perfil de ${p.name}`} onClick={(e) => { e.stopPropagation(); setProfileOf(p); }} className="pressable shrink-0 rounded-full"><Avatar person={p} /></button>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold text-black">{p.name}</p>
-                  {p.username && <p className="truncate text-sm text-black/50">@{p.username}</p>}
-                </div>
-                <MessageCircle className="size-5 shrink-0 text-black/35" strokeWidth={1.6} />
-                <IconBtn
-                  label={`Bloquear ${p.name}`}
-                  danger
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConfirm({ kind: "block", person: p });
-                  }}
-                >
-                  <Ban className="size-5" strokeWidth={1.6} />
-                </IconBtn>
-                <IconBtn
-                  label={`Denunciar ${p.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConfirm({ kind: "report", person: p });
-                  }}
-                >
-                  <Flag className="size-5" strokeWidth={1.6} />
-                </IconBtn>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
 
       {blocked.length > 0 && (
         <section>
@@ -586,6 +590,17 @@ export function FriendsPanel({
           </div>
         </section>
       )}
+
+      <AnimatePresence>
+        {requestsOpen && (
+          <Sheet onClose={() => setRequestsOpen(false)}>
+            <p className="text-lg font-bold text-black">Pedidos recebidos · {incoming.length}</p>
+            <div className="mt-3 divide-y divide-black/[0.05] overflow-hidden rounded-3xl bg-black/[0.03]">
+              {incoming.map(requestRow)}
+            </div>
+          </Sheet>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {profileOf && (
@@ -1009,7 +1024,7 @@ export function MessagesPanel({
         {visibleRows.length === 0 ? (
           <EmptyCard
             title="Sem conversas ainda"
-            text="Adiciona amigos no separador Amigos: assim que o pedido for aceite, a pessoa aparece aqui para conversarem. As mensagens são encriptadas e ficam só neste dispositivo."
+            text="Adiciona amigos no separador Busca: assim que o pedido for aceite, a pessoa aparece aqui para conversarem. As mensagens são encriptadas e ficam só neste dispositivo."
           />
         ) : (
           <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
@@ -1059,6 +1074,12 @@ export function MessagesPanel({
                 setProfileOf(null);
                 void (isBlocked ? unblockUser(myId, person.id) : blockUser(myId, person.id))
                   .then(() => toast.success(isBlocked ? `${person.name} desbloqueado.` : `${person.name} bloqueado.`))
+                  .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+              }}
+              onRemoveFriend={(person) => {
+                setProfileOf(null);
+                void removeFriend(myId, person.id)
+                  .then(() => toast.success(`${person.name} removido dos amigos.`))
                   .catch(() => toast.error("Não deu agora. Tenta outra vez."));
               }}
               onReport={(person) => {
@@ -1259,6 +1280,12 @@ export function MessagesPanel({
               setProfileOf(null);
               void (isBlocked ? unblockUser(myId, person.id) : blockUser(myId, person.id))
                 .then(() => toast.success(isBlocked ? `${person.name} desbloqueado.` : `${person.name} bloqueado.`))
+                .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+            }}
+            onRemoveFriend={(person) => {
+              setProfileOf(null);
+              void removeFriend(myId, person.id)
+                .then(() => toast.success(`${person.name} removido dos amigos.`))
                 .catch(() => toast.error("Não deu agora. Tenta outra vez."));
             }}
             onReport={(person) => {

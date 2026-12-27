@@ -485,8 +485,17 @@
   55% { opacity: 1; transform: translate3d(0, -2px, 0) scale3d(.997, 1.005, 1); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
 }
+/* Comunidade (Zerox): elastic suave e centrado, sem piscar exagerado. */
+.page-slime-soft {
+  transform-origin: 50% 50%;
+  animation: page-slime-soft .34s cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes page-slime-soft {
+  from { opacity: .88; transform: translate3d(0, 5px, 0) scale3d(1.004, .994, 1); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .page-slime-in { animation: none; }
+  .page-slime-in, .page-slime-soft { animation: none; }
 }
 #root { overscroll-behavior: none; }
 /* Notificação: véu desfocado por baixo/ao redor da faixa superior,

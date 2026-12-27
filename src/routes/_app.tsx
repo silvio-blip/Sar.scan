@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/lib/toast";
-import { Camera, Footprints, House, Map as MapIcon, MessageCircle, Search, User, Sparkles, Users, } from "lucide-react";
+import { Camera, Footprints, House, Map as MapIcon, MessageCircle, Search, User, Sparkles, UserPlus, Users, } from "lucide-react";
 import { motion } from "motion/react";
 import { PageElastic } from "@/components/page-elastic";
 import { RoutePageSkeleton } from "@/components/page-skeleton";
@@ -78,7 +78,7 @@ const PageArea = memo(function PageArea({ pathname, loading }: { pathname: strin
   const slime = !pathname.startsWith("/chat") && !pathname.startsWith("/scanner");
   return (
     <PageElastic resetKey={pathname}>
-      <div key={pathname} className={`flex min-h-0 w-full flex-1 flex-col ${slime ? "page-slime-in" : ""}`}>
+      <div key={pathname} className={`flex min-h-0 w-full flex-1 flex-col ${pathname.startsWith("/comunidade") ? "page-slime-soft" : slime ? "page-slime-in" : ""}`}>
         <Suspense fallback={<RoutePageSkeleton pathname={pathname} />}>
           <Outlet />
         </Suspense>
@@ -480,7 +480,7 @@ function AppLayout() {
   // (onde estava Mensagens): Mensagens/Amigos/Mapa/Corridas/Voltar.
   const communityTabs = [
     { value: "mensagens", label: "Mensagens", Icon: MessageCircle },
-    { value: "amigos", label: "Amigos", Icon: Users },
+    { value: "amigos", label: "Busca", Icon: UserPlus },
     { value: "mapa", label: "Mapa", Icon: MapIcon },
     { value: "corridas", label: "Corridas", Icon: Footprints },
     { value: "voltar", label: "Voltar", Icon: House },
