@@ -421,10 +421,6 @@ export function CommunityMap(props: CommunityMapProps) {
   const runCardDrag = useDragControls();
   const runCardContentRef = useRef<HTMLDivElement>(null);
   const [runCardH, setRunCardH] = useState(230);
-  useEffect(() => {
-    const el = runCardContentRef.current;
-    if (el) setRunCardH(el.scrollHeight);
-  }, [activity]);
   const [locatePrompt, setLocatePrompt] = useState(false);
   const [locateDismissed, setLocateDismissed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -447,6 +443,12 @@ export function CommunityMap(props: CommunityMapProps) {
   }, [pos]);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [activity, setActivity] = useState(false); // atividade a decorrer = visível
+  // Depois de `activity`: nas dependências antes da declaração = TDZ, crash
+  // "Cannot access 'T' before initialization" ao abrir a Comunidade.
+  useEffect(() => {
+    const el = runCardContentRef.current;
+    if (el) setRunCardH(el.scrollHeight);
+  }, [activity]);
   const [running, setRunning] = useState(true); // estado a correr / parado
   const [follow, setFollow] = useState(true);
   // Bússola tempo real (Zerox): ícone ativo = mapa/cone rodam continuamente
