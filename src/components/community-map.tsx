@@ -604,20 +604,43 @@ export function CommunityMap(props: CommunityMapProps) {
         }
       });
       // Arrastar/rodar à mão desliga o seguir; pinch-zoom mantém o seguir.
+      // CAUSA da bússola morta (2026-12-27): setBearing/easeTo programáticos
+      // também disparam rotatestart/dragstart/pitchstart — sem distinguir,
+      // a primeira rotação da bússola desligava a própria bússola
+      // (setCompassOn(false)) e o cone/mapa nunca rodavam ao virar o
+      // telemóvel. Só gesto REAL do utilizador traz originalEvent.
       const stopFollow = () => {
         if (followRef.current) setFollow(false);
       };
-      map.on("dragstart", stopFollow);
-      map.on("rotatestart", () => { stopFollow(); if (compassRef.current) setCompassOn(false); });
-      map.on("pitchstart", stopFollow);
+      const isUserGesture = (e: unknown) =>
+        !!(e as { originalEvent?: Event } | undefined)?.originalEvent;
+      map.on("dragstart", (e) => { if (isUserGesture(e)) stopFollow(); });
+      map.on("rotatestart", (e) => {
+        if (!isUserGesture(e)) return; // rotação programática da bússola
+        stopFollow();
+        if (compassRef.current) setCompassOn(false);
+      });
+      map.on("pitchstart", (e) => { if (isUserGesture(e)) stopFollow(); });
       map.on("pitchend", () => {
         if (!map) return;
         pitchRef.current = map.getPitch();
         setPitchMode(map.getPitch() < 15 ? "top" : "oblique");
       });
       let bearingRaf = 0;
+      let lastBearingState = 0;
       map.on("rotate", () => {
-        if (bearingRaf || !map) return;
+        if (!map) return;
+        // Cone direto no DOM a cada rotação (sem re-render): frente real
+        // = rumo da bússola menos bearing atual do mapa.
+        const cone = meMarkerRef.current?.cone;
+        if (cone) {
+          cone.style.transform = `translateX(-50%) rotate(${headingRef.current - map.getBearing()}deg)`;
+        }
+        // Estado só para o ícone da bússola: ~10 fps chega e evita
+        // re-render do componente inteiro a 60 fps durante a rotação.
+        const now = performance.now();
+        if (bearingRaf || now - lastBearingState < 100) return;
+        lastBearingState = now;
         bearingRaf = requestAnimationFrame(() => {
           bearingRaf = 0;
           if (map) setBearing(map.getBearing());
@@ -699,28 +722,46 @@ export function CommunityMap(props: CommunityMapProps) {
   // e o cone no mesmo instante. Ícone desativado = nada recalcula.
   useEffect(() => {
     if (!compassOn) return;
+    // Só rumo ABSOLUTO (norte real): deviceorientationabsolute no
+    // Android/Chrome, webkitCompassHeading no iOS. O deviceorientation
+    // relativo tem alpha arbitrário/estável e sobrescrevia o absoluto
+    // com rumo errado — ignorado assim que existe fonte absoluta.
+    // Sem depender de GPS/velocidade: parado ou a andar, virar o
+    // telemóvel roda cone+mapa em tempo real.
+    let gotAbsolute = false;
     const onOrient = (e: DeviceOrientationEvent) => {
       const webkit = (e as unknown as { webkitCompassHeading?: number }).webkitCompassHeading;
+      const isAbsolute = e.type === "deviceorientationabsolute" || e.absolute === true || webkit != null;
+      if (!isAbsolute && gotAbsolute) return;
       let h = webkit ?? (e.alpha != null ? 360 - e.alpha : null);
-      if (h == null) return;
+      if (h == null || !Number.isFinite(h)) return;
+      if (isAbsolute) gotAbsolute = true;
       const screenAngle = window.screen?.orientation?.angle ?? 0;
       h = (h + screenAngle + 360) % 360;
-      if ((posRef.current?.speed ?? 0) <= 0.6) targetHeadingRef.current = h;
+      targetHeadingRef.current = h;
     };
     window.addEventListener("deviceorientationabsolute", onOrient as EventListener);
     window.addEventListener("deviceorientation", onOrient);
-    let raf = 0; let lastState = 0;
-    const tick = () => {
+    let raf = 0; let lastState = 0; let lastFrame = performance.now();
+    const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
+      const dt = Math.min(100, Math.max(1, now - lastFrame));
+      lastFrame = now;
       const target = targetHeadingRef.current;
       const diff = ((target - headingRef.current + 540) % 360) - 180;
-      if (Math.abs(diff) < 0.05) return;
-      headingRef.current = (headingRef.current + diff * 0.18 + 360) % 360;
+      // Suavização independente do frame-rate (~constante de 90 ms):
+      // segue a mão sem tremor nem atraso visível.
+      const k = 1 - Math.exp(-dt / 90);
+      headingRef.current = (headingRef.current + diff * k + 360) % 360;
       const map = mapRef.current;
-      if (map && mapReady) map.setBearing(headingRef.current);
+      if (map && mapReady && Math.abs(map.getBearing() - headingRef.current) > 0.01) {
+        map.setBearing(headingRef.current); // programático: não desliga a bússola
+      }
       const cone = meMarkerRef.current?.cone;
-      if (cone) cone.style.transform = `translateX(-50%) rotate(0deg)`;
-      const now = performance.now();
+      if (cone) {
+        const b = map && mapReady ? map.getBearing() : headingRef.current;
+        cone.style.transform = `translateX(-50%) rotate(${headingRef.current - b}deg)`;
+      }
       if (now - lastState > 250) { lastState = now; setHeading(headingRef.current); }
     };
     raf = requestAnimationFrame(tick);
@@ -730,12 +771,14 @@ export function CommunityMap(props: CommunityMapProps) {
       window.removeEventListener("deviceorientation", onOrient);
     };
   }, [compassOn, mapReady]);
-  // Cone aponta sempre para a frente real: rumo menos bearing do mapa
-  // (com bússola ativa dá 0 = para cima; desativada/manual, roda certo).
+  // Cone aponta sempre para a frente real: rumo menos bearing do mapa.
+  // Com bússola ativa quem manda é o tick acima (DOM direto, tempo real);
+  // este efeito cobre o modo manual/desativado.
   useEffect(() => {
+    if (compassOn) return;
     const cone = meMarkerRef.current?.cone;
     if (cone) cone.style.transform = `translateX(-50%) rotate(${heading - bearing}deg)`;
-  }, [heading, bearing, pos]);
+  }, [heading, bearing, pos, compassOn]);
 
   // Câmara a seguir-me: centro + rumo + pitch 60 (zoom do pinch fica).
   useEffect(() => {
@@ -794,10 +837,14 @@ export function CommunityMap(props: CommunityMapProps) {
       (p) => {
         setGeoError(null);
         const next = { lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed };
-        if (p.coords.heading != null && Number.isFinite(p.coords.heading) && (p.coords.speed ?? 0) > 0.6) {
-          targetHeadingRef.current = p.coords.heading;
-        } else if (last && haversineM(last, next) > 6) {
-          targetHeadingRef.current = bearingDeg(last, next);
+        // Rumo do GPS só sem bússola ativa: com bússola, quem manda é a
+        // frente do telemóvel em tempo real (GPS não sobrescreve).
+        if (!compassRef.current) {
+          if (p.coords.heading != null && Number.isFinite(p.coords.heading) && (p.coords.speed ?? 0) > 0.6) {
+            targetHeadingRef.current = p.coords.heading;
+          } else if (last && haversineM(last, next) > 6) {
+            targetHeadingRef.current = bearingDeg(last, next);
+          }
         }
         // Rastro conforme anda durante a atividade (a correr ou a andar).
         if (last && stateRef.current.activity) {
