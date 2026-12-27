@@ -82,6 +82,9 @@ function ComunidadePage() {
   const [routeRequest, setRouteRequest] = useState<{ lat: number; lng: number; label: string; nonce: number } | null>(null);
   const ensuredForRef = useRef<string | null>(null);
   const openedPessoaRef = useRef<string | null>(null);
+  const myId = user?.id ?? "";
+  const myName = profile?.nome || profile?.email || "Eu";
+
   // Notificação tocada: abre logo a conversa exata do remetente/quem ligou.
   useEffect(() => {
     if (!pessoaParam || !myId || openedPessoaRef.current === pessoaParam) return;
@@ -93,9 +96,6 @@ function ComunidadePage() {
       if (person) setOpenWith(person);
     })();
   }, [pessoaParam, myId]);
-
-  const myId = user?.id ?? "";
-  const myName = profile?.nome || profile?.email || "Eu";
 
   const privacyRef = useRef(privacy);
   privacyRef.current = privacy;
