@@ -851,7 +851,7 @@ export function PremiumPage() {
               {String(fragments).replace(".", ",")} fragmentos
             </p>
             <p className="text-[13px] font-medium text-black/55">
-              Ganhados a correr. Resgata 1 fragmento = 1 scan, sem pagamento.
+              Ganhados a correr (0,1/km, máx. 1 scan grátis/dia). Resgata 1 fragmento = 1 scan, sem pagamento.
             </p>
           </div>
         </div>

@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useTranslation } from "@/lib/strings";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
+import { TERMS_SECTIONS, PRIVACY_SECTIONS, LEGAL_UPDATED } from "@/lib/legal-content";
 
 type Tab = "termos" | "privacidade";
 
@@ -66,21 +67,10 @@ function DireitosPrivacidadePage() {
 
   const handleBack = () => navigate({ to: user ? "/perfil" : "/login" });
 
-  const sections =
-    activeTab === "termos"
-      ? [
-          { Icon: Scale, title: t("direitos.terms.introTitle"), text: t("direitos.terms.introText") },
-          { Icon: Database, title: t("direitos.terms.serviceTitle"), text: t("direitos.terms.serviceText") },
-          { Icon: AlertOctagon, title: t("direitos.terms.accountTitle"), text: t("direitos.terms.accountText") },
-          { Icon: LifeBuoy, title: t("direitos.terms.ipTitle"), text: t("direitos.terms.ipText") },
-        ]
-      : [
-          { Icon: Database, title: t("direitos.privacy.introTitle"), text: t("direitos.privacy.introText") },
-          { Icon: Lock, title: t("direitos.privacy.processingTitle"), text: t("direitos.privacy.processingText") },
-          { Icon: UserCheck, title: t("direitos.privacy.storageTitle"), text: t("direitos.privacy.storageText") },
-          { Icon: Shield, title: t("direitos.privacy.communityTitle"), text: t("direitos.privacy.communityText") },
-          { Icon: Shield, title: t("direitos.privacy.rightsTitle"), text: t("direitos.privacy.rightsText") },
-        ];
+  const sectionIcons = [Scale, Database, AlertOctagon, LifeBuoy, Lock, UserCheck, Shield];
+  const sections = (activeTab === "termos" ? TERMS_SECTIONS : PRIVACY_SECTIONS).map(
+    (section, i) => ({ Icon: sectionIcons[i % sectionIcons.length], ...section }),
+  );
 
   const tabs: { id: Tab; label: string; Icon: typeof FileText }[] = [
     { id: "termos", label: t("direitos.termsTab"), Icon: FileText },
@@ -186,7 +176,7 @@ function DireitosPrivacidadePage() {
             ))}
 
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-2 pt-2 text-xs font-semibold text-black/45">
-              <span>{t("direitos.lastUpdated")}</span>
+              <span>Última atualização: {LEGAL_UPDATED}</span>
               <span className="font-black uppercase tracking-wider text-primary">
                 {activeTab === "termos" ? "Sar Scan" : "Sar Scan Security"}
               </span>

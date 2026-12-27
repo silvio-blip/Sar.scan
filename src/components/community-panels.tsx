@@ -1438,13 +1438,18 @@ function SwipeRunCard({
 }) {
   return (
     <div className="relative overflow-hidden rounded-[24px]">
-      <div className="absolute inset-0 flex items-center justify-between px-4 text-sm font-bold">
-        <span className={`flex items-center gap-1.5 ${finished ? "text-red-600" : "text-black/35"}`}>
-          <Trash2 className="size-4" /> {finished ? "Remover" : "Só terminadas"}
+      {/* Atrás do card: só ícone, sem texto — vermelho eliminar (arrastar
+          para a direita), verde arquivar/desarquivar (para a esquerda). */}
+      <div className="absolute inset-0 flex" aria-hidden="true">
+        <span
+          className={`flex w-1/2 items-center pl-5 text-white ${
+            finished ? "bg-red-600" : "bg-black/25"
+          }`}
+        >
+          <Trash2 className="size-6" />
         </span>
-        <span className="flex items-center gap-1.5 text-[#166534]">
-          {archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
-          {archived ? "Desarquivar" : "Arquivar"}
+        <span className="flex w-1/2 items-center justify-end bg-[#16a34a] pr-5 text-white">
+          {archived ? <ArchiveRestore className="size-6" /> : <Archive className="size-6" />}
         </span>
       </div>
       <motion.div
@@ -1456,7 +1461,9 @@ function SwipeRunCard({
           if (info.offset.x < -90) onSwipe("left");
           else if (info.offset.x > 90) onSwipe("right");
         }}
-        className="relative"
+        // Fundo OPACO: o glass-card é translúcido e deixava ver o que
+        // está por baixo (ícones/texto) mesmo sem arrastar.
+        className="relative rounded-[24px] bg-white [&_.glass-card]:bg-white"
         style={{ touchAction: "pan-y" }}
       >
         {children}
@@ -2124,7 +2131,7 @@ export function RunsPanel({
               Regista a tua distância e tempo finais. O primeiro a completar
               {finishFor.distanceKm ? ` ${String(finishFor.distanceKm).replace(".", ",")} km` : " a corrida"} ganha o pote,
               que fica em Perfil → Recompensas para reivindicar. Ganhas fragmentos
-              por km (taxa proposta 0,1/km); velocidade anormal não conta.
+              por km (0,1/km — 10 km = 1 scan, máximo 1 scan grátis por dia); velocidade anormal não conta.
             </p>
             <div className="mt-3 flex gap-2">
               <label className="flex flex-1 items-center gap-2 rounded-2xl bg-black/[0.04] px-4 py-3">

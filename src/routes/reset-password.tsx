@@ -212,13 +212,14 @@ function ResetPage() {
                   />
                 </label>
 
-                {/* Código de recuperação em bloquinhos: 3 grupos de 5,
-                    avança sozinho, backspace volta, colar distribui. */}
-                <div className="space-y-2" role="group" aria-label="Código de recuperação">
-                  {[0, 1, 2].map((group) => (
-                    <div key={group} className="flex justify-center gap-2">
-                      {[0, 1, 2, 3, 4].map((j) => {
-                        const i = group * 5 + j;
+                {/* Código 15 dígitos: UMA só linha responsiva, blocos
+                    achatados, 5 grupos de 3 — nunca fileiras. Avança
+                    sozinho, backspace volta, colar distribui. */}
+                <div className="flex flex-nowrap items-center gap-2" role="group" aria-label="Código de recuperação">
+                  {[0, 1, 2, 3, 4].map((group) => (
+                    <div key={group} className="flex min-w-0 flex-1 gap-1">
+                      {[0, 1, 2].map((j) => {
+                        const i = group * 3 + j;
                         return (
                           <input
                             key={i}
@@ -256,7 +257,7 @@ function ResetPage() {
                               setCode(pasted);
                               codeRefs.current[Math.min(pasted.length, 14)]?.focus();
                             }}
-                            className={`h-12 w-full max-w-12 rounded-xl border text-center font-mono text-base font-bold uppercase text-white outline-none transition focus:border-white/60 ${code[i] ? "border-white/35 bg-white/15" : "border-white/15 bg-white/10"}`}
+                            className={`h-9 min-w-0 flex-1 rounded-md border px-0 text-center font-mono text-sm font-bold uppercase text-white outline-none transition focus:border-white/60 ${code[i] ? "border-white/35 bg-white/15" : "border-white/15 bg-white/10"}`}
                           />
                         );
                       })}
