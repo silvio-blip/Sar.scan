@@ -30,13 +30,25 @@ export function pushIcon(type?: string): string {
 
 let registeredFor: string | null = null;
 let listenersReady = false;
+let resumeListenerReady = false;
 
 async function saveToken(userId: string, token: string) {
-  const { error } = await supabase
-    .from("profiles")
-    .update({ fcm_token: token })
-    .eq("id", userId);
-  if (error) console.warn("[Push] Não consegui guardar o token FCM:", error.message);
+  // Conta acabada de criar: a linha em profiles pode ainda não existir
+  // quando o FCM entrega o token — update afetaria 0 linhas sem erro e o
+  // token perdia-se. Verifica linhas afetadas e tenta de novo com espera
+  // crescente até o perfil existir (contas antigas/novas/futuras igual).
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data, error } = await supabase
+      .from("profiles")
+      .update({ fcm_token: token })
+      .eq("id", userId)
+      .select("id");
+    if (!error && data && data.length > 0) return;
+    if (error) console.warn("[Push] Não consegui guardar o token FCM:", error.message);
+    await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    if (registeredFor !== userId) return; // trocou de conta entretanto
+  }
+  console.warn("[Push] Token FCM não guardado: perfil ainda não existe.");
 }
 
 /** Som soft de mensagem com a app aberta (dois tons curtos, volume baixo). */
@@ -138,6 +150,15 @@ export async function registerPush(userId: string): Promise<boolean> {
     }
     registeredFor = userId;
     await PushNotifications.register();
+    // Ao voltar à app instalada, re-regista: apanha permissão concedida
+    // nas definições e rotação de token sem precisar de novo login.
+    if (!resumeListenerReady) {
+      resumeListenerReady = true;
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && registeredFor)
+          void registerPush(registeredFor).catch(() => {});
+      });
+    }
     return true;
   } catch (e) {
     console.warn("[Push] Registo FCM falhou:", e);

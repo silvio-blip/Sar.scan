@@ -17,7 +17,7 @@
 // com posição exata (estranhos aproximados nunca ganham rastro preciso).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useDragControls } from "motion/react";
 import {
   Crosshair,
   EyeOff,
@@ -418,6 +418,13 @@ export function CommunityMap(props: CommunityMapProps) {
   const [mapSlow, setMapSlow] = useState(false);
   const [rasterFallback, setRasterFallback] = useState(true); // ruas raster já, 3D substitui quando provar desenho
   const [controlsOpen, setControlsOpen] = useState(false);
+  const runCardDrag = useDragControls();
+  const runCardContentRef = useRef<HTMLDivElement>(null);
+  const [runCardH, setRunCardH] = useState(230);
+  useEffect(() => {
+    const el = runCardContentRef.current;
+    if (el) setRunCardH(el.scrollHeight);
+  }, [activity]);
   const [locatePrompt, setLocatePrompt] = useState(false);
   const [locateDismissed, setLocateDismissed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -634,7 +641,7 @@ export function CommunityMap(props: CommunityMapProps) {
         // = rumo da bússola menos bearing atual do mapa.
         const cone = meMarkerRef.current?.cone;
         if (cone) {
-          cone.style.transform = `translateX(-50%) rotate(${headingRef.current - map.getBearing()}deg)`;
+          cone.style.transform = `translate(-50%,-50%) rotate(${headingRef.current - map.getBearing()}deg)`;
         }
         // Estado só para o ícone da bússola: ~10 fps chega e evita
         // re-render do componente inteiro a 60 fps durante a rotação.
@@ -760,7 +767,7 @@ export function CommunityMap(props: CommunityMapProps) {
       const cone = meMarkerRef.current?.cone;
       if (cone) {
         const b = map && mapReady ? map.getBearing() : headingRef.current;
-        cone.style.transform = `translateX(-50%) rotate(${headingRef.current - b}deg)`;
+        cone.style.transform = `translate(-50%,-50%) rotate(${headingRef.current - b}deg)`;
       }
       if (now - lastState > 250) { lastState = now; setHeading(headingRef.current); }
     };
@@ -777,7 +784,7 @@ export function CommunityMap(props: CommunityMapProps) {
   useEffect(() => {
     if (compassOn) return;
     const cone = meMarkerRef.current?.cone;
-    if (cone) cone.style.transform = `translateX(-50%) rotate(${heading - bearing}deg)`;
+    if (cone) cone.style.transform = `translate(-50%,-50%) rotate(${heading - bearing}deg)`;
   }, [heading, bearing, pos, compassOn]);
 
   // Câmara a seguir-me: centro + rumo + pitch 60 (zoom do pinch fica).
@@ -1036,19 +1043,26 @@ export function CommunityMap(props: CommunityMapProps) {
       cone.setAttribute("width", "110");
       cone.setAttribute("height", "110");
       cone.setAttribute("viewBox", "0 0 120 120");
-      cone.style.cssText = "position:absolute;top:-64px;left:50%;transform:translateX(-50%)";
+      // Cone fixo DENTRO do avatar: centro de rotação = centro exato da
+      // foto (holder 56x56). Rodar o mapa/bússola só roda o triângulo em
+      // volta desse centro — nunca orbita, distorce nem foge da posição.
+      cone.style.cssText =
+        "position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);transform-origin:center;pointer-events:none";
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", "M60 112 L22 18 A62 62 0 0 1 98 18 Z");
+      path.setAttribute("d", "M60 60 L24 10 A58 58 0 0 1 96 10 Z");
       path.setAttribute("fill", MINT);
       path.setAttribute("fill-opacity", "0.28");
       cone.appendChild(path);
       const ring = avatarSpan(56, "#000000");
       ring.style.borderWidth = "4px";
       ring.style.position = "relative";
+      const holder = document.createElement("div");
+      holder.style.cssText = "position:relative;width:56px;height:56px;flex:none";
+      holder.append(cone, ring);
       const chip = document.createElement("span");
       chip.style.cssText =
         "margin-top:4px;border-radius:9999px;background:#000;color:#fff;padding:2px 10px;font-size:11px;font-weight:700";
-      el.append(cone, ring, chip);
+      el.append(holder, chip);
       const marker = new ml.Marker({ element: el, anchor: "center" })
         .setLngLat([pos.lng, pos.lat])
         .addTo(map);
@@ -1515,16 +1529,55 @@ export function CommunityMap(props: CommunityMapProps) {
       {/* Controlos de atividade e visibilidade — flutuam sobre o mapa,
           sempre acima da barra de navegação. */}
       {privacy.trackingConsent && (
-        <div
-          style={{ bottom: navClear }}
-          className="absolute inset-x-3 z-30 space-y-3 rounded-[24px] bg-white/95 p-3 shadow-[0_18px_44px_rgba(0,0,0,0.3)]"
+        <motion.div
+          drag="y"
+          dragListener={false}
+          dragControls={runCardDrag}
+          dragConstraints={{ top: 0, bottom: 0 }}
+          dragElastic={{ top: 0, bottom: 0.6 }}
+          onDragEnd={(_, info) => { if (info.offset.y > 56 || info.velocity.y > 420) setControlsOpen(false); }}
+          initial={false}
+          animate={controlsOpen ? {
+            // Abrir em 2 tempos (Zerox): 1) expande a largura esquerda→direita
+            // até ao tamanho normal, 2) só depois sobe/cresce em altura.
+            width: ["208px", "calc(100% - 24px)", "calc(100% - 24px)"],
+            height: [48, 48, runCardH],
+            borderRadius: [999, 28, 24],
+            backgroundColor: ["rgba(0,0,0,1)", "rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)"],
+          } : {
+            // Fechar = reverse exato: 1) desce/encolhe a altura,
+            // 2) diminui a largura até encaixar no botãozinho.
+            width: ["calc(100% - 24px)", "calc(100% - 24px)", "208px"],
+            height: [runCardH, 48, 48],
+            borderRadius: [24, 28, 999],
+            backgroundColor: ["rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)", "rgba(0,0,0,1)"],
+          }}
+          transition={{ duration: 0.62, times: [0, 0.46, 1], ease: [0.32, 0.72, 0.24, 1] }}
+          style={{ bottom: navClear, x: "-50%" }}
+          className="absolute left-1/2 z-30 overflow-hidden shadow-[0_18px_44px_rgba(0,0,0,0.3)]"
         >
-          <button onClick={() => setControlsOpen((o) => !o)} aria-expanded={controlsOpen}
-            className="pressable mx-auto flex items-center gap-2 rounded-full bg-black/[0.06] px-4 py-1.5 text-xs font-bold text-black">
-            <span className="h-1.5 w-10 rounded-full bg-black/25" />
+          <div ref={runCardContentRef} className="space-y-3 p-3">
+          <button
+            onClick={() => {
+              if (!controlsOpen && runCardContentRef.current)
+                setRunCardH(runCardContentRef.current.scrollHeight);
+              setControlsOpen((o) => !o);
+            }}
+            onPointerDown={(e) => { if (controlsOpen) runCardDrag.start(e); }}
+            aria-expanded={controlsOpen}
+            style={{ touchAction: controlsOpen ? "none" : undefined }}
+            className={`pressable mx-auto flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold ${controlsOpen ? "bg-black/[0.06] text-black" : "bg-transparent text-white"}`}>
+            <span className={`h-1.5 w-10 rounded-full ${controlsOpen ? "bg-black/25" : "bg-white/40"}`} />
             {activity ? "Atividade a decorrer" : "Iniciar corrida"} {controlsOpen ? "▾" : "▴"}
           </button>
-          {controlsOpen && (<>
+          <motion.div
+            initial={false}
+            animate={{ opacity: controlsOpen ? 1 : 0 }}
+            transition={{ duration: 0.25, delay: controlsOpen ? 0.34 : 0 }}
+            style={{ pointerEvents: controlsOpen ? "auto" : "none" }}
+            aria-hidden={!controlsOpen}
+            className="space-y-3"
+          >
           <div className="flex gap-2">
             {!activity ? (
               <button
@@ -1577,8 +1630,9 @@ export function CommunityMap(props: CommunityMapProps) {
               de localização — a presença expira quando paras.
             </p>
           </div>
-          </>)}
-        </div>
+          </motion.div>
+          </div>
+        </motion.div>
       )}
     </div>,
     document.body,
