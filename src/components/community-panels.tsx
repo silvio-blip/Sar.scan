@@ -1011,8 +1011,9 @@ export function MessagesPanel({
   // input ficava longe da barra. Fundo = logo acima da cápsula da barra.
   return createPortal(
     <div
+      data-no-elastic="1"
       style={{ bottom: "calc(64px + var(--android-nav-bottom, 12px) + var(--safe-bottom, 0px))" }}
-      className="fixed inset-x-0 top-0 z-40 mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-white text-black"
+      className="fixed inset-x-0 top-0 z-30 mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-white text-black"
     >
       <header
         style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top, 24px))" }}
@@ -1984,7 +1985,7 @@ export function Sheet({
   const dragControls = useDragControls();
   if (typeof document === "undefined") return null;
   return createPortal(
-    <motion.div data-no-elastic="1" className="fixed inset-0 z-[80] flex items-end justify-center" initial={false}>
+    <motion.div data-no-elastic="1" className="fixed inset-0 z-30 flex items-end justify-center" initial={false}>
       <motion.button
         aria-label="Fechar"
         initial={{ opacity: 0 }}

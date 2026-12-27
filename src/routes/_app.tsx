@@ -557,6 +557,26 @@ function AppLayout() {
               if (to && to !== loc.pathname) router.preloadRoute({ to }).catch(() => {});
             }
           }}
+          onPointerUpCapture={(e) => {
+            if (!isCommunity) return;
+            const tabEl = (e.target as HTMLElement).closest?.("[role='tab']");
+            const wrap = navWrapRef.current;
+            if (tabEl && wrap && [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement) === 4) {
+              e.preventDefault(); e.stopPropagation();
+              setOptimisticTab("/scanner");
+              navigate({ to: "/scanner" });
+            }
+          }}
+          onClickCapture={(e) => {
+            if (!isCommunity) return;
+            const tabEl = (e.target as HTMLElement).closest?.("[role='tab']");
+            const wrap = navWrapRef.current;
+            if (tabEl && wrap && [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement) === 4) {
+              e.preventDefault(); e.stopPropagation();
+              setOptimisticTab("/scanner");
+              navigate({ to: "/scanner" });
+            }
+          }}
           onFocusCapture={() => {
             // Teclado na barra: labels sempre visíveis.
             if (navProgressRef.current !== 0) {

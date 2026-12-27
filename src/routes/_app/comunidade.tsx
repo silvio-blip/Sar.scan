@@ -188,7 +188,7 @@ function ComunidadePage() {
   return (
     // data-no-swipe: arrastar para o lado NUNCA muda de aba aqui dentro
     // (mapa, amigos, mensagens, corridas) — gestos só do conteúdo.
-    <div className="space-y-4 pb-8" data-no-swipe="true" data-no-elastic="1">
+    <div className="space-y-4 pb-8" data-no-swipe="true">
       {/* Sem cabeçalho Comunidade/Privacidade no topo (Zerox): a barra
           inferior já diz onde estamos; privacidade vive dentro do mapa. */}
 

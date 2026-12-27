@@ -256,7 +256,7 @@ function applySarStyle(map: MLMap) {
   }
 
   // Edifícios 3D verdadeiros: altura real do OSM (render_height).
-  if (!map.getLayer("sar-buildings-3d")) {
+  if (!map.getLayer("sar-buildings-3d") && map.getSource(buildingSource)) {
     map.addLayer(
       {
         id: "sar-buildings-3d",
@@ -529,10 +529,10 @@ export function CommunityMap(props: CommunityMapProps) {
         center: [start.lng, start.lat],
         zoom: 15.6,
         pitch: PITCH,
-        minPitch: 30,
+        minPitch: 0,
         maxPitch: 70,
         bearing: headingRef.current,
-        minZoom: 13,
+        minZoom: 2,
         maxZoom: 19,
         // Um dedo arrasta o mapa (nunca a página); pinch faz zoom/roda.
         cooperativeGestures: false,
@@ -550,58 +550,92 @@ export function CommunityMap(props: CommunityMapProps) {
       mapRef.current = map;
       map.addControl(new ml.AttributionControl({ compact: true }), "bottom-left");
 
-      // O raster OSM fica POR BAIXO até o WebGL provar que desenhou ruas
-      // (pixels reais do canvas). Causa do "tiles nas bordas e depois
-      // desaparecem" (vídeo 08:18): idle/load disparava, o raster saía e
-      // o canvas estava verde vazio no telemóvel. Sem prova, raster fica.
-      let verified = false;
-      let retriedStyle = false;
+      // CAUSA dos gestos mortos no telemóvel (2026-12-27): mapReady e a
+      // saída do raster dependiam de provar pixels WebGL (readPixels). No
+      // telemóvel do Zerox essa prova falhava sempre: o raster ESTÁTICO
+      // ficava por cima para sempre, os gestos moviam o mapa invisível por
+      // baixo (sem arrastar/zoom/rotação visíveis) e os marcadores
+      // (avatar próprio + pessoas) nunca nasciam porque exigiam mapReady.
+      // Agora: mapReady nasce no style.load; se o canvas estiver vazio,
+      // troca-se para um estilo RASTER dentro do próprio MapLibre — ruas
+      // garantidas E gestos/marcadores/bússola a funcionar no mesmo mapa.
+      let switchedToRaster = false;
+      const RASTER_STYLE = {
+        version: 8,
+        sources: {
+          osm: {
+            type: "raster",
+            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+            tileSize: 256,
+            attribution: "© OpenStreetMap",
+          },
+        },
+        layers: [{ id: "osm", type: "raster", source: "osm" }],
+      } as Parameters<MLMap["setStyle"]>[0];
+      const switchToRasterStyle = () => {
+        if (cancelled || !map || switchedToRaster) return;
+        switchedToRaster = true;
+        map.setStyle(RASTER_STYLE);
+        map.once("style.load", () => {
+          if (cancelled || !map) return;
+          applySarStyle(map); // rastro continua; edifícios só com fonte vetorial
+          clearTimeout(slowTimer);
+          setMapSlow(false);
+          setRasterFallback(false);
+          setMapReady(true);
+          map.resize();
+        });
+      };
+      const canvasLooksBlank = (): boolean => {
+        if (!map) return true;
+        try {
+          const canvas = map.getCanvas();
+          const gl = (canvas.getContext("webgl2") || canvas.getContext("webgl")) as
+            | WebGLRenderingContext | WebGL2RenderingContext | null;
+          if (!gl || canvas.width < 10) return true;
+          const px = new Uint8Array(4);
+          const colors = new Set<string>();
+          let nonBg = 0;
+          for (let gy = 1; gy < 12; gy++) for (let gx = 1; gx < 12; gx++) {
+            gl.readPixels(
+              Math.floor((canvas.width * gx) / 12),
+              Math.floor((canvas.height * gy) / 12),
+              1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px,
+            );
+            colors.add(`${px[0] >> 4},${px[1] >> 4},${px[2] >> 4}`);
+            if (Math.abs(px[0] - 201) + Math.abs(px[1] - 220) + Math.abs(px[2] - 180) > 60) nonBg++;
+          }
+          return colors.size < 6 || nonBg < 8;
+        } catch {
+          return true;
+        }
+      };
+      let blankChecks = 0;
       const verifyDrawn = () => {
-        if (cancelled || !map || verified) return;
+        if (cancelled || !map || switchedToRaster) return;
         map.resize();
         map.once("render", () => {
-          if (cancelled || !map || verified) return;
-          try {
-            const canvas = map.getCanvas();
-            const gl = (canvas.getContext("webgl2") || canvas.getContext("webgl")) as
-              | WebGLRenderingContext | WebGL2RenderingContext | null;
-            if (!gl || canvas.width < 10) throw new Error("sem canvas");
-            const px = new Uint8Array(4);
-            const colors = new Set<string>();
-            let nonBg = 0, total = 0;
-            for (let gy = 1; gy < 12; gy++) for (let gx = 1; gx < 12; gx++) {
-              gl.readPixels(
-                Math.floor((canvas.width * gx) / 12),
-                Math.floor((canvas.height * gy) / 12),
-                1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px,
-              );
-              total++;
-              colors.add(`${px[0] >> 4},${px[1] >> 4},${px[2] >> 4}`);
-              // fundo verde-claro ≈ (201,220,180); ruas/labels/edifícios diferem
-              if (Math.abs(px[0] - 201) + Math.abs(px[1] - 220) + Math.abs(px[2] - 180) > 60) nonBg++;
-            }
-            if (colors.size >= 6 && nonBg >= 8) {
-              verified = true;
-              applySarStyle(map);
-              clearTimeout(slowTimer);
-              setMapSlow(false); setRasterFallback(false);
-              setMapReady(true);
-              return;
-            }
-          } catch { /* mantém raster */ }
-          if (!retriedStyle && map.loaded()) {
-            retriedStyle = true;
-            map.setStyle("https://tiles.openfreemap.org/styles/positron");
-            map.once("style.load", () => { if (map) { applySarStyle(map); setTimeout(verifyDrawn, 1500); } });
-          } else {
-            setTimeout(verifyDrawn, 2500);
+          if (cancelled || !map || switchedToRaster) return;
+          if (!canvasLooksBlank()) {
+            clearTimeout(slowTimer);
+            setMapSlow(false);
+            setRasterFallback(false);
+            return;
           }
+          blankChecks++;
+          if (blankChecks >= 2) switchToRasterStyle();
+          else setTimeout(verifyDrawn, 2000);
         });
         map.triggerRepaint();
       };
-      map.once("style.load", () => { if (!cancelled && map) { applySarStyle(map); setTimeout(verifyDrawn, 1200); } });
-      map.once("idle", verifyDrawn);
-      map.on("load", verifyDrawn);
+      map.once("style.load", () => {
+        if (cancelled || !map) return;
+        applySarStyle(map);
+        setMapReady(true); // gestos/marcadores já, sem depender de pixels
+        setTimeout(verifyDrawn, 1500);
+      });
+      // Estilo vetorial nem carrega em 7 s: raster interativo já.
+      setTimeout(() => { if (!cancelled && map && !map.loaded()) switchToRasterStyle(); }, 7000);
       // Canvas acompanha o contentor (barra do browser, rotação, fullscreen):
       // tamanho errado = tiles cortados nas bordas/centro vazio.
       const ro = new ResizeObserver(() => { map?.resize(); });
@@ -703,13 +737,14 @@ export function CommunityMap(props: CommunityMapProps) {
   // Câmara a seguir-me: centro + rumo + pitch 60 (zoom do pinch fica).
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !follow || !pos) return;
+    if (!map || !mapReady || !follow) return;
     const c = map.getCenter();
-    const movedM = haversineM({ lat: c.lat, lng: c.lng }, pos);
+    const target = pos ?? { lat: c.lat, lng: c.lng };
+    const movedM = pos ? haversineM({ lat: c.lat, lng: c.lng }, pos) : 0;
     const bearingDiff = Math.abs(((heading - map.getBearing() + 540) % 360) - 180);
     if (movedM < 12 && bearingDiff < 6) return;
     map.easeTo({
-      center: [pos.lng, pos.lat],
+      center: [target.lng, target.lat],
       bearing: heading,
       pitch: PITCH,
       duration: 900,
@@ -767,9 +802,11 @@ export function CommunityMap(props: CommunityMapProps) {
       if (h != null && (posRef.current?.speed ?? 0) <= 0.6) targetHeadingRef.current = h;
     };
     window.addEventListener("deviceorientation", onOrient);
+    window.addEventListener("deviceorientationabsolute", onOrient as EventListener);
     return () => {
       navigator.geolocation.clearWatch(watchId);
       window.removeEventListener("deviceorientation", onOrient);
+      window.removeEventListener("deviceorientationabsolute", onOrient as EventListener);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [privacy.trackingConsent]);
@@ -1038,6 +1075,8 @@ export function CommunityMap(props: CommunityMapProps) {
   };
   const centerOnMe = () => {
     setFollow(true);
+    const doe = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
+    if (typeof doe.requestPermission === "function") void doe.requestPermission().catch(() => undefined);
     const map = mapRef.current;
     const target = posRef.current ?? LISBON;
     map?.easeTo({
@@ -1083,6 +1122,7 @@ export function CommunityMap(props: CommunityMapProps) {
       <div
         ref={wrapRef}
         data-no-swipe
+        data-no-elastic="1"
         className={
           cssFullscreen
             ? "fixed inset-0 z-[90] h-[100dvh] w-full overflow-hidden bg-[#d9e2cb] select-none"
@@ -1095,10 +1135,14 @@ export function CommunityMap(props: CommunityMapProps) {
         onWheel={(e) => e.stopPropagation()}
       >
         {/* Mapa 3D real (MapLibre + OpenFreeMap/OSM, sem chave) */}
+        {/* CAUSA RAIZ mapa verde/sem gestos: o CSS do MapLibre
+            (.maplibregl-map{position:relative}) anulava o absolute inset-0
+            e o canvas nascia com 300px de altura — tiles/gestos só no topo,
+            resto fundo verde. Altura/largura 100% explícitas no contentor. */}
         <div
           ref={mapContainerRef}
-          className="absolute inset-0"
-          style={{ touchAction: "none", overscrollBehavior: "none" }}
+          className="absolute inset-0 h-full w-full"
+          style={{ touchAction: "none", overscrollBehavior: "none", height: "100%", width: "100%" }}
           aria-label="Mapa 3D da comunidade"
         />
         {rasterFallback && !mapReady && (
