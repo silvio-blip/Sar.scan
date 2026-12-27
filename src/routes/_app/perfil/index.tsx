@@ -21,6 +21,7 @@ import {
   ChevronDown,
   History,
   Bell,
+  Fingerprint,
   Ruler,
   Loader2,
 } from "lucide-react";
@@ -46,6 +47,22 @@ export function PerfilPage() {
   const [pushActive, setPushActive] = useState(
     () => localStorage.getItem("push_notifications_active") !== "false",
   );
+  // Desbloqueio biométrico (só app instalada): interruptor em Segurança.
+  const [biometricNative, setBiometricNative] = useState(false);
+  const [biometricOn, setBiometricOn] = useState(false);
+  useEffect(() => {
+    void (async () => {
+      const [{ isNativeApp, getNativeDeviceCapabilities }, unlock] = await Promise.all([
+        import("@/lib/device-sync"),
+        import("@/lib/biometric-unlock"),
+      ]);
+      if (!isNativeApp()) return;
+      const caps = await getNativeDeviceCapabilities();
+      if (!caps?.biometricAvailable) return;
+      setBiometricNative(true);
+      setBiometricOn(unlock.biometricUnlockEnabled());
+    })();
+  }, []);
 
   // Uma expansão de cada vez: abrir outra fecha a anterior com a mesma mola.
   const [open, setOpen] = useState<"metas" | "objetivo" | "dados" | null>(null);
@@ -208,6 +225,30 @@ export function PerfilPage() {
 
       {/* Segurança e conta */}
       <Section title={t("profile.sectionSecurity")}>
+        {biometricNative && (
+          <div className="flat-row relative flex min-w-0 items-center gap-4 overflow-visible px-5 py-4">
+            <RowIcon Icon={Fingerprint} />
+            <div className="flex-1 min-w-0 font-medium text-base text-black">
+              Desbloquear com biometria
+            </div>
+            <Switch
+              label=""
+              color="#2E4A3B"
+              checked={biometricOn}
+              onChange={(checked) => {
+                void (async () => {
+                  const unlock = await import("@/lib/biometric-unlock");
+                  if (checked) {
+                    // Só liga se o prompt nativo confirmar neste telemóvel.
+                    if (!(await unlock.confirmBiometricUnlock())) return;
+                  }
+                  unlock.setBiometricUnlock(checked);
+                  setBiometricOn(checked);
+                })();
+              }}
+            />
+          </div>
+        )}
         {isAdmin && <Row to="/admin" Icon={Shield} label={t("profile.adminPanel")} />}
         <Row to="/perfil/alterar-senha" Icon={Lock} label={t("profile.changePassword")} />
         <Row to="/direitos-privacidade" Icon={Shield} label={t("profile.privacy")} />

@@ -10,7 +10,10 @@ import { toast } from "@/lib/toast";
 import {
   DeviceSync,
   confirmWithDeviceCredential,
+  getNativeDeviceCapabilities,
   isNativeApp,
+  openNfcSettingsNative,
+  type NativeDeviceCapabilities,
   nfcArmNative,
   nfcAvailable,
   nfcReaderNative,
@@ -622,6 +625,32 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRef = useRef(false);
   openRef.current = open;
+  // NFC/biometria não têm modal de permissão no Android (permissões
+  // normais, só manifesto) — verificar o estado ao entrar na
+  // Comunidade e ao voltar das definições, e avisar visivelmente se
+  // estiver desligado. Tudo ligado = nenhum aviso. O ciclo NFC de
+  // fundo continua a correr: ao ligar nas definições e voltar, a
+  // escuta arranca sozinha na volta seguinte do ciclo.
+  const [caps, setCaps] = useState<NativeDeviceCapabilities | null>(null);
+  const [capsDismissed, setCapsDismissed] = useState(false);
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let alive = true;
+    const check = () => {
+      void getNativeDeviceCapabilities().then((c) => { if (alive && c) setCaps(c); });
+    };
+    check();
+    const onVisible = () => { if (document.visibilityState === "visible") check(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      alive = false;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, []);
 
   useEffect(() => {
     if (!myId) return;
@@ -730,8 +759,46 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
     };
   }, [myId]);
 
+  const nfcOff = caps?.nfcPresent === true && caps?.nfcEnabled === false;
+  const nfcMissing = caps?.nfcPresent === false;
+  const biometricMissing = caps?.biometricAvailable === false;
   return (
     <>
+      {!open && !capsDismissed && (nfcOff || nfcMissing || biometricMissing) && (
+        <div
+          className="fixed left-1/2 z-[80] flex w-[calc(100%-32px)] max-w-[440px] -translate-x-1/2 flex-col items-center gap-2"
+          style={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }}
+          data-no-sync-gesture
+        >
+          {nfcOff && (
+            <button
+              onClick={() => void openNfcSettingsNative()}
+              className="pressable flex items-center gap-2 rounded-full bg-black px-5 py-3 text-sm font-bold text-white shadow-lg"
+            >
+              <Nfc className="size-5 text-[#4ade80]" strokeWidth={1.7} />
+              NFC desligado — toca para ligar
+            </button>
+          )}
+          {nfcMissing && (
+            <p className="rounded-full bg-black px-5 py-3 text-center text-sm font-bold text-white shadow-lg">
+              Este telemóvel não tem NFC — sincroniza por QR ou código.
+            </p>
+          )}
+          {biometricMissing && (
+            <p className="rounded-full bg-black px-5 py-3 text-center text-sm font-bold text-white shadow-lg">
+              Sem digital nem palavra-passe neste telemóvel — ativa um bloqueio de ecrã para confirmar a sincronização.
+            </p>
+          )}
+          {(nfcMissing || biometricMissing) && !nfcOff && (
+            <button
+              onClick={() => setCapsDismissed(true)}
+              className="pressable rounded-full bg-black/[0.06] px-4 py-1.5 text-xs font-bold text-black/60"
+            >
+              Entendi
+            </button>
+          )}
+        </div>
+      )}
       {points.map((pt, i) => (
         <span
           key={i}

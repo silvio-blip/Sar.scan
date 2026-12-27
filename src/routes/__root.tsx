@@ -7,6 +7,7 @@ import { CallProvider } from "@/lib/CallContext";
 import { GlassToaster } from "@/components/liquid-glass/glass-toast";
 import { PwaInstall } from "@/components/pwa-install";
 import { PushBanner } from "@/components/push-banner";
+import { BiometricLock } from "@/components/biometric-lock";
 
 function NotFoundComponent() {
   return (
@@ -82,6 +83,7 @@ function RootComponent() {
           {/* Notificação interna: bolha Liquid Glass a sair do topo, só faixa superior. */}
           <PwaInstall />
           <PushBanner />
+          <BiometricLock />
           <GlassToaster gather={false} side="top" align="center" offset={10} labels={{ less: "Mostrar menos", clear: "Limpar" }} className="sar-toast-veil w-[min(26rem,calc(100vw-1.25rem))]" />
         </CallProvider>
       </AuthProvider>

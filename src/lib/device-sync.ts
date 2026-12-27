@@ -388,6 +388,8 @@ export async function nfcRead(onPayload: (payload: string) => void): Promise<voi
 /** Nativo (APK): digital/palavra-passe do sistema + NFC HCE/leitor. */
 type NativeSync = {
   authenticate?: (o: object) => Promise<{ ok?: boolean }>;
+  deviceCapabilities?: () => Promise<NativeDeviceCapabilities>;
+  openNfcSettings?: () => Promise<unknown>;
   nfcArm?: (o: object) => Promise<unknown>;
   nfcListen?: () => Promise<{ payload?: string }>;
   nfcReader?: (o: object) => Promise<unknown>;
@@ -400,7 +402,26 @@ async function nativeSync(): Promise<NativeSync | null> {
     return nativeCallPlugin() as NativeSync | null;
   } catch { return null; }
 }
-export async function confirmWithDeviceCredential(): Promise<boolean | null> {
+/** Estado NFC/biometria no APK. NFC e biometria são permissões
+ * normais do Android — nunca aparece modal a pedi-las (só câmara,
+ * microfone, notificações e localização pedem). Por isso a app
+ * verifica o estado e avisa visivelmente se estiver desligado. */
+export type NativeDeviceCapabilities = {
+  nfcPresent?: boolean;
+  nfcEnabled?: boolean;
+  biometricAvailable?: boolean;
+};
+export async function getNativeDeviceCapabilities(): Promise<NativeDeviceCapabilities | null> {
+  const n = await nativeSync();
+  if (!n?.deviceCapabilities) return null; // web ou APK antigo: sem aviso inventado
+  try { return await n.deviceCapabilities(); } catch { return null; }
+}
+export async function openNfcSettingsNative(): Promise<boolean> {
+  const n = await nativeSync();
+  if (!n?.openNfcSettings) return false;
+  try { await n.openNfcSettings(); return true; } catch { return false; }
+}
+export async function confirmWithDeviceCredential(title = "Sincronizar dispositivos"): Promise<boolean | null> {
   const n = await nativeSync();
   if (!n) return null; // web: confirmação pelo código igual nos dois ecrãs
   if (!n.authenticate) return false; // APK antigo sem digital: nunca passar em silêncio
@@ -408,7 +429,7 @@ export async function confirmWithDeviceCredential(): Promise<boolean | null> {
     // Teto de 60s: nunca ficar "A pedir a tua digital..." para sempre
     // se o resultado nativo se perder — devolve false e dá para repetir.
     const r = await Promise.race([
-      n.authenticate({ title: "Sincronizar dispositivos" }),
+      n.authenticate({ title }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 60_000)),
     ]);
     return Boolean(r.ok);

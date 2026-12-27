@@ -112,7 +112,7 @@ public class CallServicePlugin extends Plugin {
         androidx.biometric.BiometricPrompt.PromptInfo info =
           new androidx.biometric.BiometricPrompt.PromptInfo.Builder()
             .setTitle(call.getString("title", "Sincronizar dispositivos"))
-            .setSubtitle("Confirma com a tua impressão digital ou palavra-passe")
+            .setSubtitle(call.getString("subtitle", "Confirma com a tua impressão digital ou palavra-passe"))
             .setAllowedAuthenticators(
               androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
               | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
@@ -143,6 +143,50 @@ public class CallServicePlugin extends Plugin {
       r.put("ok", resultCode == android.app.Activity.RESULT_OK);
       authCall.resolve(r); authCall = null;
     }
+  }
+  /** Estado real NFC/biometria. São permissões NORMAIS no Android:
+   * não há modal de permissão em tempo de execução (ao contrário de
+   * câmara/microfone) — basta estarem no manifesto. O que a app tem
+   * de fazer é verificar se o hardware existe e está ligado e avisar
+   * visivelmente quando não está, senão o utilizador aproxima os
+   * telemóveis e nada acontece sem explicação nenhuma. */
+  @PluginMethod public void deviceCapabilities(PluginCall call) {
+    JSObject r = new JSObject();
+    try {
+      android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
+      r.put("nfcPresent", adapter != null);
+      r.put("nfcEnabled", adapter != null && adapter.isEnabled());
+    } catch (Throwable e) {
+      r.put("nfcPresent", false);
+      r.put("nfcEnabled", false);
+    }
+    boolean biometric = false;
+    try {
+      int can = androidx.biometric.BiometricManager.from(getContext()).canAuthenticate(
+        androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+        | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+      biometric = can == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS;
+    } catch (Throwable ignored) {}
+    r.put("biometricAvailable", biometric);
+    call.resolve(r);
+  }
+  /** Abre as definições NFC do Android para o utilizador ligar. */
+  @PluginMethod public void openNfcSettings(PluginCall call) {
+    String[] actions = {
+      android.provider.Settings.ACTION_NFC_SETTINGS,
+      android.provider.Settings.ACTION_WIRELESS_SETTINGS,
+      android.provider.Settings.ACTION_SETTINGS,
+    };
+    for (String action : actions) {
+      try {
+        Intent i = new Intent(action);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+        call.resolve();
+        return;
+      } catch (Throwable ignored) {}
+    }
+    call.reject("sem definições NFC");
   }
   /** Este dispositivo passa a emitir o código de sync por NFC (HCE). */
   @PluginMethod public void nfcArm(PluginCall call) {
