@@ -416,7 +416,6 @@ export function CommunityMap(props: CommunityMapProps) {
   const [rendering, setRendering] = useState(true); // "A carregar mapa…" até idle
   const active = props.active !== false;
   const [mapSlow, setMapSlow] = useState(false);
-  const [rasterFallback, setRasterFallback] = useState(true); // ruas raster já, 3D substitui quando provar desenho
   const [controlsOpen, setControlsOpen] = useState(false);
   const runCardDrag = useDragControls();
   const runCardContentRef = useRef<HTMLDivElement>(null);
@@ -490,13 +489,8 @@ export function CommunityMap(props: CommunityMapProps) {
     let cancelled = false;
     let map: MLMap | null = null;
     const slowTimer = setTimeout(() => {
-      if (!cancelled) { setMapSlow(true); setRasterFallback(true); }
+      if (!cancelled) setMapSlow(true);
     }, 6000);
-    // Sem WebGL (GPU/contexto recusado no telemóvel): raster já, nunca vazio.
-    try {
-      const c = document.createElement("canvas");
-      if (!c.getContext("webgl2") && !c.getContext("webgl")) setRasterFallback(true);
-    } catch { setRasterFallback(true); }
 
     void (async () => {
       const ml = await import("maplibre-gl");
@@ -548,58 +542,18 @@ export function CommunityMap(props: CommunityMapProps) {
       mapRef.current = map;
       map.addControl(new ml.AttributionControl({ compact: true }), "bottom-left");
 
-      // CAUSA dos gestos mortos no telemóvel (2026-12-27): mapReady e a
-      // saída do raster dependiam de provar pixels WebGL (readPixels). No
-      // telemóvel do Zerox essa prova falhava sempre: o raster ESTÁTICO
-      // ficava por cima para sempre, os gestos moviam o mapa invisível por
-      // baixo (sem arrastar/zoom/rotação visíveis) e os marcadores
-      // (avatar próprio + pessoas) nunca nasciam porque exigiam mapReady.
-      // Agora: mapReady nasce no style.load; se o canvas estiver vazio,
-      // troca-se para um estilo RASTER dentro do próprio MapLibre — ruas
-      // garantidas E gestos/marcadores/bússola a funcionar no mesmo mapa.
-      let switchedToRaster = false;
-      const RASTER_STYLE = {
-        version: 8,
-        sources: {
-          osm: {
-            type: "raster",
-            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-            tileSize: 256,
-            attribution: "© OpenStreetMap",
-          },
-        },
-        layers: [{ id: "osm", type: "raster", source: "osm" }],
-      } as Parameters<MLMap["setStyle"]>[0];
-      const switchToRasterStyle = () => {
-        if (cancelled || !map || switchedToRaster) return;
-        switchedToRaster = true;
-        map.setStyle(RASTER_STYLE);
-        map.once("style.load", () => {
-          if (cancelled || !map) return;
-          applySarStyle(map); // rastro continua; edifícios só com fonte vetorial
-          clearTimeout(slowTimer);
-          setMapSlow(false);
-          setRasterFallback(false);
-          setMapReady(true);
-          map.resize();
-        });
-      };
       // SEM prova de pixels: readPixels num canvas WebGL sem
       // preserveDrawingBuffer lê o buffer já limpo = "vazio" sempre, e
-      // isso forçava o estilo raster borrado no telemóvel do Zerox
-      // (prévia 2D que não re-renderiza nítida no zoom). O estilo
-      // VETORIAL fica; raster interativo só se o estilo nem carregar.
+      // isso forçava outro mapa no telemóvel do Zerox. Regra dele:
+      // SÓ OpenFreeMap Liberty, nenhum outro mapa/estilo carrega, nunca.
       map.once("style.load", () => {
         if (cancelled || !map) return;
         applySarStyle(map);
         clearTimeout(slowTimer);
         setMapSlow(false);
-        setRasterFallback(false); // vetorial no ecrã: ruas nítidas no zoom
         setMapReady(true); // gestos/marcadores já
         map.resize();
       });
-      // Estilo vetorial nem carrega em 7 s: raster interativo já.
-      setTimeout(() => { if (!cancelled && map && !map.loaded()) switchToRasterStyle(); }, 7000);
       // Canvas acompanha o contentor (barra do browser, rotação, fullscreen):
       // tamanho errado = tiles cortados nas bordas/centro vazio.
       const ro = new ResizeObserver(() => { map?.resize(); });
@@ -609,7 +563,7 @@ export function CommunityMap(props: CommunityMapProps) {
         // Erro de estilo/tiles/worker: mostrar retry em vez de loading eterno.
         if (!cancelled && !map?.loaded()) {
           console.warn("[mapa] erro MapLibre:", e.error?.message ?? e);
-          setMapSlow(true); setRasterFallback(true);
+          setMapSlow(true);
         }
       });
       // Arrastar/rodar à mão desliga o seguir; pinch-zoom mantém o seguir.
@@ -657,7 +611,7 @@ export function CommunityMap(props: CommunityMapProps) {
       });
     })().catch((err) => {
       console.warn("[mapa] falha a iniciar MapLibre:", err);
-      if (!cancelled) { setMapSlow(true); setRasterFallback(true); } });
+      if (!cancelled) setMapSlow(true); });
 
     return () => {
       cancelled = true;
@@ -681,14 +635,8 @@ export function CommunityMap(props: CommunityMapProps) {
       return;
     }
     setMapSlow(false);
-    // Alterna para o estilo leve da OpenFreeMap se o liberty estiver lento.
-    const current = map.getStyle()?.name ?? "";
-    map.setStyle(
-      current.toLowerCase().includes("positron")
-        ? STYLE_URL
-        : "https://tiles.openfreemap.org/styles/positron",
-    );
-    setRasterFallback(true);
+    // Retry recarrega SÓ o Liberty (nenhum outro estilo, regra Zerox).
+    map.setStyle(STYLE_URL);
     map.once("style.load", () => {
       applySarStyle(map);
       map.resize();
@@ -1191,16 +1139,6 @@ export function CommunityMap(props: CommunityMapProps) {
   // PageElastic/page-slime (ancestral com transform) o fixed inset-0
   // ancorava ao ancestral, não ao ecrã, e o canvas WebGL nascia com
   // tamanho errado/zero. No body é fullscreen real, atrás da barra (z-40).
-  const center = pos ?? LISBON;
-  const rz = 16;
-  const rfx = ((center.lng + 180) / 360) * 2 ** rz;
-  const rfy = ((1 - Math.log(Math.tan((center.lat * Math.PI) / 180) + 1 / Math.cos((center.lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** rz;
-  const rtx = Math.floor(rfx);
-  const rty = Math.floor(rfy);
-  // Grelha 5×5 centrada EXATAMENTE na posição (fração do tile incluída):
-  // cobre o ecrã inteiro do telemóvel, sem centro vazio nem bordas cortadas.
-  const rasterLeft = `calc(50% - ${Math.round(((rfx - rtx) + 2) * 256)}px)`;
-  const rasterTop = `calc(50% - ${Math.round(((rfy - rty) + 2) * 256)}px)`;
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className="sar-community-map fixed inset-0 z-30 bg-[#d9e2cb]" style={{ display: active ? undefined : "none" }} aria-hidden={!active}>
@@ -1248,21 +1186,6 @@ export function CommunityMap(props: CommunityMapProps) {
             .sar-community-map .inset-x-3 { left: 0.5rem; right: 0.5rem; }
           }
         `}</style>
-        {rasterFallback && !mapReady && (
-          <div aria-label="Mapa" className="pointer-events-none absolute inset-0 overflow-hidden bg-[#e8efe0]">
-            <div className="absolute grid grid-cols-5" style={{ width: 1280, height: 1280, left: rasterLeft, top: rasterTop }}>
-              {[-2,-1,0,1,2].flatMap((dy) => [-2,-1,0,1,2].map((dx) => (
-                <img key={`${dx},${dy}`} alt="" draggable={false} className="h-64 w-64 select-none"
-                  src={`https://tile.openstreetmap.org/${rz}/${rtx + dx}/${rty + dy}.png`} />
-              )))}
-            </div>
-            <span className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full bg-black px-3 py-1.5 text-xs font-bold text-white shadow-lg">
-              <MapPin className="size-3.5 text-[#4ade80]" /> {pos ? "Estás aqui" : "Lisboa"}
-            </span>
-            <span className="absolute bottom-1 left-2 text-[10px] text-black/60">© OpenStreetMap</span>
-          </div>
-        )}
-
         {(!mapReady || rendering) && active && (
           <div className="pointer-events-none absolute inset-x-0 top-16 z-20 flex justify-center">
             <span className="flex items-center gap-2 rounded-full bg-black px-4 py-2 text-sm font-semibold text-white shadow-lg">
@@ -1271,7 +1194,7 @@ export function CommunityMap(props: CommunityMapProps) {
             </span>
           </div>
         )}
-        {mapSlow && !mapReady && !rasterFallback && (
+        {mapSlow && !mapReady && (
           <div className="absolute inset-x-3 bottom-3 z-30 flex items-center gap-3 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
             <MapPin className="size-5 shrink-0 text-black" strokeWidth={1.6} />
             <p className="min-w-0 flex-1 text-sm leading-snug text-black/70">
@@ -1434,8 +1357,8 @@ export function CommunityMap(props: CommunityMapProps) {
 
         {!privacy.trackingConsent && !controlsOpen && (
           <button onClick={() => setControlsOpen(true)} style={{ bottom: navClear }}
-            className="pressable absolute inset-x-3 z-30 mx-auto flex w-fit items-center gap-2 rounded-full bg-black px-5 py-3 text-sm font-bold text-white shadow-lg">
-            <span className="h-1.5 w-10 rounded-full bg-white/40" /> Iniciar corrida ▴
+            className="pressable absolute inset-x-3 z-30 mx-auto flex w-fit items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-black shadow-lg">
+            <span className="h-1.5 w-10 rounded-full bg-black/25" /> Iniciar corrida ▴
           </button>
         )}
         {/* Sem consentimento: explicação ANTES de pedir GPS */}
@@ -1545,14 +1468,14 @@ export function CommunityMap(props: CommunityMapProps) {
             width: ["208px", "calc(100% - 24px)", "calc(100% - 24px)"],
             height: [48, 48, runCardH],
             borderRadius: [999, 28, 24],
-            backgroundColor: ["rgba(0,0,0,1)", "rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)"],
+            backgroundColor: ["rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)"],
           } : {
             // Fechar = reverse exato: 1) desce/encolhe a altura,
             // 2) diminui a largura até encaixar no botãozinho.
             width: ["calc(100% - 24px)", "calc(100% - 24px)", "208px"],
             height: [runCardH, 48, 48],
             borderRadius: [24, 28, 999],
-            backgroundColor: ["rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)", "rgba(0,0,0,1)"],
+            backgroundColor: ["rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)"],
           }}
           transition={{ duration: 0.62, times: [0, 0.46, 1], ease: [0.32, 0.72, 0.24, 1] }}
           style={{ bottom: navClear, x: "-50%" }}
@@ -1568,8 +1491,8 @@ export function CommunityMap(props: CommunityMapProps) {
             onPointerDown={(e) => { if (controlsOpen) runCardDrag.start(e); }}
             aria-expanded={controlsOpen}
             style={{ touchAction: controlsOpen ? "none" : undefined }}
-            className={`pressable mx-auto flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold ${controlsOpen ? "bg-black/[0.06] text-black" : "bg-transparent text-white"}`}>
-            <span className={`h-1.5 w-10 rounded-full ${controlsOpen ? "bg-black/25" : "bg-white/40"}`} />
+            className={`pressable mx-auto flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold ${controlsOpen ? "bg-black/[0.06] text-black" : "bg-transparent text-black"}`}>
+            <span className={`h-1.5 w-10 rounded-full bg-black/25`} />
             {activity ? "Atividade a decorrer" : "Iniciar corrida"} {controlsOpen ? "▾" : "▴"}
           </button>
           <motion.div

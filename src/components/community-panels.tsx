@@ -655,12 +655,6 @@ function parseLocation(text: string): { lat: number; lng: number } | null {
   const [lat, lng] = text.slice(LOC_PREFIX.length).split(",").map(Number);
   return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 }
-function locationTile(lat: number, lng: number) {
-  const z = 16;
-  const x = Math.floor(((lng + 180) / 360) * 2 ** z);
-  const y = Math.floor(((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z);
-  return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
-}
 
 const CONV_KEY = "sar-community-convs-v1";
 function loadConvs(): Record<string, string> {
@@ -1124,7 +1118,6 @@ export function MessagesPanel({
                     "Mensagem apagada"
                   ) : parseLocation(m.text) ? (
                     <span className="block">
-                      <img src={locationTile(parseLocation(m.text)!.lat, parseLocation(m.text)!.lng)} alt="" className="mb-2 h-32 w-56 max-w-full rounded-2xl object-cover" />
                       <span className="flex items-center gap-1.5 font-bold">
                         <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> Localização partilhada
                       </span>
