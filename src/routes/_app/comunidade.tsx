@@ -77,6 +77,7 @@ function ComunidadePage() {
   const [openWith, setOpenWith] = useState<Person | null>(null);
   const [inviteTitle, setInviteTitle] = useState<string | null>(null);
   const [currentPos, setCurrentPos] = useState<{ lat: number; lng: number } | null>(null);
+  const [routeRequest, setRouteRequest] = useState<{ lat: number; lng: number; label: string; nonce: number } | null>(null);
   const ensuredForRef = useRef<string | null>(null);
 
   const myId = user?.id ?? "";
@@ -207,6 +208,7 @@ function ComunidadePage() {
         onPrivacyChange={changePrivacy}
         onOpenPrivacy={() => setPrivacyOpen(true)}
         onPosition={onPosition}
+        routeRequest={routeRequest}
         onAdd={(p) => {
           void sendFriendRequest(myId, p.id)
             .then(() => toast.success(`Pedido de amizade enviado a ${p.name}.`))
@@ -261,6 +263,10 @@ function ComunidadePage() {
               openWith={openWith}
               onOpened={() => setOpenWith(null)}
               onCall={call}
+              onOpenLocation={(loc, label) => {
+                setRouteRequest({ ...loc, label, nonce: Date.now() });
+                setTab("mapa");
+              }}
             />
           )}
           {tab === "corridas" && (

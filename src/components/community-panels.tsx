@@ -672,12 +672,15 @@ export function MessagesPanel({
   openWith,
   onOpened,
   onCall,
+  onOpenLocation,
 }: {
   myId: string;
   friends: Person[];
   openWith: Person | null;
   onOpened: () => void;
   onCall: (p: Person, video?: boolean) => void;
+  /** Localização partilhada abre DENTRO da app (mapa próprio + rota a pé). */
+  onOpenLocation?: (loc: { lat: number; lng: number }, label: string) => void;
 }) {
   const [active, setActive] = useState<Person | null>(null);
   const [convId, setConvId] = useState<string | null>(null);
@@ -1122,14 +1125,13 @@ export function MessagesPanel({
                       <span className="flex items-center gap-1.5 font-bold">
                         <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> Localização partilhada
                       </span>
-                      <a
-                        href={`https://www.openstreetmap.org/?mlat=${parseLocation(m.text)!.lat}&mlon=${parseLocation(m.text)!.lng}#map=17/${parseLocation(m.text)!.lat}/${parseLocation(m.text)!.lng}`}
-                        target="_blank" rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
+                      <span
+                        role="button" tabIndex={0}
+                        onClick={(e) => { e.stopPropagation(); onOpenLocation?.(parseLocation(m.text)!, active.name); }}
                         className={`mt-1 inline-block font-semibold underline ${m.mine ? "text-[#4ade80]" : "text-[#166534]"}`}
                       >
-                        Abrir no mapa
-                      </a>
+                        Abrir no mapa da app · rota a pé
+                      </span>
                     </span>
                   ) : (
                     m.text

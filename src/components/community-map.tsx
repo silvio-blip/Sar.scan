@@ -36,6 +36,8 @@ import {
   MessageCircle,
   Phone,
   Footprints,
+  Flag,
+  Route as RouteIcon,
   X,
 } from "lucide-react";
 import type { GeoJSONSource, Map as MLMap, Marker as MLMarker } from "maplibre-gl";
@@ -105,6 +107,8 @@ interface CommunityMapProps {
   onPosition?: (pos: { lat: number; lng: number } | null) => void;
   /** false = aba escondida mas mapa MANTIDO VIVO (pré-carregado, sem recarregar). */
   active?: boolean;
+  /** Localização partilhada no chat: abrir aqui dentro + rota a pé. */
+  routeRequest?: { lat: number; lng: number; label: string; nonce: number } | null;
 }
 
 const LISBON = { lat: 38.7223, lng: -9.1393 };
@@ -272,6 +276,10 @@ function applySarStyle(map: MLMap) {
   if (!map.getSource("sar-route-me")) {
     map.addSource("sar-route-me", { type: "geojson", data: emptyLine });
   }
+  // Rota planeada a pé (destino marcado): tracejado preto por baixo do rastro.
+  if (!map.getSource("sar-planned")) {
+    map.addSource("sar-planned", { type: "geojson", data: emptyLine });
+  }
   const lineLayers: Parameters<MLMap["addLayer"]>[0][] = [
     {
       id: "sar-trails-other-casing",
@@ -291,6 +299,20 @@ function applySarStyle(map: MLMap) {
         "line-dasharray": [2, 1.4],
         "line-opacity": 0.9,
       },
+    },
+    {
+      id: "sar-planned-casing",
+      type: "line",
+      source: "sar-planned",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#ffffff", "line-width": 7, "line-opacity": 0.9 },
+    },
+    {
+      id: "sar-planned",
+      type: "line",
+      source: "sar-planned",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#111111", "line-width": 4, "line-dasharray": [1.6, 1.2] },
     },
     {
       id: "sar-route-me-casing",
@@ -459,10 +481,39 @@ export function CommunityMap(props: CommunityMapProps) {
   const compassRef = useRef(true);
   compassRef.current = compassOn;
   const [people, setPeople] = useState<MapPerson[]>([]);
-  useEffect(() => { const el = runCardContentRef.current; if (el) setRunCardH(el.scrollHeight); }, [people.length]);
+  // Altura do card = conteúdo real já com largura expandida, com teto
+  // responsivo (sem vazio gigante nem sair do ecrã em telas pequenas).
+  useEffect(() => {
+    const el = runCardContentRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const cap = Math.max(220, window.innerHeight - 210);
+      const h = Math.min(el.scrollHeight, cap);
+      setRunCardH((prev) => (Math.abs(prev - h) > 2 ? h : prev));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+    return () => ro.disconnect();
+  }, [people.length]);
   const [selected, setSelected] = useState<MapPerson | null>(null);
   const [route, setRoute] = useState<{ lat: number; lng: number }[]>([]);
   const [routeM, setRouteM] = useState(0);
+  // Rota a pé até destino marcado no mapa (OSRM foot, grátis).
+  const [planned, setPlanned] = useState<{ coords: { lat: number; lng: number }[]; distanceM: number; durationS: number; dest: { lat: number; lng: number }; label?: string } | null>(null);
+  const [navigating, setNavigating] = useState(false);
+  const navigatingRef = useRef(false);
+  navigatingRef.current = navigating;
+  const plannedRef = useRef(planned);
+  plannedRef.current = planned;
+  // Trocar rota/atividade ativa NUNCA cancela do nada: confirma primeiro.
+  const [pendingDest, setPendingDest] = useState<{ lat: number; lng: number; label?: string } | null>(null);
+  const lastRecalcRef = useRef(0);
+  const [pickingDest, setPickingDest] = useState(false);
+  const pickingDestRef = useRef(false);
+  pickingDestRef.current = pickingDest;
+  const [routeBusy, setRouteBusy] = useState(false);
+  const destMarkerRef = useRef<MLMarker | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [, setTick] = useState(0);
 
@@ -832,10 +883,11 @@ export function CommunityMap(props: CommunityMapProps) {
             targetHeadingRef.current = bearingDeg(last, next);
           }
         }
-        // Rastro conforme anda durante a atividade (a correr ou a andar).
-        if (last && stateRef.current.activity) {
+        // Rastro tempo real conforme anda durante a atividade (a correr
+        // ou a andar, mesmo em estado parado): ignora GPS impreciso/saltos.
+        if (last && stateRef.current.activity && (p.coords.accuracy ?? 0) <= 40) {
           const d = haversineM(last, next);
-          if (d >= 3 && d < 120) {
+          if (d >= 2 && d < 120) {
             setRouteM((m) => m + d);
             setRoute((r) => [...r.slice(-800), { lat: next.lat, lng: next.lng }]);
           }
@@ -1003,6 +1055,135 @@ export function CommunityMap(props: CommunityMapProps) {
     const source = map.getSource("sar-route-me") as GeoJSONSource | undefined;
     source?.setData(lineCollection([route]));
   }, [route, mapReady]);
+
+  // Linha da rota planeada a pé.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const source = map.getSource("sar-planned") as GeoJSONSource | undefined;
+    source?.setData(lineCollection(planned ? [planned.coords] : []));
+  }, [planned, mapReady]);
+
+  const planRouteTo = useCallback(async (
+    dest: { lat: number; lng: number },
+    label?: string,
+    opts?: { force?: boolean; from?: { lat: number; lng: number }; silent?: boolean },
+  ) => {
+    // Já há rota/atividade ativa e o destino muda: perguntar, nunca
+    // cancelar do nada (Zerox).
+    const cur = plannedRef.current;
+    const sameDest = cur && haversineM(cur.dest, dest) < 25;
+    if (!opts?.force && !sameDest && (cur || stateRef.current.activity)) {
+      setPendingDest({ ...dest, label });
+      setPickingDest(false);
+      return;
+    }
+    const from = opts?.from ?? posRef.current;
+    if (!from) { toast.error("Sem a tua localização ainda — espera o GPS e tenta outra vez."); return; }
+    setRouteBusy(true);
+    const path = `${from.lng},${from.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`;
+    const urls = [
+      `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${path}`,
+      `https://router.project-osrm.org/route/v1/foot/${path}`,
+    ];
+    try {
+      let data: { routes?: { distance: number; duration: number; geometry: { coordinates: [number, number][] } }[] } | null = null;
+      for (const url of urls) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) continue;
+          const json = await res.json();
+          if (json?.routes?.[0]?.geometry?.coordinates?.length > 1) { data = json; break; }
+        } catch { /* tenta o seguinte */ }
+      }
+      const r = data?.routes?.[0];
+      if (!r) throw new Error("sem rota");
+      const coords = r.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
+      setPlanned({ coords, distanceM: r.distance, durationS: r.duration, dest, label });
+      setPickingDest(false);
+      const map = mapRef.current; const ml = mlRef.current;
+      if (map && ml) {
+        destMarkerRef.current?.remove();
+        const el = document.createElement("div");
+        el.style.cssText = "width:26px;height:26px;border-radius:999px;background:#111;color:#4ade80;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35)";
+        el.textContent = "⚑";
+        destMarkerRef.current = new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map);
+        const bounds = coords.reduce(
+          (b, c) => b.extend([c.lng, c.lat] as [number, number]),
+          new ml.LngLatBounds([from.lng, from.lat], [from.lng, from.lat]),
+        );
+        map.fitBounds(bounds, { padding: { top: 90, bottom: 190, left: 40, right: 40 }, duration: 700, maxZoom: 17 });
+      }
+      if (!opts?.silent) toast.success(`Rota a pé${label ? ` até ${label.split(" ")[0]}` : ""}: ${fmtDistance(r.distance)} · cerca de ${Math.max(1, Math.round(r.duration / 60))} min.`);
+    } catch {
+      toast.error("Não consegui traçar rota a pé até aí. Toca noutro ponto.");
+    } finally {
+      setRouteBusy(false);
+    }
+  }, []);
+
+  // Localização partilhada no chat chega aqui: rota a pé dentro da app,
+  // sem redirecionar para fora. Se já há rota/atividade, confirma antes.
+  const routeNonceRef = useRef(0);
+  useEffect(() => {
+    const req = props.routeRequest;
+    if (!req || req.nonce === routeNonceRef.current) return;
+    routeNonceRef.current = req.nonce;
+    void planRouteTo({ lat: req.lat, lng: req.lng }, req.label);
+  }, [props.routeRequest, planRouteTo]);
+
+  // Dinâmico: a navegar e a afastar-se da rota, recalcula sozinho
+  // (no máximo de 20 em 20 s), sem confusão nem perguntas.
+  useEffect(() => {
+    if (!navigating || !pos || !planned) return;
+    const nearest = Math.min(...planned.coords.map((c) => haversineM(pos, c)));
+    if (nearest > 45 && Date.now() - lastRecalcRef.current > 20000) {
+      lastRecalcRef.current = Date.now();
+      void planRouteTo(planned.dest, planned.label, { force: true, silent: true });
+    }
+  }, [pos, navigating, planned, planRouteTo]);
+
+  // Tocar no mapa com "escolher destino" ativo marca o destino.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const onClick = (e: { lngLat: { lat: number; lng: number } }) => {
+      if (!pickingDestRef.current) return;
+      void planRouteTo({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+    };
+    map.on("click", onClick);
+    return () => { map.off("click", onClick); };
+  }, [mapReady, planRouteTo]);
+
+  const clearPlanned = () => {
+    setPlanned(null);
+    setNavigating(false);
+    setPickingDest(false);
+    destMarkerRef.current?.remove();
+    destMarkerRef.current = null;
+  };
+
+  // Iniciar: recalcula da posição EXATA agora, começa atividade/rastro
+  // e segue com bússola — tudo dentro da app.
+  const startNavigation = () => {
+    if (!planned) return;
+    const dest = planned.dest; const label = planned.label;
+    const begin = (from?: { lat: number; lng: number }) => {
+      if (!stateRef.current.activity) startActivity();
+      setNavigating(true);
+      setFollow(true);
+      setCompassOn(true);
+      lastRecalcRef.current = Date.now();
+      void planRouteTo(dest, label, { force: true, from });
+    };
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (p) => { setPos({ lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed }); begin({ lat: p.coords.latitude, lng: p.coords.longitude }); },
+        () => begin(),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
+      );
+    } else begin();
+  };
 
   // Meu marcador (avatar + cone de direção; o mapa roda com o rumo).
   useEffect(() => {
@@ -1224,6 +1405,9 @@ export function CommunityMap(props: CommunityMapProps) {
             .sar-community-map .text-sm { font-size: 0.8125rem; }
             .sar-community-map .rounded-\[24px\] { border-radius: 20px; }
           }
+          @media (max-height: 560px) {
+            .sar-community-map .size-10 { width: 2rem; height: 2rem; }
+          }
           @media (max-width: 320px) {
             .sar-community-map .size-10 { width: 2rem; height: 2rem; }
             .sar-community-map .gap-2 { gap: 0.375rem; }
@@ -1254,8 +1438,8 @@ export function CommunityMap(props: CommunityMapProps) {
         )}
 
         {/* Estado / privacidade no topo */}
-        <div className="absolute left-3 top-3 z-30 flex max-w-[72%] flex-col items-start gap-1.5">
-          <span className="flex items-center gap-1.5 rounded-full bg-black/88 px-3 py-1.5 text-xs font-semibold text-white">
+        <div style={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }} className="absolute left-3 z-30 flex max-w-[calc(100%-72px)] flex-col items-start gap-1.5">
+          <span className="flex max-w-full items-center gap-1.5 overflow-hidden rounded-full bg-black/88 px-3 py-1.5 text-xs font-semibold text-white [&>*]:min-w-0">
             {visibleNow ? (
               <>
                 <span className="size-2 animate-pulse rounded-full bg-[#4ade80]" />
@@ -1263,7 +1447,7 @@ export function CommunityMap(props: CommunityMapProps) {
                 {privacy.visibility === "friends"
                   ? "amigos"
                   : privacy.visibility === "nearby"
-                    ? "quem está perto"
+                    ? "perto"
                     : "quem corre"}
               </>
             ) : inSafeZone ? (
@@ -1290,8 +1474,25 @@ export function CommunityMap(props: CommunityMapProps) {
           )}
         </div>
 
+        {pickingDest && (
+          <div style={{ top: "calc(env(safe-area-inset-top, 0px) + 64px)" }} className="absolute inset-x-3 z-40 mx-auto flex w-fit max-w-full items-center gap-2 rounded-full bg-black py-2 pl-4 pr-2 text-sm font-bold text-white shadow-lg">
+            <Flag className="size-4 shrink-0 text-[#4ade80]" />
+            <span className="min-w-0 truncate">{routeBusy ? "A traçar rota a pé…" : "Toca no mapa no destino"}</span>
+            <button onClick={() => setPickingDest(false)} className="pressable shrink-0 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold">Cancelar</button>
+          </div>
+        )}
+        {planned && !pickingDest && !controlsOpen && (
+          <div style={{ bottom: `calc(${navClear} + 60px)` }} className="absolute inset-x-3 z-30 mx-auto flex w-fit max-w-full items-center gap-2 rounded-full bg-black py-2 pl-4 pr-2 text-sm font-bold text-white shadow-lg">
+            <RouteIcon className="size-4 shrink-0 text-[#4ade80]" />
+            <span className="min-w-0 truncate">{navigating ? "A caminho" : "Rota a pé"}{planned.label ? ` até ${planned.label.split(" ")[0]}` : ""} · {fmtDistance(planned.distanceM)} · {Math.max(1, Math.round(planned.durationS / 60))} min</span>
+            {!navigating && (
+              <button onClick={startNavigation} className="pressable shrink-0 rounded-full bg-[#4ade80] px-3.5 py-1.5 text-xs font-extrabold text-black">Iniciar</button>
+            )}
+            <button onClick={clearPlanned} aria-label="Limpar rota" className="pressable flex size-7 shrink-0 items-center justify-center rounded-full bg-white/15"><X className="size-4" /></button>
+          </div>
+        )}
         {locatePrompt && !pos && !locateDismissed && (
-          <div className="absolute inset-x-3 top-16 z-30 flex items-center gap-3 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
+          <div className="absolute inset-x-3 top-16 z-30 flex max-h-[calc(100dvh-220px)] flex-wrap items-center gap-3 overflow-y-auto rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
               <MapPin className="size-5" strokeWidth={1.6} />
             </span>
@@ -1319,7 +1520,7 @@ export function CommunityMap(props: CommunityMapProps) {
         )}
 
         {/* Zoom / centrar / norte / tela cheia */}
-        <div className="absolute right-3 top-3 z-30 flex flex-col gap-2">
+        <div style={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }} className="absolute right-3 z-30 flex max-h-[calc(100dvh-180px)] flex-col gap-2 overflow-y-auto pb-1 [scrollbar-width:none]">
           <button
             aria-label="Aproximar"
             onClick={() => mapRef.current?.zoomIn({ duration: 300 })}
@@ -1450,6 +1651,34 @@ export function CommunityMap(props: CommunityMapProps) {
           </div>
         )}
 
+        {pendingDest && (
+          <div className="absolute inset-0 z-50 flex items-end justify-center bg-black/45 p-3" style={{ paddingBottom: navClear }}>
+            <div className="w-full max-w-md rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.4)]">
+              <p className="font-bold text-black">Desejas cancelar {planned ? "a rota atual" : "a atividade atual"} para iniciar outra?</p>
+              <p className="mt-1 text-sm leading-snug text-black/60">
+                Nova rota a pé{pendingDest.label ? ` até ${pendingDest.label.split(" ")[0]}` : ""}. A atual só é cancelada se confirmares.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button onClick={() => setPendingDest(null)} className="pressable min-w-0 flex-1 truncate rounded-full bg-black/[0.06] px-2 py-3 text-sm font-bold text-black">
+                  Manter atual
+                </button>
+                <button
+                  onClick={() => {
+                    const dest = pendingDest;
+                    setPendingDest(null);
+                    if (activity) stopActivity();
+                    clearPlanned();
+                    void planRouteTo({ lat: dest.lat, lng: dest.lng }, dest.label, { force: true });
+                  }}
+                  className="pressable min-w-0 flex-1 truncate rounded-full bg-black px-2 py-3 text-sm font-bold text-white"
+                >
+                  Cancelar e iniciar outra
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Cartão da pessoa tocada */}
         <AnimatePresence>
           {selected && (
@@ -1511,14 +1740,14 @@ export function CommunityMap(props: CommunityMapProps) {
           animate={controlsOpen ? {
             // Abrir em 2 tempos (Zerox): 1) expande a largura esquerda→direita
             // até ao tamanho normal, 2) só depois sobe/cresce em altura.
-            width: ["min(240px, calc(100% - 24px))", "calc(100% - 24px)", "calc(100% - 24px)"],
+            width: [activity ? "min(340px, calc(100% - 24px))" : "min(240px, calc(100% - 24px))", "calc(100% - 24px)", "calc(100% - 24px)"],
             height: [48, 48, runCardH],
             borderRadius: [999, 28, 24],
             backgroundColor: ["rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)"],
           } : {
             // Fechar = reverse exato: 1) desce/encolhe a altura,
             // 2) diminui a largura até encaixar no botãozinho.
-            width: ["calc(100% - 24px)", "calc(100% - 24px)", "min(240px, calc(100% - 24px))"],
+            width: ["calc(100% - 24px)", "calc(100% - 24px)", activity ? "min(340px, calc(100% - 24px))" : "min(240px, calc(100% - 24px))"],
             height: [runCardH, 48, 48],
             borderRadius: [24, 28, 999],
             backgroundColor: ["rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)"],
@@ -1527,7 +1756,8 @@ export function CommunityMap(props: CommunityMapProps) {
           style={{ bottom: navClear, x: "-50%" }}
           className="absolute left-1/2 z-30 overflow-hidden shadow-[0_18px_44px_rgba(0,0,0,0.3)]"
         >
-          <div ref={runCardContentRef} className="space-y-3 p-3">
+          <div ref={runCardContentRef} className="max-h-full space-y-3 overflow-y-auto p-3 [scrollbar-width:none]">
+          <div className={`flex items-center gap-1.5 ${controlsOpen ? "justify-center" : "justify-between"}`}>
           <button
             onClick={() => {
               if (!controlsOpen && runCardContentRef.current)
@@ -1537,12 +1767,12 @@ export function CommunityMap(props: CommunityMapProps) {
             onPointerDown={(e) => { if (controlsOpen) runCardDrag.start(e); }}
             aria-expanded={controlsOpen}
             style={{ touchAction: controlsOpen ? "none" : undefined }}
-            className={`pressable mx-auto flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold ${controlsOpen ? "bg-black/[0.06] text-black" : "bg-transparent text-black"}`}>
+            className={`pressable flex min-w-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold ${controlsOpen ? "bg-black/[0.06] text-black" : "flex-1 justify-start bg-transparent text-black"}`}>
             <span className="h-1.5 w-6 shrink-0 rounded-full bg-black/25" />
             <span className="min-w-0 truncate">{activity ? `${fmtDistance(routeM) || "0 m"} · ${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}` : "Iniciar corrida"} {controlsOpen ? "▾" : "▴"}</span>
           </button>
           {activity && !controlsOpen && (
-            <div className="absolute right-2 top-1/2 flex -translate-y-1/2 gap-1">
+            <div className="flex shrink-0 gap-1">
               <button aria-label={running ? "Pausar" : "Continuar"} onClick={(e) => { e.stopPropagation(); setRunning((r) => !r); }} className="pressable flex size-8 items-center justify-center rounded-full bg-black text-white">
                 {running ? <Pause className="size-4" /> : <Play className="size-4" />}
               </button>
@@ -1554,6 +1784,7 @@ export function CommunityMap(props: CommunityMapProps) {
               </button>
             </div>
           )}
+          </div>
           <motion.div
             initial={false}
             animate={{ opacity: controlsOpen ? 1 : 0 }}
@@ -1566,7 +1797,7 @@ export function CommunityMap(props: CommunityMapProps) {
             {!activity ? (
               <button
                 onClick={startActivity}
-                className="pressable flex flex-1 items-center justify-center gap-2 rounded-full bg-black py-3.5 font-bold text-white"
+                className="pressable flex min-w-0 flex-1 items-center justify-center gap-2 truncate rounded-full bg-black px-2 py-3.5 text-sm font-bold text-white"
               >
                 <Play className="size-4" strokeWidth={1.8} /> Iniciar atividade
               </button>
@@ -1574,13 +1805,13 @@ export function CommunityMap(props: CommunityMapProps) {
               <>
                 <button
                   onClick={() => setRunning((r) => !r)}
-                  className="pressable flex-1 rounded-full bg-black/[0.06] py-3.5 font-bold text-black"
+                  className="pressable min-w-0 flex-1 truncate rounded-full bg-black/[0.06] px-2 py-3.5 text-sm font-bold text-black"
                 >
                   {running ? "Estou parado" : "Estou a correr"}
                 </button>
                 <button
                   onClick={stopActivity}
-                  className="pressable flex flex-1 items-center justify-center gap-2 rounded-full bg-black py-3.5 font-bold text-white"
+                  className="pressable flex min-w-0 flex-1 items-center justify-center gap-2 truncate rounded-full bg-black px-2 py-3.5 text-sm font-bold text-white"
                 >
                   <Square className="size-4" strokeWidth={1.8} /> Parar atividade
                 </button>
@@ -1615,13 +1846,36 @@ export function CommunityMap(props: CommunityMapProps) {
             )}
           </div>
           <div>
+            <p className="section-label mb-2">Rota a pé</p>
+            {planned ? (
+              <div className="flex items-center gap-2 rounded-2xl bg-black/[0.04] px-3 py-2.5">
+                <RouteIcon className="size-5 shrink-0 text-black" strokeWidth={1.6} />
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-black">
+                  {fmtDistance(planned.distanceM)} · cerca de {Math.max(1, Math.round(planned.durationS / 60))} min a pé
+                </span>
+                <button onClick={() => { setControlsOpen(false); setPickingDest(true); }} className="pressable shrink-0 rounded-full bg-black/[0.07] px-3 py-1.5 text-xs font-bold text-black">Mudar</button>
+                <button onClick={clearPlanned} className="pressable shrink-0 rounded-full bg-black px-3 py-1.5 text-xs font-bold text-white">Limpar</button>
+              </div>
+            ) : (
+              <button
+                onClick={() => { setControlsOpen(false); setPickingDest(true); }}
+                className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.06] py-3 text-sm font-bold text-black"
+              >
+                <Flag className="size-4" strokeWidth={1.7} /> Marcar destino no mapa
+              </button>
+            )}
+            <p className="mt-2 px-1 text-xs leading-snug text-black/50">
+              A rota é sempre por caminhos a pé. O teu rastro é marcado no mapa em tempo real enquanto a atividade decorre.
+            </p>
+          </div>
+          <div>
             <p className="section-label mb-2">Quem me vê</p>
             <div className="grid grid-cols-4 gap-1 rounded-full bg-black/[0.05] p-1">
               {visibilityOptions.map((o) => (
                 <button
                   key={o.id}
                   onClick={() => onPrivacyChange({ ...privacy, visibility: o.id })}
-                  className={`pressable rounded-full py-2 text-[13px] font-semibold transition-colors ${
+                  className={`pressable min-w-0 truncate rounded-full px-1 py-2 text-[13px] font-semibold transition-colors ${
                     privacy.visibility === o.id ? "bg-black text-white" : "text-black/55"
                   }`}
                 >
