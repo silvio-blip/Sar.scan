@@ -23,6 +23,18 @@ export function AuthElastic({ children, pullRefresh = true }: { children: ReactN
   const gesture = useRef<{ startY: number; active: boolean; pulling: boolean } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const refreshingRef = useRef(false);
+  const controls = useRef<{ stop: () => void } | null>(null);
+  // Clamp duro (Zerox 2026-12-27): arrastos repetidos acumulavam
+  // velocidade da mola e descontrolavam o login. y nunca passa disto.
+  const clampY = (v: number) => Math.max(-80, Math.min(pullRefresh ? 180 : 0, v));
+  const springBack = () => {
+    controls.current?.stop();
+    controls.current = animate(y, 0, {
+      ...(y.get() >= 0 ? TOP_SPRING : CLOTH_SPRING),
+      onUpdate: (v) => y.set(clampY(v)),
+      onComplete: () => y.set(0),
+    });
+  };
   const queryClient = useQueryClient();
   const cloth = useClothTransform(y);
   const indicatorOpacity = useTransform(y, [10, RELOAD_THRESHOLD], [0, 1]);
@@ -57,6 +69,8 @@ export function AuthElastic({ children, pullRefresh = true }: { children: ReactN
         gesture.current = null;
         return;
       }
+      controls.current?.stop(); // agarrar a meio da mola não soma velocidade
+      if (!pullRefresh && y.get() > 0) y.set(0);
       gesture.current = { startY: e.touches[0].clientY, active: true, pulling: false };
     };
 
@@ -75,7 +89,7 @@ export function AuthElastic({ children, pullRefresh = true }: { children: ReactN
         if (Math.abs(delta) > 8) g.pulling = true;
         if (g.pulling) {
           e.preventDefault(); // sem scroll/pull-refresh nativo a competir
-          y.set(rubberBand(delta));
+          y.set(clampY(rubberBand(delta)));
         }
       } else if (g.pulling) {
         y.set(0);
@@ -87,7 +101,7 @@ export function AuthElastic({ children, pullRefresh = true }: { children: ReactN
     const endGesture = () => {
       const g = gesture.current;
       gesture.current = null;
-      if (!g?.pulling) return;
+      if (!g?.pulling) { if (y.get() !== 0) springBack(); return; }
       if (Math.abs(y.get()) > 8) suppressClickUntil = Date.now() + 350;
       if (pullRefresh && y.get() >= RELOAD_THRESHOLD) {
         // Sem reload: puxa sessão/perfil e queries ativas do servidor,
@@ -95,7 +109,7 @@ export function AuthElastic({ children, pullRefresh = true }: { children: ReactN
         refreshingRef.current = true;
         setRefreshing(true);
         // Auth/inicial: elástico simples, SEM mão (só páginas internas).
-        animate(y, 0, TOP_SPRING);
+        springBack();
         window.dispatchEvent(new Event("auth:refresh"));
         const started = Date.now();
         Promise.race([
@@ -112,7 +126,7 @@ export function AuthElastic({ children, pullRefresh = true }: { children: ReactN
           });
         return;
       }
-      animate(y, 0, y.get() >= 0 ? TOP_SPRING : CLOTH_SPRING);
+      springBack();
     };
 
     window.addEventListener("click", onClickCapture, true);
