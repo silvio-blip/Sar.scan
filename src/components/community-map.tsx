@@ -454,6 +454,11 @@ export function CommunityMap(props: CommunityMapProps) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [cssFullscreen, setCssFullscreen] = useState(false);
   const [bearing, setBearing] = useState(0);
+  // Perspetiva da câmara (Zerox): oblíqua 3D (60°) ou de cima para baixo
+  // (0°). O utilizador muda no botão 3D/2D ou com dois dedos (touchPitch);
+  // o seguir-me respeita a perspetiva escolhida, nunca a força.
+  const [pitchMode, setPitchMode] = useState<"oblique" | "top">("oblique");
+  const pitchRef = useRef(PITCH);
 
   const [pos, setPos] = useState<{ lat: number; lng: number; speed: number | null } | null>(null);
   // Sem posição ao fim de 5 s: prompt claro para permitir localização.
@@ -545,6 +550,9 @@ export function CommunityMap(props: CommunityMapProps) {
         keyboard: false,
         attributionControl: false,
         fadeDuration: 0,
+        // Vetores nítidos em qualquer zoom: render à densidade real do
+        // ecrã (teto 2x para não pesar) e re-render vetorial a cada zoom.
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         renderWorldCopies: false,
       });
       mapRef.current = map;
@@ -586,53 +594,18 @@ export function CommunityMap(props: CommunityMapProps) {
           map.resize();
         });
       };
-      const canvasLooksBlank = (): boolean => {
-        if (!map) return true;
-        try {
-          const canvas = map.getCanvas();
-          const gl = (canvas.getContext("webgl2") || canvas.getContext("webgl")) as
-            | WebGLRenderingContext | WebGL2RenderingContext | null;
-          if (!gl || canvas.width < 10) return true;
-          const px = new Uint8Array(4);
-          const colors = new Set<string>();
-          let nonBg = 0;
-          for (let gy = 1; gy < 12; gy++) for (let gx = 1; gx < 12; gx++) {
-            gl.readPixels(
-              Math.floor((canvas.width * gx) / 12),
-              Math.floor((canvas.height * gy) / 12),
-              1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px,
-            );
-            colors.add(`${px[0] >> 4},${px[1] >> 4},${px[2] >> 4}`);
-            if (Math.abs(px[0] - 201) + Math.abs(px[1] - 220) + Math.abs(px[2] - 180) > 60) nonBg++;
-          }
-          return colors.size < 6 || nonBg < 8;
-        } catch {
-          return true;
-        }
-      };
-      let blankChecks = 0;
-      const verifyDrawn = () => {
-        if (cancelled || !map || switchedToRaster) return;
-        map.resize();
-        map.once("render", () => {
-          if (cancelled || !map || switchedToRaster) return;
-          if (!canvasLooksBlank()) {
-            clearTimeout(slowTimer);
-            setMapSlow(false);
-            setRasterFallback(false);
-            return;
-          }
-          blankChecks++;
-          if (blankChecks >= 2) switchToRasterStyle();
-          else setTimeout(verifyDrawn, 2000);
-        });
-        map.triggerRepaint();
-      };
+      // SEM prova de pixels: readPixels num canvas WebGL sem
+      // preserveDrawingBuffer lê o buffer já limpo = "vazio" sempre, e
+      // isso forçava o estilo raster borrado no telemóvel do Zerox
+      // (prévia 2D que não re-renderiza nítida no zoom). O estilo
+      // VETORIAL fica; raster interativo só se o estilo nem carregar.
       map.once("style.load", () => {
         if (cancelled || !map) return;
         applySarStyle(map);
-        setMapReady(true); // gestos/marcadores já, sem depender de pixels
-        setTimeout(verifyDrawn, 1500);
+        clearTimeout(slowTimer);
+        setMapSlow(false);
+        setRasterFallback(false); // vetorial no ecrã: ruas nítidas no zoom
+        setMapReady(true); // gestos/marcadores já
       });
       // Estilo vetorial nem carrega em 7 s: raster interativo já.
       setTimeout(() => { if (!cancelled && map && !map.loaded()) switchToRasterStyle(); }, 7000);
@@ -655,6 +628,11 @@ export function CommunityMap(props: CommunityMapProps) {
       map.on("dragstart", stopFollow);
       map.on("rotatestart", stopFollow);
       map.on("pitchstart", stopFollow);
+      map.on("pitchend", () => {
+        if (!map) return;
+        pitchRef.current = map.getPitch();
+        setPitchMode(map.getPitch() < 15 ? "top" : "oblique");
+      });
       let bearingRaf = 0;
       map.on("rotate", () => {
         if (bearingRaf || !map) return;
@@ -742,15 +720,31 @@ export function CommunityMap(props: CommunityMapProps) {
     const target = pos ?? { lat: c.lat, lng: c.lng };
     const movedM = pos ? haversineM({ lat: c.lat, lng: c.lng }, pos) : 0;
     const bearingDiff = Math.abs(((heading - map.getBearing() + 540) % 360) - 180);
-    if (movedM < 12 && bearingDiff < 6) return;
+    if (movedM < 12 && bearingDiff < 3) return;
     map.easeTo({
       center: [target.lng, target.lat],
       bearing: heading,
-      pitch: PITCH,
+      pitch: pitchRef.current,
       duration: 900,
       essential: true,
     });
   }, [pos, heading, follow, mapReady]);
+
+  // Permissão de localização já dada no telemóvel/browser: ao abrir o
+  // mapa, puxa a localização exata automaticamente (Zerox). A presença
+  // continua a só ser publicada durante a atividade.
+  const autoConsentDoneRef = useRef(false);
+  useEffect(() => {
+    if (autoConsentDoneRef.current || privacy.trackingConsent) return;
+    autoConsentDoneRef.current = true;
+    navigator.permissions
+      ?.query({ name: "geolocation" as PermissionName })
+      .then((st) => {
+        if (st.state === "granted") onPrivacyChange({ ...privacy, trackingConsent: true });
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // GPS — só depois do consentimento explícito. Desligar = parar de imediato.
   useEffect(() => {
@@ -765,6 +759,14 @@ export function CommunityMap(props: CommunityMapProps) {
       return;
     }
     let last: { lat: number; lng: number } | null = null;
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setPos({ lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed });
+        props.onPosition?.({ lat: p.coords.latitude, lng: p.coords.longitude });
+      },
+      () => undefined,
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
+    );
     const watchId = navigator.geolocation.watchPosition(
       (p) => {
         setGeoError(null);
@@ -1073,6 +1075,12 @@ export function CommunityMap(props: CommunityMapProps) {
     setStartedAt(Date.now());
     setFollow(true);
   };
+  const togglePitch = () => {
+    const next = pitchMode === "oblique" ? "top" : "oblique";
+    setPitchMode(next);
+    pitchRef.current = next === "top" ? 0 : PITCH;
+    mapRef.current?.easeTo({ pitch: pitchRef.current, duration: 600, essential: true });
+  };
   const centerOnMe = () => {
     setFollow(true);
     const doe = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
@@ -1082,7 +1090,7 @@ export function CommunityMap(props: CommunityMapProps) {
     map?.easeTo({
       center: [target.lng, target.lat],
       bearing: headingRef.current,
-      pitch: PITCH,
+      pitch: pitchRef.current,
       zoom: Math.max(map.getZoom(), 16.5),
       duration: 700,
       essential: true,
@@ -1160,11 +1168,11 @@ export function CommunityMap(props: CommunityMapProps) {
           </div>
         )}
 
-        {!mapReady && !rasterFallback && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[linear-gradient(180deg,#dff3e4_0%,#eef6ef_55%,#e9f2ea_100%)]">
-            <span className="flex items-center gap-2 rounded-full bg-black px-4 py-2 text-sm font-semibold text-white">
+        {!mapReady && (
+          <div className="pointer-events-none absolute inset-x-0 top-16 z-20 flex justify-center">
+            <span className="flex items-center gap-2 rounded-full bg-black px-4 py-2 text-sm font-semibold text-white shadow-lg">
               <span className="size-2 animate-pulse rounded-full bg-[#4ade80]" />
-              A carregar mapa 3D…
+              A carregar mapa…
             </span>
           </div>
         )}
@@ -1280,7 +1288,7 @@ export function CommunityMap(props: CommunityMapProps) {
           <button
             aria-label="Norte para cima"
             onClick={() =>
-              mapRef.current?.easeTo({ bearing: 0, pitch: PITCH, duration: 500, essential: true })
+              mapRef.current?.easeTo({ bearing: 0, pitch: pitchRef.current, duration: 500, essential: true })
             }
             className="pressable flex size-10 items-center justify-center rounded-full bg-white text-black shadow-lg"
           >
@@ -1289,6 +1297,15 @@ export function CommunityMap(props: CommunityMapProps) {
               strokeWidth={1.7}
               style={{ transform: `rotate(${-bearing}deg)` }}
             />
+          </button>
+          <button
+            aria-label={pitchMode === "oblique" ? "Ver de cima para baixo" : "Ver em perspetiva 3D"}
+            onClick={togglePitch}
+            className={`pressable flex size-10 items-center justify-center rounded-full text-xs font-extrabold shadow-lg ${
+              pitchMode === "oblique" ? "bg-black text-[#4ade80]" : "bg-white text-black"
+            }`}
+          >
+            {pitchMode === "oblique" ? "3D" : "2D"}
           </button>
           <button
             aria-label={fullscreenActive ? "Sair da tela cheia" : "Tela cheia"}

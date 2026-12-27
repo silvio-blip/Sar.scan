@@ -959,6 +959,10 @@ export async function sendMessage(
   }
 
   const { publicKeyJwk: myPublicKeyJwk } = await ensureDeviceKeys();
+  // Publicar a minha chave (best-effort) para o outro conseguir responder.
+  void publishDeviceKey(myId).catch(() => undefined);
+  // Guardar local é best-effort: IndexedDB a falhar não pode bloquear a
+  // entrega da mensagem.
   await saveLocalMessage({
     conversationId,
     seq,
@@ -967,7 +971,7 @@ export async function sendMessage(
     createdAt: new Date().toISOString(),
     mine: true,
     deleted: false,
-  });
+  }).catch((err) => console.warn("[Comunidade] guardar mensagem local falhou:", err));
 
   const recipients = [...new Set(memberIds)].filter((id) => id !== myId);
   const deliveredTo: string[] = [];

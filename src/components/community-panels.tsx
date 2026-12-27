@@ -755,11 +755,15 @@ export function MessagesPanel({
       setMsgs([]);
       setError(false);
       try {
-        const known = loadConvs()[p.id];
-        const id = known ?? str(await getOrCreateDirectConversation(myId, p.id));
-        if (!known && id) {
+        // NUNCA confiar no convId em cache sem verificar: cache velha
+        // (outra conta no mesmo browser/conversa apagada) fazia o
+        // next_message_seq falhar sempre = "Mensagem não enviada" e
+        // partilhar localização também. Resolver fresco confirma
+        // existência + membros dos dois lados.
+        const id = str(await getOrCreateDirectConversation(myId, p.id));
+        if (id) {
           const all = loadConvs();
-          all[p.id] = id;
+          all[`${myId}:${p.id}`] = id;
           localStorage.setItem(CONV_KEY, JSON.stringify(all));
         }
         setConvId(id || null);
@@ -806,20 +810,37 @@ export function MessagesPanel({
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [msgs.length, active]);
 
+  // Envia com 1 retry em conversa resolvida fresca: se o convId em
+  // memória estiver velho/errado, o retry corrige sozinho em vez de
+  // falhar para sempre com "Mensagem não enviada".
+  const sendWithRetry = async (text: string) => {
+    if (!active || !convId) throw new Error("Conversa ainda a abrir.");
+    try {
+      return { result: await sendMessage(myId, convId, [myId, active.id], text), id: convId };
+    } catch (firstErr) {
+      console.warn("[Comunidade] envio falhou, retry conversa fresca:", firstErr);
+      const freshId = str(await getOrCreateDirectConversation(myId, active.id));
+      if (!freshId) throw firstErr;
+      setConvId(freshId);
+      return { result: await sendMessage(myId, freshId, [myId, active.id], text), id: freshId };
+    }
+  };
+
   const send = async () => {
     const text = draft.trim();
     if (!text || !active || !convId || sending) return;
     setSending(true);
     setDraft("");
     try {
-      const result = await sendMessage(myId, convId, [myId, active.id], text);
+      const { result, id } = await sendWithRetry(text);
       if (result?.noKeyFor?.length) {
         toast.info(`${active.name.split(" ")[0]} ainda não ativou as mensagens seguras.`);
       }
-      await refreshMsgs(convId);
-    } catch {
+      await refreshMsgs(id);
+    } catch (err) {
+      console.warn("[Comunidade] mensagem não enviada:", err);
       setDraft(text);
-      toast.error("Mensagem não enviada. Tenta outra vez.");
+      toast.error(err instanceof Error && err.message ? err.message : "Mensagem não enviada. Tenta outra vez.");
     } finally {
       setSending(false);
     }
@@ -829,18 +850,27 @@ export function MessagesPanel({
     if (!active || !convId || sending) return;
     if (!("geolocation" in navigator)) { toast.error("Este dispositivo não tem GPS."); return; }
     setSending(true);
+    let pos: GeolocationPosition;
     try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+      pos = await new Promise<GeolocationPosition>((resolve, reject) =>
         navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000 }),
       );
+    } catch {
+      setSending(false);
+      toast.error("Sem permissão de localização. Ativa-a nas definições do telemóvel.");
+      return;
+    }
+    try {
       // Vai dentro da mensagem E2E normal: servidor só vê ciphertext.
+      // Erro de ENVIO não é erro de permissão (antes dizia que era).
       const text = `${LOC_PREFIX}${pos.coords.latitude.toFixed(6)},${pos.coords.longitude.toFixed(6)}`;
-      const result = await sendMessage(myId, convId, [myId, active.id], text);
+      const { result, id } = await sendWithRetry(text);
       if (result?.noKeyFor?.length) toast.info(`${active.name.split(" ")[0]} ainda não ativou as mensagens seguras.`);
       else toast.success("Localização partilhada (encriptada).");
-      await refreshMsgs(convId);
-    } catch {
-      toast.error("Sem permissão de localização. Ativa-a nas definições do telemóvel.");
+      await refreshMsgs(id);
+    } catch (err) {
+      console.warn("[Comunidade] partilhar localização falhou:", err);
+      toast.error(err instanceof Error && err.message ? err.message : "Localização não enviada. Tenta outra vez.");
     } finally {
       setSending(false);
     }

@@ -141,6 +141,15 @@ function AppLayout() {
   // borda inferior da cápsula nunca se mexe — a barra nunca sobe nem
   // revela o que está por baixo ao agrupar/expandir.
   const navWrapRef = useRef<HTMLDivElement>(null);
+  // Casinha Voltar: navegar no pointerdown fazia a barra re-renderizar com
+  // as abas da app ANTES do click do mesmo toque — o click caía no 5.º
+  // botão já transformado em /chat (Sar IA). Por isso: marcar no
+  // pointerdown, navegar no pointerup e suprimir click/value-change do
+  // mesmo toque durante 900 ms.
+  const casinhaDownRef = useRef(false);
+  const suppressNavUntilRef = useRef(0);
+  // Entrar na Comunidade = 2 cliques rápidos (Zerox); 1 clique avisa.
+  const communityGateRef = useRef({ firstAt: 0, lastCallAt: 0 });
   // Barra sólida (pedido Zerox 2026-12-26): sem vidro/fotografia WebGL
   // contínua nem "live" no scroll — a lente só anima no clique/arrasto.
   const navProgressRef = useRef(0);
@@ -544,13 +553,13 @@ function AppLayout() {
             const wrap = navWrapRef.current;
             if (tabEl && wrap) {
               const idx = [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement);
-              // Casinha (Voltar, 5.º) = SCANNER sempre (Zerox: ia para a IA,
-              // porque o 5.º índice da barra da app é o chat). Intercepta
-              // no toque, antes da lente, e navega direto.
+              // Casinha (Voltar, 5.º) = SCANNER sempre. NÃO navegar já:
+              // navegar no pointerdown re-renderiza a barra com as abas da
+              // app e o click deste mesmo toque cai no 5.º botão, que já
+              // é /chat — era assim que ia para a Sar IA no telemóvel.
               if (isCommunity && idx === 4) {
                 e.preventDefault(); e.stopPropagation();
-                setOptimisticTab("/scanner");
-                navigate({ to: "/scanner" });
+                casinhaDownRef.current = true;
                 return;
               }
               const to = isCommunity ? undefined : tabs[idx]?.to;
@@ -558,21 +567,30 @@ function AppLayout() {
             }
           }}
           onPointerUpCapture={(e) => {
-            if (!isCommunity) return;
             const tabEl = (e.target as HTMLElement).closest?.("[role='tab']");
             const wrap = navWrapRef.current;
-            if (tabEl && wrap && [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement) === 4) {
+            const idx = tabEl && wrap ? [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement) : -1;
+            if (casinhaDownRef.current || (isCommunity && idx === 4)) {
+              casinhaDownRef.current = false;
               e.preventDefault(); e.stopPropagation();
+              // Suprime o click/value-change deste toque (barra já com
+              // abas da app: 5.º = /chat) — só o scanner passa.
+              suppressNavUntilRef.current = Date.now() + 900;
               setOptimisticTab("/scanner");
               navigate({ to: "/scanner" });
             }
           }}
           onClickCapture={(e) => {
+            if (Date.now() < suppressNavUntilRef.current) {
+              e.preventDefault(); e.stopPropagation();
+              return;
+            }
             if (!isCommunity) return;
             const tabEl = (e.target as HTMLElement).closest?.("[role='tab']");
             const wrap = navWrapRef.current;
             if (tabEl && wrap && [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement) === 4) {
               e.preventDefault(); e.stopPropagation();
+              suppressNavUntilRef.current = Date.now() + 900;
               setOptimisticTab("/scanner");
               navigate({ to: "/scanner" });
             }
@@ -593,9 +611,31 @@ function AppLayout() {
             lens="liquid"
             value={isCommunity ? communitySection : activeTab}
             onValueChange={(to) => {
+              // Click residual do toque na casinha (barra já transformada):
+              // nunca deixar esse toque abrir /chat nem outra aba.
+              if (Date.now() < suppressNavUntilRef.current && to !== "/scanner") return;
               if (isCommunity) {
-                if (to === "voltar") { setOptimisticTab("/scanner"); startTransition(() => { navigate({ to: "/scanner" }); }); }
+                if (to === "voltar") { suppressNavUntilRef.current = Date.now() + 900; setOptimisticTab("/scanner"); startTransition(() => { navigate({ to: "/scanner" }); }); }
                 else if (to !== communitySection) startTransition(() => { navigate({ to: "/comunidade", search: { seccao: to as "mapa" | "amigos" | "mensagens" | "corridas" }, replace: true }); });
+              } else if (to === "/comunidade") {
+                // 2 cliques rápidos para entrar (Zerox); 1 clique avisa.
+                // Um toque chama onValueChange 2x (pointerup + click):
+                // deduplicar chamadas a <200 ms para contar 1 toque só.
+                const now = Date.now();
+                const gate = communityGateRef.current;
+                if (now - gate.lastCallAt < 200) return;
+                gate.lastCallAt = now;
+                if (gate.firstAt && now - gate.firstAt < 900) {
+                  gate.firstAt = 0;
+                  // Click residual deste toque cairia na barra já
+                  // transformada (2.º = Amigos): suprimir 900 ms.
+                  suppressNavUntilRef.current = now + 900;
+                  setOptimisticTab(to);
+                  startTransition(() => { navigate({ to: "/comunidade" }); });
+                } else {
+                  gate.firstAt = now;
+                  toast.info("Clica mais uma vez para entrar na Comunidade.");
+                }
               } else if (to !== loc.pathname) { setOptimisticTab(to); startTransition(() => { navigate({ to: to as (typeof tabs)[number]["to"] }); }); }
             }}
             items={tabItems}
