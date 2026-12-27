@@ -224,7 +224,11 @@ export function createApiApp() {
 
       let eligibility: any = null;
       if (userId) {
-        eligibility = await checkEligibility(userId);
+        try {
+          eligibility = await checkEligibility(userId);
+        } catch (eligErr: any) {
+          return res.status(402).json({ error: eligErr?.message || "Créditos insuficientes." });
+        }
       }
 
       const parts = (rawBase64Data || "").split(",");
@@ -237,7 +241,7 @@ export function createApiApp() {
         try {
           const { data: profile } = await supabaseAdmin
             .from("profiles")
-            .select("*")
+            .select("objetivo, peso, altura")
             .eq("id", userId)
             .maybeSingle();
           if (profile) {
@@ -246,8 +250,6 @@ Dados e Perfil do Utilizador:
 - Objetivo principal: ${profile.objetivo || "manter"} (opções: perder gordura, manter, ganhar massa)
 - Peso atual: ${profile.peso || "não informado"} kg
 - Altura: ${profile.altura || "não informado"} cm
-- Meta de peso: ${profile.meta_peso || "não informado"} kg
-- Calorias diárias alvo: ${profile.calorias_meta || "não informado"} kcal
 `;
           }
         } catch (e) {
@@ -540,6 +542,21 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     const sub = req.body?.subscription;
     if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth)
       return res.status(400).json({ error: "Subscrição inválida." });
+    try {
+      const parsed = new URL(String(sub.endpoint));
+      const host = parsed.hostname.toLowerCase();
+      const allowedHost =
+        host === "fcm.googleapis.com" ||
+        host.endsWith(".googleapis.com") ||
+        host.endsWith(".push.services.mozilla.com") ||
+        host.endsWith(".push.apple.com") ||
+        host.endsWith(".notify.windows.com");
+      if (parsed.protocol !== "https:" || !allowedHost) {
+        return res.status(400).json({ error: "Endpoint push não permitido." });
+      }
+    } catch {
+      return res.status(400).json({ error: "Endpoint push inválido." });
+    }
     const admin = supabaseAdmin as any;
     if (!admin) return res.status(500).json({ error: "Supabase Admin não disponível." });
     const { error } = await admin.from("push_tokens").upsert(
@@ -553,13 +570,16 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
   // Push Comunidade: chamada/convite corrida/mensagem acorda o telemóvel
   // (FCM prioridade alta, canal urgente). Só entre amigos aceites ou
   // participantes da mesma corrida — nunca spam para estranhos.
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   app.post("/api/community/notify", async (req, res) => {
     const user = await authOr401(req, res);
     if (!user) return;
     try {
       const { targetUserId, kind, title, body, url, conversationId, seq, video } = req.body || {};
-      if (!targetUserId || targetUserId === user.id)
+      if (!targetUserId || typeof targetUserId !== "string" || !UUID_RE.test(targetUserId) || targetUserId === user.id)
         return res.status(400).json({ error: "targetUserId inválido." });
+      if (conversationId && (typeof conversationId !== "string" || !UUID_RE.test(conversationId)))
+        return res.status(400).json({ error: "conversationId inválido." });
       const admin = supabaseAdmin as any;
       if (!admin) return res.status(500).json({ error: "Supabase Admin não disponível." });
       const { data: fr } = await admin.from("friendships").select("id")
@@ -656,7 +676,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
   app.get("/api/notifications/water-cron", async (req, res) => {
     const { getServerSecret } = await import("./server-secrets.server.js");
     const secret = await getServerSecret("CRON_SECRET");
-    if (secret && req.headers.authorization !== `Bearer ${secret}`) {
+    if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
       return res.status(401).json({ error: "Unauthorized" });
     }
     try {
@@ -711,6 +731,9 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
   // Stripe Checkout
   app.post("/api/stripe/checkout", async (req, res) => {
     try {
+      const authHeader = req.headers.authorization || "";
+      const headerToken = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : "";
+      const token = headerToken || req.body?.token || "";
       const origin =
         req.body?.origin ||
         req.headers.origin ||
@@ -718,11 +741,16 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         "";
       const result = await createStripeCheckoutInternal({
         ...req.body,
+        token,
         origin: origin || undefined,
       });
       res.json(result);
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : "Erro desconhecido";
+      if (msg.startsWith("Unauthorized")) {
+        res.status(401).json({ error: msg });
+        return;
+      }
       res.status(500).json({ error: msg });
     }
   });
@@ -786,10 +814,23 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
   // Stripe Sync
   app.post("/api/stripe/sync", async (req, res) => {
     try {
-      const result = await syncStripePlansInternal(req.body);
+      const authHeader = req.headers.authorization || "";
+      const headerToken = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : "";
+      const result = await syncStripePlansInternal({
+        ...req.body,
+        token: headerToken || req.body?.token || "",
+      });
       res.json(result);
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : "Erro desconhecido";
+      if (msg.startsWith("Unauthorized")) {
+        res.status(401).json({ error: msg });
+        return;
+      }
+      if (msg.includes("Apenas admin")) {
+        res.status(403).json({ error: msg });
+        return;
+      }
       res.status(500).json({ error: msg });
     }
   });

@@ -16,8 +16,8 @@ export function IntroAnimation({ onDone }: { onDone: () => void }) {
   useEffect(() => {
     autoTimerRef.current = window.setTimeout(() => {
       setGone(true);
-      doneTimerRef.current = window.setTimeout(onDone, 500);
-    }, 2500);
+      doneTimerRef.current = window.setTimeout(onDone, 320);
+    }, 1650);
     return () => {
       if (autoTimerRef.current !== null) window.clearTimeout(autoTimerRef.current);
       if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
@@ -28,27 +28,23 @@ export function IntroAnimation({ onDone }: { onDone: () => void }) {
     <div
       onClick={handleSkip}
       style={{ perspective: "2000px" }}
-      className={`fixed inset-0 z-[9999] bg-gradient-to-br from-emerald-950 via-zinc-950 to-black flex items-center justify-center cursor-pointer select-none transition-opacity duration-700 overflow-hidden ${
+      className={`fixed inset-0 z-[9999] bg-gradient-to-br from-emerald-950 via-zinc-950 to-black flex items-center justify-center cursor-pointer select-none transition-opacity duration-500 overflow-hidden ${
         gone ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
     >
       <style>{`
         @keyframes introCardFly {
           0% {
-            transform: translate3d(var(--startX, 0px), var(--startY, 0px), -1500px) rotateX(15deg) rotateY(25deg) scale(0);
+            transform: translate3d(var(--startX, 0px), var(--startY, 0px), -1200px) rotateX(15deg) rotateY(25deg) scale(0.15);
             opacity: 0;
           }
           50% {
-            opacity: 0.8;
+            opacity: 0.85;
           }
           100% {
             transform: translate3d(0, 0, 0) rotateX(0) rotateY(0) scale(1);
             opacity: 1;
           }
-        }
-        @keyframes pulseGlow {
-          0%, 100% { transform: scale3d(1, 1, 1); opacity: 0.8; }
-          50% { transform: scale3d(1.08, 1.08, 1); opacity: 1; }
         }
       `}</style>
 

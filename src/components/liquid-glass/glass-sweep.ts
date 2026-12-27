@@ -81,13 +81,8 @@ function load(): Promise<SweepLib | null> {
   return loading
 }
 
-// Pré-carrega em idle: o primeiro sweep já encontra a biblioteca pronta,
-// sem ela entrar no bundle/parse inicial.
-if (typeof window !== 'undefined') {
-  const idle = () => void load()
-  if ('requestIdleCallback' in window) window.requestIdleCallback(idle, { timeout: 4000 })
-  else globalThis.setTimeout(idle, 1500)
-}
+// Carrega sob demanda no primeiro warmSweep/sweepPage/pullPage para não
+// disputar CPU/rede durante o arranque inicial.
 
 export function sweepPage(options: SweepOptions): boolean {
   if (lib) return lib.sweepPage(options)

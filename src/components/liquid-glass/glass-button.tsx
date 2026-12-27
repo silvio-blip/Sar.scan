@@ -118,7 +118,7 @@ function Swap({ children, tempo }: { children: ReactNode; tempo?: GlassTempo }) 
 export function GlassButton({
   children,
   material = 'clear',
-  surface: _surface,
+  surface = 'frosted',
   size = 'md',
   icon,
   iconPosition = 'end',
@@ -188,8 +188,20 @@ export function GlassButton({
   // Pull leve: segue o ponteiro a 35% (máx. 10px) e volta com overshoot.
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     onPointerDown?.(event as PointerEvent<HTMLButtonElement>)
-    if (!pull || inert || event.button !== 0 || reducedMotion()) return
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, el: event.currentTarget }
+    if (inert || event.button !== 0 || reducedMotion()) return
+    if (pull) {
+      drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, el: event.currentTarget }
+    }
+    const el = event.currentTarget
+    el.animate(
+      [
+        { transform: 'scale3d(1, 1, 1)' },
+        { transform: 'scale3d(1.032, 0.94, 1)', offset: 0.42 },
+        { transform: 'scale3d(0.985, 1.018, 1)', offset: 0.78 },
+        { transform: 'scale3d(1, 1, 1)' },
+      ],
+      { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    )
   }
   const handlePointerMove = (event: PointerEvent<HTMLElement>) => {
     onPointerMove?.(event as PointerEvent<HTMLButtonElement>)
@@ -231,12 +243,13 @@ export function GlassButton({
     /(^|\s)!?text-(white|black|transparent|current|neutral|primary|secondary|accent|destructive|muted|foreground|background|emerald|red|green|blue|amber|rose|orange|yellow|lime|teal|cyan|sky|indigo|violet|purple|pink|gray|zinc|stone|slate|\[)/.test(
       ownNoTextSize,
     )
+  const liquid = surface === 'liquid' || surface === 'hybrid'
   const surfaceClasses =
     material === 'tinted' || hasBg
-      ? 'shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_1px_2px_rgb(0_0_0/0.10),0_6px_16px_rgb(0_0_0/0.10)] hover:brightness-[1.04] active:brightness-95'
-      : 'border border-black/[0.06] bg-white/90 shadow-[inset_0_1px_0_rgb(255_255_255/0.6),0_1px_2px_rgb(0_0_0/0.06),0_6px_16px_rgb(0_0_0/0.07)] hover:bg-white dark:border-white/10 dark:bg-white/10 dark:hover:bg-white/[0.16]'
+      ? `${liquid ? 'backdrop-blur-md backdrop-saturate-150 ' : ''}shadow-[inset_0_1px_0_rgb(255_255_255/0.30),inset_0_-8px_14px_-10px_rgb(0_0_0/0.24),0_6px_18px_rgb(0_0_0/0.12)] hover:brightness-[1.04] active:brightness-95`
+      : `border border-white/60 ${liquid ? 'bg-white/78 backdrop-blur-lg backdrop-saturate-150' : 'bg-white/88 backdrop-blur-md'} shadow-[inset_0_1px_0_rgb(255_255_255/0.92),inset_0_-8px_14px_-10px_rgb(0_0_0/0.14),0_6px_18px_rgb(0_0_0/0.08)] hover:bg-white/95 dark:border-white/15 dark:bg-white/12 dark:hover:bg-white/[0.18]`
   const textClasses = hasTextColor ? '' : 'text-neutral-900 dark:text-white'
-  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none transition-[transform,scale,filter,background-color,opacity] duration-200 ease-out motion-safe:hover:scale-[1.02] motion-safe:active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:scale-100 [&_svg]:shrink-0 ${sizes[size]} ${surfaceClasses} ${textClasses}`
+  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none transition-[transform,scale,filter,background-color,opacity] duration-200 ease-[cubic-bezier(.22,1.32,.36,1)] motion-safe:hover:scale-[1.02] motion-safe:active:scale-[0.955] focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:scale-100 [&_svg]:shrink-0 ${sizes[size]} ${surfaceClasses} ${textClasses}`
 
   const content = (label: ReactNode) => (
     <>

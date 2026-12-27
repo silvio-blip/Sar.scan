@@ -149,11 +149,27 @@ export function GlassToaster(props: GlassToasterProps) {
   useEffect(() => {
     if (Lib) return
     let alive = true
-    void load().then((m) => {
-      if (alive && m) setLib(() => m.GlassToaster)
-    })
+    let timerId = 0
+    let idleId = 0
+    const start = () => {
+      if (!alive) return
+      void load().then((m) => {
+        if (alive && m) setLib(() => m.GlassToaster)
+      })
+    }
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof w.requestIdleCallback === 'function') {
+      idleId = w.requestIdleCallback(start, { timeout: 2200 })
+    } else {
+      timerId = window.setTimeout(start, 900)
+    }
     return () => {
       alive = false
+      if (idleId && typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(idleId)
+      if (timerId) window.clearTimeout(timerId)
     }
   }, [Lib])
   if (!Lib) return null

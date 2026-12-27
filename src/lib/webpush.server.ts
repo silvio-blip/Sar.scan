@@ -27,9 +27,21 @@ export async function sendWebPush(
   payload: Record<string, unknown>,
 ): Promise<{ success: boolean; gone?: boolean; error?: string }> {
   try {
-    const [pub, priv] = await Promise.all([
+    const endpointUrl = new URL(sub.endpoint);
+    const host = endpointUrl.hostname.toLowerCase();
+    const allowedHost =
+      host === "fcm.googleapis.com" ||
+      host.endsWith(".googleapis.com") ||
+      host.endsWith(".push.services.mozilla.com") ||
+      host.endsWith(".push.apple.com") ||
+      host.endsWith(".notify.windows.com");
+    if (endpointUrl.protocol !== "https:" || !allowedHost) {
+      return { success: false, gone: true, error: "Endpoint push não permitido" };
+    }
+    const [pub, priv, subject] = await Promise.all([
       getServerSecret("VAPID_PUBLIC_KEY"),
       getServerSecret("VAPID_PRIVATE_KEY"),
+      getServerSecret("VAPID_SUBJECT"),
     ]);
     if (!pub || !priv) return { success: false, error: "VAPID em falta na BD privada" };
     const uaPublic = fromB64u(sub.keys.p256dh);
@@ -56,14 +68,14 @@ export async function sendWebPush(
     const body = Buffer.concat([header, ciphertext]);
 
     // JWT VAPID ES256
-    const aud = new URL(sub.endpoint).origin;
+    const aud = endpointUrl.origin;
     const jwtHeader = b64u(Buffer.from(JSON.stringify({ typ: "JWT", alg: "ES256" })));
     const jwtClaims = b64u(
       Buffer.from(
         JSON.stringify({
           aud,
           exp: Math.floor(Date.now() / 1000) + 12 * 3600,
-          sub: "mailto:silviok5000@gmail.com",
+          sub: subject || process.env.VAPID_SUBJECT || "mailto:no-reply@sar-scan.vercel.app",
         }),
       ),
     );

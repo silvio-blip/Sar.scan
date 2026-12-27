@@ -46,8 +46,10 @@ public class NativeActionQueue {
         conn.setRequestProperty("Authorization", "Bearer " + token);
         conn.setRequestProperty("Content-Type", "application/json");
         conn.setDoOutput(true);
-        String body = "{\"targetUserId\":\"" + targetId + "\",\"kind\":\"call-ended\"}";
-        conn.getOutputStream().write(body.getBytes("UTF-8"));
+        JSONObject payload = new JSONObject();
+        payload.put("targetUserId", targetId);
+        payload.put("kind", "call-ended");
+        conn.getOutputStream().write(payload.toString().getBytes("UTF-8"));
         conn.getResponseCode();
         conn.disconnect();
       } catch (Exception ignored) {}

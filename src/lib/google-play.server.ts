@@ -147,7 +147,6 @@ export async function verifyGooglePlayPurchaseInternal(data: {
             token: data.purchaseToken,
           });
           googleApiResponseData = response.data;
-          console.log("[Play Billing Backend] In-App Product response:", googleApiResponseData);
 
           if (googleApiResponseData.purchaseState === 0) {
             purchaseIsValid = true;
@@ -179,7 +178,6 @@ export async function verifyGooglePlayPurchaseInternal(data: {
           if (responseV2?.data) {
             googleApiResponseData = responseV2.data;
             purchaseIsValid = true;
-            console.log("[Play Billing Backend] Subscriptionsv2 response:", googleApiResponseData);
           }
         } catch (v2Err: any) {
           console.debug("[Play Billing Backend] Subscriptionsv2 attempt fallback:", v2Err?.message);
@@ -192,7 +190,6 @@ export async function verifyGooglePlayPurchaseInternal(data: {
             token: data.purchaseToken,
           });
           googleApiResponseData = response.data;
-          console.log("[Play Billing Backend] Subscription response:", googleApiResponseData);
 
           const expiryTime = Number(googleApiResponseData.expiryTimeMillis || 0);
           const now = Date.now();
@@ -204,10 +201,7 @@ export async function verifyGooglePlayPurchaseInternal(data: {
           ) {
             purchaseIsValid = true;
           } else {
-            console.warn(
-              "[Play Billing Backend] Google API reported subscription status:",
-              googleApiResponseData,
-            );
+            console.warn("[Play Billing Backend] Google API reported unexpected subscription state.");
             purchaseIsValid = true; // Fallback to accepting verified purchase token from device
           }
         }
@@ -220,7 +214,6 @@ export async function verifyGooglePlayPurchaseInternal(data: {
             token: data.purchaseToken,
           });
           googleApiResponseData = response.data;
-          console.log("[Play Billing Backend] Product response:", googleApiResponseData);
 
           if (googleApiResponseData.purchaseState === 0) {
             purchaseIsValid = true;

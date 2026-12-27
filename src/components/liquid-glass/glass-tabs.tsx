@@ -51,16 +51,25 @@ export function GlassTabs<T extends string>({
   orientation = 'horizontal',
   name,
   size = 'md',
-  surface: _surface,
+  surface = 'frosted',
   highlightClassName,
   className = '',
   ...aria
 }: GlassTabsProps<T>) {
   const rootRef = useRef<HTMLDivElement>(null)
   const vertical = orientation === 'vertical'
-  const highlight = highlightClassName ?? 'bg-white shadow-[0_1px_3px_rgb(0_0_0/0.12)] dark:bg-neutral-700'
+  const liquid = surface === 'liquid' || surface === 'hybrid'
+  const highlight =
+    highlightClassName ??
+    (liquid
+      ? 'bg-white/88 backdrop-blur-lg shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_-6px_12px_-8px_rgb(0_0_0/0.14),0_2px_10px_rgb(0_0_0/0.10)] dark:bg-white/22'
+      : 'bg-white/95 shadow-[inset_0_1px_0_rgb(255_255_255/0.9),0_1px_4px_rgb(0_0_0/0.12)] dark:bg-neutral-700')
   const corners = /(^|\s)!?rounded-/.test(className) ? '' : vertical ? stacked[size] : 'rounded-full'
-  const track = /(^|\s)!?bg-/.test(className) ? '' : 'bg-black/[0.05] dark:bg-white/[0.08]'
+  const track = /(^|\s)!?bg-/.test(className)
+    ? ''
+    : liquid
+      ? 'bg-white/58 backdrop-blur-md shadow-[inset_0_1px_0_rgb(255_255_255/0.8),inset_0_1px_4px_rgb(0_0_0/0.06)] dark:bg-white/[0.10]'
+      : 'bg-black/[0.05] backdrop-blur-sm dark:bg-white/[0.08]'
   const selectedIndex = options.findIndex((o) => o.value === value)
 
   const select = (index: number, focus = false) => {
@@ -104,7 +113,7 @@ export function GlassTabs<T extends string>({
       onKeyDown={onKeyDown}
       className={`relative isolate inline-flex ${vertical ? 'flex-col items-stretch' : 'items-center'} gap-1 ${corners} ${track} p-1 ${className}`}
     >
-      <GlassLens value={value} orientation={orientation} />
+      <GlassLens value={value} orientation={orientation} surface={surface} />
       {name && <input type="hidden" name={name} value={value ?? ''} />}
       {options.map((o, i) => {
         const selected = o.value === value
@@ -117,7 +126,7 @@ export function GlassTabs<T extends string>({
             aria-label={o['aria-label']}
             tabIndex={selected || (selectedIndex < 0 && i === 0) ? 0 : -1}
             onClick={() => select(i)}
-            className={`relative inline-flex min-w-0 cursor-pointer items-center justify-center rounded-full font-semibold whitespace-nowrap transition-colors duration-200 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] [&_svg]:shrink-0 ${sizes[size]} ${
+            className={`relative inline-flex min-w-0 cursor-pointer items-center justify-center rounded-full font-semibold whitespace-nowrap transition-[color,transform] duration-200 ease-[cubic-bezier(.22,1.32,.36,1)] motion-safe:active:scale-[0.95] outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] [&_svg]:shrink-0 ${sizes[size]} ${
               selected
                 ? 'text-neutral-900 dark:text-white'
                 : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'

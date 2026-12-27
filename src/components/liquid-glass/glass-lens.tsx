@@ -146,8 +146,9 @@ type Spring = { x: number; v: number }
 const HOLD = 100 // ms de press noutra opção até o indicador aparecer sob o dedo
 const GRACE = 140 // ms à espera do clique que seleciona, depois de soltar
 
-export function GlassLens({ value, orientation, disabled = false, surface: _surface }: GlassLensProps) {
+export function GlassLens({ value, orientation, disabled = false, surface = 'frosted' }: GlassLensProps) {
   const ref = useRef<HTMLSpanElement>(null)
+  const liquid = surface === 'liquid' || surface === 'hybrid'
   const api = useRef<{ sync: (slide: boolean) => void } | null>(null)
 
   useEffect(() => {
@@ -487,7 +488,11 @@ export function GlassLens({ value, orientation, disabled = false, surface: _surf
     <span
       ref={ref}
       aria-hidden
-      className="pointer-events-none absolute top-0 left-0 z-10 opacity-0 shadow-[inset_0_0_0_1px_rgb(0_0_0/0.05),0_2px_10px_rgb(0_0_0/0.10)] will-change-transform"
+      className={`pointer-events-none absolute top-0 left-0 z-10 opacity-0 will-change-transform ${
+        liquid
+          ? 'backdrop-blur-md backdrop-saturate-150 shadow-[inset_0_1px_0_rgb(255_255_255/0.92),inset_0_-6px_14px_-8px_rgb(0_0_0/0.18),0_6px_20px_rgb(0_0_0/0.14)]'
+          : 'backdrop-blur-sm shadow-[inset_0_1px_0_rgb(255_255_255/0.75),inset_0_0_0_1px_rgb(0_0_0/0.05),0_2px_10px_rgb(0_0_0/0.10)]'
+      }`}
       style={{ transformOrigin: 'center' }}
     />
   )

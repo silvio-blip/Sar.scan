@@ -188,6 +188,49 @@ function toMapPerson(raw: NearbyPerson, friendIds: Set<string>): MapPerson | nul
   };
 }
 
+function RunTimerReadout({
+  startedAt,
+  totalPausedRef,
+  pausedSinceRef,
+  routeM,
+  showPace = false,
+}: {
+  startedAt: number | null;
+  totalPausedRef: React.MutableRefObject<number>;
+  pausedSinceRef: React.MutableRefObject<number | null>;
+  routeM: number;
+  showPace?: boolean;
+}) {
+  const [, setClock] = useState(0);
+  useEffect(() => {
+    if (!startedAt) return;
+    const id = window.setInterval(() => {
+      if (!document.hidden) setClock((c) => c + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [startedAt]);
+
+  const now = Date.now();
+  const elapsed = startedAt
+    ? Math.max(
+        0,
+        Math.floor(
+          (now - startedAt - totalPausedRef.current -
+            (pausedSinceRef.current ? now - pausedSinceRef.current : 0)) /
+            1000,
+        ),
+      )
+    : 0;
+  const avgPace = showPace && routeM > 50 && elapsed > 0 ? fmtPace(routeM / elapsed) : null;
+  return (
+    <>
+      {fmtDistance(routeM) || "0 m"} · {String(Math.floor(elapsed / 60)).padStart(2, "0")}:
+      {String(elapsed % 60).padStart(2, "0")}
+      {avgPace ? ` · ${avgPace}` : ""}
+    </>
+  );
+}
+
 // ---------- estilo Sar Scan sobre o OpenFreeMap ----------
 /**
  * Recolore o estilo base para a paleta Sar Scan (branco/preto/verde),
@@ -526,7 +569,6 @@ export function CommunityMap(props: CommunityMapProps) {
   const [routeBusy, setRouteBusy] = useState(false);
   const destMarkerRef = useRef<MLMarker | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [, setTick] = useState(0);
 
   const headingRef = useRef(0);
   const targetHeadingRef = useRef(0);
@@ -1015,12 +1057,7 @@ export function CommunityMap(props: CommunityMapProps) {
     };
   }, [refreshNearby]);
 
-  // Relógio da atividade
-  useEffect(() => {
-    if (!activity) return;
-    const id = setInterval(() => { if (!document.hidden) setTick((t) => t + 1); }, 1000);
-    return () => clearInterval(id);
-  }, [activity, controlsOpen]);
+  // Relógio da atividade isolado em <RunTimerReadout /> para evitar re-render do mapa a cada 1s.
 
   // Marcadores tempo real das pessoas (criar/atualizar/remover sem recriar tudo)
   useEffect(() => {
@@ -1383,11 +1420,7 @@ export function CommunityMap(props: CommunityMapProps) {
     }
   };
 
-  const elapsed = startedAt
-    ? Math.max(0, Math.floor((Date.now() - startedAt - totalPausedRef.current -
-        (pausedSinceRef.current ? Date.now() - pausedSinceRef.current : 0)) / 1000))
-    : 0;
-  const avgPace = routeM > 50 && elapsed > 0 ? fmtPace(routeM / elapsed) : null;
+  // elapsed e avgPace são calculados dentro de <RunTimerReadout />.
 
   const visibilityOptions: { id: VisibilityMode; label: string }[] = [
     { id: "invisible", label: "Invisível" },
@@ -1505,10 +1538,14 @@ export function CommunityMap(props: CommunityMapProps) {
             )}
           </span>
           {activity && (
-            <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-black shadow">
-              {fmtDistance(routeM) || "0 m"} · {String(Math.floor(elapsed / 60)).padStart(2, "0")}:
-              {String(elapsed % 60).padStart(2, "0")}
-              {avgPace ? ` · ${avgPace}` : ""}
+            <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-black shadow tabular-nums">
+              <RunTimerReadout
+                startedAt={startedAt}
+                totalPausedRef={totalPausedRef}
+                pausedSinceRef={pausedSinceRef}
+                routeM={routeM}
+                showPace
+              />
             </span>
           )}
           {people.length > 0 && (
@@ -1840,7 +1877,19 @@ export function CommunityMap(props: CommunityMapProps) {
             style={{ touchAction: controlsOpen ? "none" : undefined }}
             className={`pressable flex min-w-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold ${controlsOpen ? "bg-black/[0.06] text-black" : "flex-1 justify-start bg-transparent text-black"}`}>
             <span className="h-1.5 w-6 shrink-0 rounded-full bg-black/25" />
-            <span className="min-w-0 truncate">{activity ? `${fmtDistance(routeM) || "0 m"} · ${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}` : "Iniciar corrida"} {controlsOpen ? "▾" : "▴"}</span>
+            <span className="min-w-0 truncate tabular-nums">
+              {activity ? (
+                <RunTimerReadout
+                  startedAt={startedAt}
+                  totalPausedRef={totalPausedRef}
+                  pausedSinceRef={pausedSinceRef}
+                  routeM={routeM}
+                />
+              ) : (
+                "Iniciar corrida"
+              )}{" "}
+              {controlsOpen ? "▾" : "▴"}
+            </span>
           </button>
           {activity && !controlsOpen && (
             <div className="flex shrink-0 gap-1">

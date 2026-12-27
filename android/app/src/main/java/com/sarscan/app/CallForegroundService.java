@@ -22,11 +22,15 @@ public class CallForegroundService extends Service {
       : CallNotifications.buildOngoing(this, title != null ? title : "Chamada Sar Scan", muted, fromId);
     int notifId = ringing ? CallNotifications.ID_INCOMING : CallNotifications.ID_ONGOING;
     try {
-      if (Build.VERSION.SDK_INT >= 29)
+      if (Build.VERSION.SDK_INT >= 34 && ringing) {
+        startForeground(notifId, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
+      } else if (Build.VERSION.SDK_INT >= 29) {
         startForeground(notifId, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-      else startForeground(notifId, n);
+      } else {
+        startForeground(notifId, n);
+      }
     } catch (Throwable e) {
-      // Sem permissão FGS neste momento: notificação direta na mesma.
+      // Sem permissão FGS de microfone neste momento: notificação direta na mesma.
       androidx.core.app.NotificationManagerCompat.from(this).notify(notifId, n);
     }
     if (ringing) startRinging(); else stopRinging();

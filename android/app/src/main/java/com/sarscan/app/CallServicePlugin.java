@@ -92,15 +92,16 @@ public class CallServicePlugin extends Plugin {
   @PluginMethod public void authenticate(PluginCall call) {
     android.app.KeyguardManager km = (android.app.KeyguardManager)
       getContext().getSystemService(Context.KEYGUARD_SERVICE);
-    if (km == null || !km.isDeviceSecure()) {
-      JSObject r = new JSObject(); r.put("ok", true); call.resolve(r); return;
+    android.app.Activity activity = getActivity();
+    if (km == null || !km.isDeviceSecure() || activity == null) {
+      JSObject r = new JSObject(); r.put("ok", false); call.resolve(r); return;
     }
     Intent i = km.createConfirmDeviceCredentialIntent(
       call.getString("title", "Sincronizar dispositivos"),
       "Confirma com a tua impressão digital ou palavra-passe");
-    if (i == null) { JSObject r = new JSObject(); r.put("ok", true); call.resolve(r); return; }
+    if (i == null) { JSObject r = new JSObject(); r.put("ok", false); call.resolve(r); return; }
     authCall = call;
-    getActivity().startActivityForResult(i, 7711);
+    activity.startActivityForResult(i, 7711);
   }
   @Override protected void handleOnActivityResult(int requestCode, int resultCode, Intent data) {
     super.handleOnActivityResult(requestCode, resultCode, data);
@@ -116,13 +117,21 @@ public class CallServicePlugin extends Plugin {
     call.resolve();
   }
   private PluginCall nfcCall;
+  private void disableReaderSafe() {
+    try {
+      android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
+      android.app.Activity activity = getActivity();
+      if (adapter != null && activity != null) adapter.disableReaderMode(activity);
+    } catch (Exception ignored) {}
+  }
   /** Leitor NFC ativo (qualquer aba da Comunidade): resolve com o código
    * do outro dispositivo ao aproximar. */
   @PluginMethod public void nfcListen(PluginCall call) {
     android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
-    if (adapter == null || !adapter.isEnabled()) { call.reject("NFC indisponível"); return; }
+    android.app.Activity activity = getActivity();
+    if (adapter == null || !adapter.isEnabled() || activity == null) { call.reject("NFC indisponível"); return; }
     nfcCall = call;
-    adapter.enableReaderMode(getActivity(), tag -> {
+    adapter.enableReaderMode(activity, tag -> {
       try {
         android.nfc.tech.IsoDep iso = android.nfc.tech.IsoDep.get(tag);
         if (iso == null) return;
@@ -143,11 +152,20 @@ public class CallServicePlugin extends Plugin {
   }
   @PluginMethod public void nfcStop(PluginCall call) {
     SarNfcService.payload = null;
-    try {
-      android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
-      if (adapter != null) adapter.disableReaderMode(getActivity());
-    } catch (Exception ignored) {}
+    disableReaderSafe();
     if (nfcCall != null) { nfcCall.reject("parado"); nfcCall = null; }
     call.resolve();
+  }
+  @Override protected void handleOnPause() {
+    disableReaderSafe();
+    super.handleOnPause();
+  }
+  @Override protected void handleOnDestroy() {
+    disableReaderSafe();
+    if (receiver != null) {
+      try { getContext().unregisterReceiver(receiver); } catch (Exception ignored) {}
+      receiver = null;
+    }
+    super.handleOnDestroy();
   }
 }
