@@ -55,7 +55,7 @@ public class CallServicePlugin extends Plugin {
     CallForegroundService.start(getContext(),
       call.getString("title", "Chamada Sar Scan"), call.getString("fromId"),
       ringing, Boolean.TRUE.equals(call.getBoolean("video", false)),
-      Boolean.TRUE.equals(call.getBoolean("muted", false)));
+      Boolean.TRUE.equals(call.getBoolean("muted", false)), call.getString("avatar"));
     call.resolve();
   }
   @PluginMethod public void stop(PluginCall call) {
@@ -68,7 +68,7 @@ public class CallServicePlugin extends Plugin {
   @PluginMethod public void showMessage(PluginCall call) {
     CallNotifications.showMessage(getContext(),
       call.getString("sender", "Nova mensagem"), call.getString("text", ""),
-      call.getString("conversationId"), call.getString("seq"), call.getString("senderId"));
+      call.getString("conversationId"), call.getString("seq"), call.getString("senderId"), call.getString("avatar"));
     call.resolve();
   }
   @PluginMethod public void cancelMessage(PluginCall call) {
@@ -88,20 +88,53 @@ public class CallServicePlugin extends Plugin {
 
   // ---- Sincronizar dispositivos: digital/palavra-passe + NFC ----
   private PluginCall authCall;
-  /** Confirmação do sistema (impressão digital ou palavra-passe/PIN). */
+  /** Confirmação do sistema: BiometricPrompt nativo (digital ou
+   * palavra-passe/PIN do telemóvel). O intent do Keyguard não aparecia
+   * em alguns Samsung (ficava "A pedir a tua digital..." para sempre);
+   * o BiometricPrompt é o modal certo e devolve sempre resultado. */
   @PluginMethod public void authenticate(PluginCall call) {
-    android.app.KeyguardManager km = (android.app.KeyguardManager)
-      getContext().getSystemService(Context.KEYGUARD_SERVICE);
     android.app.Activity activity = getActivity();
-    if (km == null || !km.isDeviceSecure() || activity == null) {
-      JSObject r = new JSObject(); r.put("ok", false); call.resolve(r); return;
-    }
-    Intent i = km.createConfirmDeviceCredentialIntent(
-      call.getString("title", "Sincronizar dispositivos"),
-      "Confirma com a tua impressão digital ou palavra-passe");
-    if (i == null) { JSObject r = new JSObject(); r.put("ok", false); call.resolve(r); return; }
-    authCall = call;
-    activity.startActivityForResult(i, 7711);
+    if (activity == null) { JSObject r = new JSObject(); r.put("ok", false); call.resolve(r); return; }
+    activity.runOnUiThread(() -> {
+      try {
+        androidx.biometric.BiometricPrompt prompt = new androidx.biometric.BiometricPrompt(
+          (androidx.fragment.app.FragmentActivity) activity,
+          androidx.core.content.ContextCompat.getMainExecutor(activity),
+          new androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+            @Override public void onAuthenticationSucceeded(
+                @androidx.annotation.NonNull androidx.biometric.BiometricPrompt.AuthenticationResult result) {
+              JSObject r = new JSObject(); r.put("ok", true); call.resolve(r);
+            }
+            @Override public void onAuthenticationError(int code, @androidx.annotation.NonNull CharSequence msg) {
+              JSObject r = new JSObject(); r.put("ok", false); r.put("error", String.valueOf(msg)); call.resolve(r);
+            }
+          });
+        androidx.biometric.BiometricPrompt.PromptInfo info =
+          new androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+            .setTitle(call.getString("title", "Sincronizar dispositivos"))
+            .setSubtitle("Confirma com a tua impressão digital ou palavra-passe")
+            .setAllowedAuthenticators(
+              androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+              | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build();
+        prompt.authenticate(info);
+      } catch (Throwable e) {
+        // Fallback: intent do Keyguard (dispositivo sem biometria).
+        try {
+          android.app.KeyguardManager km = (android.app.KeyguardManager)
+            getContext().getSystemService(Context.KEYGUARD_SERVICE);
+          Intent i = km != null && km.isDeviceSecure()
+            ? km.createConfirmDeviceCredentialIntent(
+                call.getString("title", "Sincronizar dispositivos"),
+                "Confirma com a tua impressão digital ou palavra-passe") : null;
+          if (i == null) { JSObject r = new JSObject(); r.put("ok", false); call.resolve(r); return; }
+          authCall = call;
+          activity.startActivityForResult(i, 7711);
+        } catch (Throwable e2) {
+          JSObject r = new JSObject(); r.put("ok", false); call.resolve(r);
+        }
+      }
+    });
   }
   @Override protected void handleOnActivityResult(int requestCode, int resultCode, Intent data) {
     super.handleOnActivityResult(requestCode, resultCode, data);
@@ -135,6 +168,21 @@ public class CallServicePlugin extends Plugin {
     android.app.Activity activity = getActivity();
     if (adapter == null || !adapter.isEnabled() || activity == null) { call.reject("NFC indisponível"); return; }
     nfcCall = call;
+    enableReader(adapter, activity);
+  }
+  /** Liga/desliga SÓ o leitor (sem apagar o payload HCE): permite
+   * alternar emitir/ler na Comunidade para dois telemóveis se
+   * reconhecerem ao aproximar, sem ninguém abrir modal nenhum. */
+  @PluginMethod public void nfcReader(PluginCall call) {
+    boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+    if (!on) { disableReaderSafe(); call.resolve(); return; }
+    android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
+    android.app.Activity activity = getActivity();
+    if (adapter == null || !adapter.isEnabled() || activity == null) { call.reject("NFC indisponível"); return; }
+    enableReader(adapter, activity);
+    call.resolve();
+  }
+  private void enableReader(android.nfc.NfcAdapter adapter, android.app.Activity activity) {
     adapter.enableReaderMode(activity, tag -> {
       try {
         android.nfc.tech.IsoDep iso = android.nfc.tech.IsoDep.get(tag);
@@ -146,10 +194,14 @@ public class CallServicePlugin extends Plugin {
         System.arraycopy(aid, 0, select, 5, aid.length);
         byte[] resp = iso.transceive(select);
         iso.close();
-        if (resp != null && resp.length > 2 && nfcCall != null) {
+        if (resp != null && resp.length > 2) {
           String payload = new String(resp, 0, resp.length - 2, java.nio.charset.StandardCharsets.UTF_8);
-          JSObject r = new JSObject(); r.put("payload", payload);
-          PluginCall c = nfcCall; nfcCall = null; c.resolve(r);
+          JSObject data = new JSObject(); data.put("payload", payload);
+          notifyListeners("nfcPayload", data);
+          if (nfcCall != null) {
+            JSObject r = new JSObject(); r.put("payload", payload);
+            PluginCall c = nfcCall; nfcCall = null; c.resolve(r);
+          }
         }
       } catch (Exception ignored) {}
     }, android.nfc.NfcAdapter.FLAG_READER_NFC_A | android.nfc.NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null);

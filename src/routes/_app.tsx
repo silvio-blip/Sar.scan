@@ -414,11 +414,11 @@ function AppLayout() {
         if (Date.now() - new Date(msg.createdAt).getTime() > 2 * 60 * 1000) return;
         void (async () => {
           const people = await listPeopleByIds([msg.senderId]).catch(() => []);
-          const sender = (people[0] as { display_name?: string; nome?: string } | undefined)
-            ?.display_name || (people[0] as { nome?: string } | undefined)?.nome || "Nova mensagem";
+          const person = people[0] as { displayName?: string; avatarUrl?: string } | undefined;
+          const sender = person?.displayName || "Nova mensagem";
           await nativeCallPlugin()?.showMessage?.({
             sender, text: msg.text, conversationId: msg.conversationId,
-            seq: String(msg.seq), senderId: msg.senderId,
+            seq: String(msg.seq), senderId: msg.senderId, avatar: person?.avatarUrl || "",
           }).catch(() => undefined);
         })();
       });

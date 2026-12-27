@@ -2,6 +2,10 @@ package com.sarscan.app;
 import android.app.*;
 import android.content.*;
 import android.os.Build;
+import android.graphics.*;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import androidx.core.app.*;
 /** Notificações nativas Android (Zerox): chamada a entrar heads-up/
  * full-screen "X está a ligar-te" Atender/Recusar; chamada em curso
@@ -44,7 +48,32 @@ public class CallNotifications {
     return PendingIntent.getBroadcast(c, code, i,
       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
   }
-  public static Notification buildIncoming(Context c, String caller, String fromId, boolean video) {
+  /** Foto de perfil exata de quem liga/envia (large icon + Person).
+   * FCM/service correm fora da main thread; timeout curto p/ a
+   * notificação nunca ficar presa à espera da rede. */
+  static Bitmap loadAvatar(String url) {
+    if (url == null || url.isEmpty()) return null;
+    HttpURLConnection conn = null;
+    try {
+      conn = (HttpURLConnection) new URL(url).openConnection();
+      conn.setConnectTimeout(2500); conn.setReadTimeout(2500);
+      conn.setInstanceFollowRedirects(true);
+      try (InputStream in = conn.getInputStream()) {
+        Bitmap bmp = BitmapFactory.decodeStream(in);
+        if (bmp == null) return null;
+        int size = Math.min(bmp.getWidth(), bmp.getHeight());
+        Bitmap sq = Bitmap.createBitmap(bmp, (bmp.getWidth()-size)/2, (bmp.getHeight()-size)/2, size, size);
+        return Bitmap.createScaledBitmap(sq, 256, 256, true);
+      }
+    } catch (Throwable e) { return null; }
+    finally { if (conn != null) conn.disconnect(); }
+  }
+  private static androidx.core.app.Person person(String name, Bitmap avatar) {
+    androidx.core.app.Person.Builder pb = new androidx.core.app.Person.Builder().setName(name).setImportant(true);
+    if (avatar != null) pb.setIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(avatar));
+    return pb.build();
+  }
+  public static Notification buildIncoming(Context c, String caller, String fromId, boolean video, String avatarUrl) {
     channels(c);
     Intent open = new Intent(c, MainActivity.class);
     open.putExtra("sar_action", "open_url");
@@ -63,25 +92,30 @@ public class CallNotifications {
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setOngoing(true).setAutoCancel(false)
       .setContentIntent(activity(c, 10, open))
-      .setFullScreenIntent(activity(c, 13, open), true)
-      .addAction(android.R.drawable.sym_call_missed, "Recusar", declinePi)
-      .addAction(android.R.drawable.sym_call_outgoing, "Atender", answerPi);
+      .setFullScreenIntent(activity(c, 13, open), true);
+    // SÓ 2 botões (Zerox): o CallStyle já traz Recusar+Atender; as
+    // addAction duplicadas faziam aparecer Recusar/Recusar/Atender.
+    Bitmap avatar = loadAvatar(avatarUrl);
+    if (avatar != null) b.setLargeIcon(avatar);
     try {
-      androidx.core.app.Person person = new androidx.core.app.Person.Builder().setName(caller).setImportant(true).build();
-      b.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, declinePi, answerPi));
-    } catch (Throwable ignored) {}
+      b.setStyle(NotificationCompat.CallStyle.forIncomingCall(person(caller, avatar), declinePi, answerPi));
+    } catch (Throwable e) {
+      b.addAction(android.R.drawable.sym_call_missed, "Recusar", declinePi)
+       .addAction(android.R.drawable.sym_call_outgoing, "Atender", answerPi);
+    }
     return b.build();
   }
-  public static void showIncoming(Context c, String caller, String fromId, boolean video) {
+  public static void showIncoming(Context c, String caller, String fromId, boolean video, String avatarUrl) {
     channels(c);
-    NotificationManagerCompat.from(c).notify(ID_INCOMING, buildIncoming(c, caller, fromId, video));
+    NotificationManagerCompat.from(c).notify(ID_INCOMING, buildIncoming(c, caller, fromId, video, avatarUrl));
   }
-  public static Notification buildOngoing(Context c, String title, boolean muted, String otherId) {
+  public static Notification buildOngoing(Context c, String title, boolean muted, String otherId, String avatarUrl) {
     channels(c);
     Intent open = new Intent(c, MainActivity.class);
     open.putExtra("sar_action", "open_call");
     open.putExtra("fromId", otherId);
-    return new NotificationCompat.Builder(c, CH_ONGOING)
+    Bitmap avatar = loadAvatar(avatarUrl);
+    NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_ONGOING)
       .setSmallIcon(android.R.drawable.sym_call_outgoing)
       .setContentTitle(title)
       .setContentText(muted ? "Chamada em curso · microfone mutado" : "Chamada em curso")
@@ -93,13 +127,14 @@ public class CallNotifications {
       .addAction(0, muted ? "Desmutar" : "Mutar",
         broadcast(c, 21, "com.sarscan.app.MUTE", "otherId", otherId, null, null))
       .addAction(0, "Desligar",
-        broadcast(c, 22, "com.sarscan.app.END", "otherId", otherId, null, null))
-      .build();
+        broadcast(c, 22, "com.sarscan.app.END", "otherId", otherId, null, null));
+    if (avatar != null) b.setLargeIcon(avatar);
+    return b.build();
   }
   public static int messageId(String conversationId) {
     return 5000 + Math.abs((conversationId == null ? "" : conversationId).hashCode() % 10000);
   }
-  public static void showMessage(Context c, String sender, String text, String conversationId, String seq, String senderId) {
+  public static void showMessage(Context c, String sender, String text, String conversationId, String seq, String senderId, String avatarUrl) {
     channels(c);
     Intent open = new Intent(c, MainActivity.class);
     open.putExtra("sar_action", "open_url"); open.putExtra("url", "/comunidade?seccao=mensagens&conversa=" + conversationId + "&pessoa=" + senderId);
@@ -111,7 +146,8 @@ public class CallNotifications {
     NotificationCompat.Action replyAction = new NotificationCompat.Action.Builder(
       android.R.drawable.ic_menu_send, "Responder agora", replyPi)
       .addRemoteInput(remoteInput).setAllowGeneratedReplies(false).build();
-    Notification n = new NotificationCompat.Builder(c, CH_MSG)
+    Bitmap avatar = loadAvatar(avatarUrl);
+    NotificationCompat.Builder mb = new NotificationCompat.Builder(c, CH_MSG)
       .setSmallIcon(android.R.drawable.sym_action_chat)
       .setContentTitle(sender)
       .setContentText(text)
@@ -123,24 +159,25 @@ public class CallNotifications {
       .addAction(android.R.drawable.ic_menu_view, "Marcar como visto",
         broadcast(c, messageId(conversationId) + 2, "com.sarscan.app.MARK_SEEN",
           "conversationId", conversationId, "seq", seq))
-      .addAction(replyAction)
-      .build();
-    NotificationManagerCompat.from(c).notify(messageId(conversationId), n);
+      .addAction(replyAction);
+    if (avatar != null) mb.setLargeIcon(avatar);
+    NotificationManagerCompat.from(c).notify(messageId(conversationId), mb.build());
   }
-  public static void showEnded(Context c, String caller, String fromId) {
+  public static void showEnded(Context c, String caller, String fromId, String avatarUrl) {
     channels(c);
     Intent open = new Intent(c, MainActivity.class);
     open.putExtra("sar_action", "open_url");
     open.putExtra("url", "/comunidade?seccao=mensagens&pessoa=" + fromId);
-    Notification n = new NotificationCompat.Builder(c, CH_MSG)
+    Bitmap avatar = loadAvatar(avatarUrl);
+    NotificationCompat.Builder eb = new NotificationCompat.Builder(c, CH_MSG)
       .setSmallIcon(android.R.drawable.sym_call_missed)
       .setContentTitle("Chamada terminada")
       .setContentText(caller != null ? caller + " cancelou a chamada." : "A chamada foi cancelada.")
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setAutoCancel(true)
-      .setContentIntent(activity(c, 30, open))
-      .build();
-    NotificationManagerCompat.from(c).notify(ID_ENDED, n);
+      .setContentIntent(activity(c, 30, open));
+    if (avatar != null) eb.setLargeIcon(avatar);
+    NotificationManagerCompat.from(c).notify(ID_ENDED, eb.build());
   }
   public static void cancelIncoming(Context c) { NotificationManagerCompat.from(c).cancel(ID_INCOMING); }
   public static void cancelMessage(Context c, String conversationId) {

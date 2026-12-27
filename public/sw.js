@@ -1,5 +1,5 @@
 // Sar scan PWA: rede primeiro (nunca servir app velha), cache só de apoio.
-const CACHE = "sar-scan-v5-offline";
+const CACHE = "sar-scan-v6-offline";
 const TILE_CACHE = "sar-map-tiles-v1";
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/manifest.webmanifest","/assets/icon-192.png","/assets/icon-512.png","/assets/sar-logo.svg"]).catch(() => {}))); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== TILE_CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -41,8 +41,20 @@ self.addEventListener("push", (e) => {
       if (visible) { visible.postMessage({ type: "sar:push-foreground", kind: "message" }); return; }
       return self.registration.showNotification(n.title || "Nova mensagem", {
         body: n.body || "Enviou-te uma mensagem na Comunidade.",
-        icon: PUSH_ICONS.bell, badge: PUSH_ICONS.bell, tag: "message", renotify: true,
+        icon: data.callerAvatar || n.icon || PUSH_ICONS.bell, badge: PUSH_ICONS.bell, tag: "message", renotify: true,
         vibrate: [160, 80, 160], data: { url: data.url || "/comunidade" },
+      });
+    }));
+    return;
+  }
+  if (data.kind === "call" || data.kind === "call-ended") {
+    e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      const visible = list.find((c) => c.visibilityState === "visible");
+      if (visible) { visible.postMessage({ type: "sar:push-foreground", kind: data.kind }); return; }
+      return self.registration.showNotification(n.title || "Sar Scan", {
+        body: n.body || "", icon: data.callerAvatar || PUSH_ICONS.call, badge: PUSH_ICONS.call,
+        tag: "call", renotify: true, requireInteraction: data.kind === "call",
+        vibrate: [220, 100, 220, 100, 320], data: { url: data.url || "/comunidade" },
       });
     }));
     return;

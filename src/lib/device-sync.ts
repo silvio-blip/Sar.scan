@@ -139,6 +139,9 @@ export class DeviceSync {
     private onState: (s: SyncState) => void,
   ) {}
 
+  /** Reapontar o callback (sessão de fundo NFC adotada pela folha). */
+  setOnState(cb: (s: SyncState) => void) { this.onState = cb; }
+
   private fail(message: string) {
     // Depois de terminar, fechar num lado NUNCA é erro no outro.
     if (this.finished) return;
@@ -156,7 +159,7 @@ export class DeviceSync {
       this.onState({
         phase: "waiting",
         code,
-        payload: JSON.stringify({ sarSync: 1, code }),
+        payload: JSON.stringify({ sarSync: 1, code, uid: this.myUserId }),
       });
     });
     this.peer.on("connection", (conn) => void this.bind(conn));
@@ -387,7 +390,9 @@ type NativeSync = {
   authenticate?: (o: object) => Promise<{ ok?: boolean }>;
   nfcArm?: (o: object) => Promise<unknown>;
   nfcListen?: () => Promise<{ payload?: string }>;
+  nfcReader?: (o: object) => Promise<unknown>;
   nfcStop?: () => Promise<unknown>;
+  addListener?: (event: string, cb: (d: { payload?: string }) => void) => Promise<{ remove: () => void }>;
 };
 async function nativeSync(): Promise<NativeSync | null> {
   try {
@@ -426,4 +431,24 @@ export async function nfcStopNative(): Promise<void> {
   nfcArmed = false;
   const n = await nativeSync();
   try { await n?.nfcStop?.(); } catch { /* já parado */ }
+}
+
+/** Alternar leitor NFC sem apagar o payload emitido (proximidade
+ * automática na Comunidade: emitir/ler em ciclo nos dois telemóveis). */
+export async function nfcReaderNative(on: boolean): Promise<boolean> {
+  const n = await nativeSync();
+  if (!n?.nfcReader) return false;
+  try { await n.nfcReader({ on }); return true; } catch { return false; }
+}
+export async function onNfcPayloadNative(
+  cb: (payload: string) => void,
+): Promise<() => void> {
+  const n = await nativeSync();
+  if (!n?.addListener) return () => undefined;
+  try {
+    const handle = await n.addListener("nfcPayload", (d) => {
+      if (d?.payload) cb(d.payload);
+    });
+    return () => { try { handle.remove(); } catch { /* já removido */ } };
+  } catch { return () => undefined; }
 }

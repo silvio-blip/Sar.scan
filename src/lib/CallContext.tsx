@@ -45,7 +45,8 @@ interface CallContextType {
 const CallContext = createContext<CallContextType | undefined>(undefined);
 
 const RINGING_SOUND_URL = "https://assets.mixkit.co/active_storage/sfx/1359/1359-preview.mp3";
-const DIALING_SOUND_URL = "https://assets.mixkit.co/active_storage/sfx/2358/2358-preview.mp3";
+// Som de espera de quem liga: tom suave gerado (WebAudio), calmo,
+// sem ficheiro externo áspero. Quem atende mantém o toque nativo.
 
 export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
@@ -63,6 +64,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const ringingAudioRef = useRef<HTMLAudioElement | null>(null);
   const dialingAudioRef = useRef<HTMLAudioElement | null>(null);
+  const stopDialingToneRef = useRef<(() => void) | null>(null);
 
   const statusRef = useRef(status);
   const durationRef = useRef(callDuration);
@@ -130,8 +132,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     ringingAudioRef.current = new Audio(RINGING_SOUND_URL);
     ringingAudioRef.current.loop = true;
-    dialingAudioRef.current = new Audio(DIALING_SOUND_URL);
-    dialingAudioRef.current.loop = true;
+    ringingAudioRef.current.volume = 0.6;
 
     return () => {
       ringingAudioRef.current?.pause();
@@ -151,6 +152,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     ringingAudioRef.current?.pause();
     dialingAudioRef.current?.pause();
+    stopDialingToneRef.current?.();
     stopVibration();
     setMinimized(false);
     setCallVideo(false);
@@ -268,12 +270,50 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Tocar só se a notificação não foi escondida pelo recetor.
   const startRinging = useCallback(() => {
+    // Permissão do microfone pedida JÁ ao tocar (dentro da app), para
+    // ao atender entrar direto sem prompt a meio nem desligar.
+    void ensureNativeCallPermissions(false).catch(() => undefined);
     if (incomingHiddenRef.current) return;
     ringingAudioRef.current?.play().catch(() => undefined);
     startVibration();
   }, [startVibration]);
   const startRingingRef = useRef(startRinging);
   useEffect(() => { startRingingRef.current = startRinging; }, [startRinging]);
+
+  // Tom de espera suave (quem liga): dois tons sine baixinhos em
+  // pulsos calmos, gerado no dispositivo. Sem som áspero externo.
+  const dialCtxRef = useRef<AudioContext | null>(null);
+  const dialTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopDialingTone = useCallback(() => {
+    if (dialTimerRef.current) { clearInterval(dialTimerRef.current); dialTimerRef.current = null; }
+    void dialCtxRef.current?.close().catch(() => undefined);
+    dialCtxRef.current = null;
+  }, []);
+  const startDialingTone = useCallback(() => {
+    stopDialingTone();
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new Ctx(); dialCtxRef.current = ctx;
+      const pulse = () => {
+        if (dialCtxRef.current !== ctx) return;
+        const t = ctx.currentTime;
+        [392, 523.25].forEach((freq, i) => {
+          const osc = ctx.createOscillator(); const gain = ctx.createGain();
+          osc.type = "sine"; osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0, t + i * 0.35);
+          gain.gain.linearRampToValueAtTime(0.045, t + i * 0.35 + 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.35 + 0.9);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(t + i * 0.35); osc.stop(t + i * 0.35 + 1);
+        });
+      };
+      pulse();
+      dialTimerRef.current = setInterval(pulse, 2400);
+    } catch { /* sem WebAudio: silêncio calmo */ }
+  }, [stopDialingTone]);
+  stopDialingToneRef.current = stopDialingTone;
+  const startDialingToneRef = useRef(startDialingTone);
+  useEffect(() => { startDialingToneRef.current = startDialingTone; }, [startDialingTone]);
 
   // Registo da chamada DENTRO da conversa (cartão bonito nas mensagens):
   // quem ligou, atendida/perdida/recusada, duração e hora. Guardado
@@ -432,7 +472,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // getUserMedia. Vídeo negado/sem câmara => fallback só voz, nunca
   // dizer "microfone sem acesso" quando o problema é a câmara.
   const acquireCallStream = useCallback(async (wantVideo: boolean) => {
-    const native = await ensureNativeCallPermissions(wantVideo);
+    let native = await ensureNativeCallPermissions(wantVideo);
+    if (native && !native.mic) {
+      // Acabado de aceitar no prompt: confirmar outra vez antes de
+      // declarar bloqueado (propagação da permissão no WebView).
+      await new Promise((r) => setTimeout(r, 600));
+      native = await ensureNativeCallPermissions(wantVideo);
+    }
     if (native && !native.mic) throw new Error("mic-denied");
     const videoOk = wantVideo && (!native || native.camera);
     if (videoOk) {
@@ -458,15 +504,19 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // repetição curta (hardware a libertar da câmara do scanner).
     // Só é "mic-denied" se o sistema recusar mesmo (NotAllowed).
     let lastErr: unknown = null;
-    for (const constraints of [
-      { audio: { echoCancellation: true, noiseSuppression: true } },
-      { audio: true },
-    ] as MediaStreamConstraints[]) {
-      try { return await navigator.mediaDevices.getUserMedia(constraints); }
+    // 1ª chamada: logo após aceitar a permissão, o WebView pode dar
+    // NotAllowed transitório enquanto propaga — repetir com espera
+    // crescente em vez de desligar a chamada.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const constraints = attempt === 0
+        ? { audio: { echoCancellation: true, noiseSuppression: true } }
+        : { audio: true };
+      try { return await navigator.mediaDevices.getUserMedia(constraints as MediaStreamConstraints); }
       catch (e) {
         lastErr = e;
-        if ((e as Error)?.name === "NotAllowedError" || (e as Error)?.name === "SecurityError") break;
-        await new Promise((r) => setTimeout(r, 400));
+        const denied = (e as Error)?.name === "NotAllowedError" || (e as Error)?.name === "SecurityError";
+        if (denied && attempt >= 2) break;
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
       }
     }
     throw new Error((lastErr as Error)?.name === "NotAllowedError" ? "mic-denied" : "mic-unavailable");
@@ -504,9 +554,15 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const startCall = useCallback(
     async (targetId: string, opts?: { video?: boolean; name?: string | null; avatarUrl?: string | null }) => {
       if (!user?.id || targetId === user.id) return;
-      if (statusRef.current.type !== "idle") {
+      if (["calling", "ringing", "connected"].includes(statusRef.current.type)) {
         toast.info("Já estás numa chamada.");
         return;
+      }
+      // Estado terminal (ended/rejected/busy/missed) NUNCA atrasa a
+      // próxima chamada: sem cooldown nenhum, dispara já.
+      if (statusRef.current.type !== "idle") {
+        statusRef.current = { type: "idle" };
+        setStatus({ type: "idle" });
       }
       // Identidade real já no clique (foto+nome de quem se está a ligar),
       // sem esperar pela query — nunca "? / Atleta Sar Scan" genérico.
@@ -515,23 +571,25 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       callerIdRef.current = user.id;
       try {
-        const wantVideo = !!opts?.video;
+        const wantVideo = false; // vídeo removido (Zerox): chamada só voz
         setCallVideo(wantVideo);
         callVideoRef.current = wantVideo;
         setCameraOn(true);
         const stream = await acquireCallStream(wantVideo);
         setLocalStream(stream);
         localStreamRef.current = stream;
-        await fetchOtherUserProfile(targetId);
+        void fetchOtherUserProfile(targetId);
+        statusRef.current = { type: "calling" };
         setStatus({ type: "calling" });
-        dialingAudioRef.current?.play().catch(() => {});
-        // Registo da chamada (realtime acorda o outro dispositivo com app aberta)
-        await (supabase as any)
+        startDialingTone();
+        // Tudo ao mesmo tempo, sem esperas em série: registo realtime
+        // (app aberta = direto dentro da app), broadcast PeerJS e push
+        // (app fechada/morta = push acorda). Nenhum limite/cooldown.
+        void (supabase as any)
           .from("active_calls")
           .insert({ caller_id: user.id, receiver_id: targetId, status: "ringing" })
           .then(() => {}, () => {});
-        // Handshake PeerJS via broadcast
-        sendCallSignal(targetId, "CALL_REQUEST", { video: !!opts?.video });
+        sendCallSignal(targetId, "CALL_REQUEST", { video: false });
         // Push FCM prioridade alta: acorda o telemóvel com a app fechada
         // (credencial Firebase só na BD privada, lida no servidor).
         const notifyRes = await fetch(getApiUrl("/api/community/notify"), {
@@ -540,7 +598,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           body: JSON.stringify({
             targetUserId: targetId,
             kind: "call",
-            video: !!opts?.video,
+            video: false,
             url: `/comunidade?seccao=mensagens&pessoa=${user.id}`,
           }),
         }).catch(() => null);
@@ -560,7 +618,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setStatus({ type: "idle" });
       }
     },
-    [user?.id, fetchOtherUserProfile, sendCallSignal, acquireCallStream],
+    [user?.id, fetchOtherUserProfile, sendCallSignal, acquireCallStream, startDialingTone],
   );
 
   // Re-handshake: app fechada perdeu o CALL_REQUEST (broadcast), logo
@@ -596,17 +654,16 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ringingAudioRef.current?.pause();
       stopVibration();
       void nativeCallPlugin()?.stop?.().catch(() => undefined);
-      if (user?.id && otherId) {
-        await supabase
-          .from("active_calls")
-          .update({ status: "connected" })
-          .match({ caller_id: otherId, receiver_id: user.id });
-      }
       // Permissão NATIVA primeiro (plugin registado): pedido do
       // sistema Android, não modal esquisito nem getUserMedia cego.
       const stream = await acquireCallStream(callVideoRef.current);
       setLocalStream(stream);
       localStreamRef.current = stream;
+      if (user?.id && otherId) {
+        void supabase.from("active_calls").update({ status: "connected" })
+          .match({ caller_id: otherId, receiver_id: user.id }).then(() => {}, () => {});
+      }
+      stopDialingTone();
       statusRef.current = { type: "connected" };
       setStatus({ type: "connected" });
       const currentIncoming = incomingCallRef.current;
@@ -624,11 +681,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentIncoming.on("error", () => handleCallEnd(currentIncoming.peer, true));
     } catch (err) {
       console.error("Error in answerCall:", err);
-      toast.error("Sem acesso ao microfone. Permite o microfone para atender.");
+      // 1ª chamada: aceitar a permissão do microfone NÃO desliga a
+      // chamada. Mantém a tocar, mostra ajuda e dá para tocar
+      // Atender outra vez já com a permissão dada.
+      toast.error("Permite o microfone e toca Atender outra vez — a chamada continua a tocar.");
       setShowVoicePermissionDialog(true);
-      // Erro ao atender = sinalizar JÁ quem liga para parar.
-      if (otherId) handleCallEnd(otherId, false, "REJECTED");
-      else resetCall();
+      pendingAnswerRef.current = false;
+      statusRef.current = { type: "ringing" };
+      setStatus({ type: "ringing" });
     }
   }, [user?.id, stopVibration, resetCall, handleCallEnd, acquireCallStream, respondPeerId]);
 
@@ -731,9 +791,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (data.status === "ringing") {
           if (isCaller) {
             setStatus({ type: "calling" });
-            dialingAudioRef.current
-              ?.play()
-              .catch((err) => console.warn("Autoplay audio blocked:", err));
+            startDialingToneRef.current();
           } else {
             callerIdRef.current = otherId;
             setStatus({ type: "ringing" });
@@ -1106,7 +1164,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // A tocar/ligar com app aberta: sem serviço. Em curso: notificação
       // ongoing com controlos (transforma-se ao atender, mesmo na app).
       if (inCall && (document.visibilityState !== "visible" || status.type === "connected")) {
-        void plugin?.start?.({ title: otherUser?.nome || "Chamada Sar Scan", fromId: otherUser?.id, ringing: status.type === "ringing", video: callVideoRef.current, muted }).catch(() => undefined);
+        void plugin?.start?.({ title: otherUser?.nome || "Chamada Sar Scan", fromId: otherUser?.id, ringing: status.type === "ringing", video: false, muted, avatar: otherUser?.avatar_url || "" }).catch(() => undefined);
       } else {
         void plugin?.stop?.().catch(() => undefined);
       }
@@ -1134,11 +1192,24 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const handle = (a: NativeAction) => {
       if (a.type === "answer") {
-        // Espera a chamada a tocar restaurar (active_calls/PeerJS) e atende.
+        // Atender na notificação: trazer a cena da chamada para a
+        // frente dentro da app e atender, mesmo que o estado ainda
+        // não tenha restaurado (app morta/fechada).
+        setMinimized(false);
+        incomingHiddenRef.current = false;
+        setIncomingHidden(false);
+        if (a.fromId && statusRef.current.type === "idle") {
+          callerIdRef.current = a.fromId;
+          void fetchOtherUserProfileRef.current(a.fromId);
+          statusRef.current = { type: "ringing" };
+          setStatus({ type: "ringing" });
+          pendingAnswerRef.current = true;
+          respondPeerIdRef.current(a.fromId);
+        }
         let tries = 0;
         const tryAnswer = () => {
           if (statusRef.current.type === "ringing") void answerCallRef.current();
-          else if (tries++ < 20) setTimeout(tryAnswer, 500);
+          else if (tries++ < 60) setTimeout(tryAnswer, 500);
         };
         tryAnswer();
       } else if (a.type === "decline" || a.type === "end") {
@@ -1164,10 +1235,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
     const off = onNativeAction(handle);
-    void consumeNativeActions().then((actions) =>
-      actions.filter((a) => ["answer", "decline", "end", "mute", "callEnded"].includes(a.type)).forEach(handle),
-    );
-    return off;
+    const consume = (force = false) => void consumeNativeActions(force).then((actions) =>
+      actions.filter((a) => ["answer", "decline", "end", "mute", "callEnded"].includes(a.type)).forEach(handle));
+    consume();
+    const onVisible = () => { if (document.visibilityState === "visible") consume(true); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { off(); document.removeEventListener("visibilitychange", onVisible); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1307,16 +1380,6 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             >
               {muted ? <MicOff className="size-6" strokeWidth={1.7} /> : <Mic className="size-6" strokeWidth={1.7} />}
             </button>
-            {(
-              <button
-                aria-label={cameraOn && callVideo ? "Desligar câmara" : "Ligar câmara"}
-                aria-pressed={cameraOn && callVideo}
-                onClick={() => void toggleCamera()}
-                className={`pressable flex size-14 items-center justify-center rounded-full ${cameraOn && callVideo ? "bg-white/15 text-white" : "bg-red-500 text-white"}`}
-              >
-                {cameraOn && callVideo ? <Video className="size-6" strokeWidth={1.7} /> : <VideoOff className="size-6" strokeWidth={1.7} />}
-              </button>
-            )}
             <button
               aria-label={speaker ? "Alto-falante ligado" : "Alto-falante desligado"}
               aria-pressed={speaker}

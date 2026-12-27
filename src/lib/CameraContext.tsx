@@ -178,6 +178,15 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [addLog],
   );
 
+  // Registo global: quem precisa da câmara (ex.: QR de sincronização)
+  // pára ESTA stream antes — duas streams ao mesmo tempo faziam o
+  // getUserMedia do QR pendurar para sempre em alguns telemóveis.
+  useEffect(() => {
+    const w = window as unknown as { __sarStopCamera?: () => void };
+    w.__sarStopCamera = () => stopCamera(true);
+    return () => { if (w.__sarStopCamera) delete w.__sarStopCamera; };
+  }, [stopCamera]);
+
   const startCameraWithId = useCallback(
     async (deviceId: string) => {
       addLog(`startCameraWithId: Solicitado ID específico: ${deviceId}`);

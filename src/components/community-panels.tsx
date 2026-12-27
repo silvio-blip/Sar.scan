@@ -868,8 +868,15 @@ export function MessagesPanel({
     const unsubs: (() => void)[] = [];
     try {
       unsubs.push(
-        subscribeInbox(myId, () => {
-          if (convRef.current) void refreshMsgs(convRef.current);
+        subscribeInbox(myId, (msg) => {
+          // Append imediato (sem reler o IndexedDB): a mensagem aparece
+          // no instante em que chega; o disco guarda atrás.
+          if (convRef.current && msg.conversationId === convRef.current) {
+            const m = toMsg(msg, myId);
+            if (m) setMsgs((prev) => prev.some((x) => x.seq === m.seq)
+              ? prev : [...prev, m].sort((a, b) => a.ts - b.ts));
+            else void refreshMsgs(convRef.current);
+          } else if (convRef.current) void refreshSummaries();
           else void refreshSummaries();
         }),
       );
@@ -906,7 +913,7 @@ export function MessagesPanel({
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || !active || !convId || sending) return;
+    if (!text || !active || !convId) return;
     setSending(true);
     setDraft("");
     try {
@@ -1210,7 +1217,7 @@ export function MessagesPanel({
                           {" · "}{new Date(m.ts).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
                         </span>
                       </span>
-                      <button aria-label="Ligar outra vez" onClick={() => onCall(active, log.video)}
+                      <button aria-label="Ligar outra vez" onClick={() => onCall(active, false)}
                         className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-black text-[#4ade80]">
                         {log.video ? <Video className="size-4" strokeWidth={1.8} /> : <Phone className="size-4" strokeWidth={1.8} />}
                       </button>
@@ -1285,7 +1292,7 @@ export function MessagesPanel({
             <button
               aria-label="Enviar"
               onClick={() => void send()}
-              disabled={!draft.trim() || sending}
+              disabled={!draft.trim()}
               className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-black text-[#4ade80] disabled:opacity-40"
             >
               <Send className="size-5" strokeWidth={1.7} />

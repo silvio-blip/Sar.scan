@@ -18,13 +18,13 @@ public class SarMessagingService extends MessagingService {
       if (isForeground()) { super.onMessageReceived(msg); return; }
       String caller = d.getOrDefault("callerName", "Sar Scan");
       CallForegroundService.start(this, caller, d.get("fromUserId"), true,
-        "1".equals(d.get("video")), false);
+        "1".equals(d.get("video")), false, d.get("callerAvatar"));
       return;
     }
     if ("call-ended".equals(kind)) {
       CallForegroundService.stop(this);
       CallNotifications.cancelIncoming(this);
-      if (!isForeground()) CallNotifications.showEnded(this, d.get("callerName"), d.get("fromUserId"));
+      if (!isForeground()) CallNotifications.showEnded(this, d.get("callerName"), d.get("fromUserId"), d.get("callerAvatar"));
       try {
         org.json.JSONObject a = new org.json.JSONObject();
         a.put("type", "callEnded"); a.put("fromId", d.get("fromUserId"));
@@ -38,7 +38,7 @@ public class SarMessagingService extends MessagingService {
       String text = d.get("body");
       CallNotifications.showMessage(this, sender,
         (text != null && !text.isEmpty()) ? text : "Enviou-te uma mensagem na Comunidade.",
-        d.get("conversationId"), d.get("seq"), d.get("fromUserId"));
+        d.get("conversationId"), d.get("seq"), d.get("fromUserId"), d.get("callerAvatar"));
       return;
     }
     super.onMessageReceived(msg);

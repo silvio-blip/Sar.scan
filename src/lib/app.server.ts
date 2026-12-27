@@ -623,8 +623,15 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       // Nome real de quem liga/envia (perfil) — notificação nativa:
       // "X está a ligar-te" / mensagem com nome do remetente. Conteúdo
       // da mensagem NUNCA vai no push (E2E, só desencripta no aparelho).
-      const { data: sender } = await admin.from("profiles").select("nome").eq("id", user.id).maybeSingle();
-      const senderName = String(sender?.nome || "Sar Scan").slice(0, 60);
+      const [{ data: sender }, { data: senderCp }] = await Promise.all([
+        admin.from("profiles").select("nome,avatar_url").eq("id", user.id).maybeSingle(),
+        admin.from("community_profiles").select("display_name,avatar_url").eq("user_id", user.id).maybeSingle(),
+      ]);
+      const senderName = String(senderCp?.display_name || sender?.nome || "Sar Scan").slice(0, 60);
+      // Foto de perfil EXATA de quem liga/envia (Zerox): vai no push
+      // para a notificação nativa mostrar o avatar real.
+      const rawAvatar = String(sender?.avatar_url || senderCp?.avatar_url || "");
+      const callerAvatar = /^https:\/\//.test(rawAvatar) ? rawAvatar.slice(0, 500) : "";
       if (kind === "message") {
         pushTitle = senderName;
         // Texto exato (Zerox): confirmar na BD (cópia temporária) que a
@@ -648,33 +655,36 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         : kind === "call" || kind === "call-ended"
           ? `/comunidade?seccao=mensagens&pessoa=${user.id}`
           : typeof url === "string" && url.startsWith("/") ? url : "/comunidade";
-      // Web Push (browser/PWA fechado acorda igual ao APK).
-      let webSent = false;
-      const { data: subs } = await admin.from("push_tokens").select("token")
-        .eq("user_id", targetUserId).eq("platform", "web");
-      for (const row of subs ?? []) {
-        try {
-          const r = await sendWebPush(JSON.parse(row.token), {
-            notification: { title: pushTitle, body: pushBody },
-            data: { type, kind: String(kind || "community"), url: pushUrl, fromUserId: user.id, callerName: senderName, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
-          });
-          if (r.success) webSent = true;
-          if (r.gone) await admin.from("push_tokens").delete().eq("user_id", targetUserId).eq("token", row.token);
-        } catch { /* subscrição inválida */ }
-      }
-      if (!prof?.fcm_token) return res.json({ success: webSent, web: webSent, busy, message: webSent ? undefined : "Sem token push registado." });
-      const sent = await sendFcmPush({
+      // Web Push + FCM EM PARALELO (Zerox: sem demora). Antes o Web
+      // Push ia um a um com await ANTES do FCM — uma subscrição web
+      // morta atrasava o push Android segundos.
+      const webPromise = (async () => {
+        let ok = false;
+        const { data: subs } = await admin.from("push_tokens").select("token")
+          .eq("user_id", targetUserId).eq("platform", "web");
+        await Promise.allSettled((subs ?? []).map(async (row: any) => {
+          try {
+            const r = await sendWebPush(JSON.parse(row.token), {
+              notification: { title: pushTitle, body: pushBody, icon: callerAvatar || undefined },
+              data: { type, kind: String(kind || "community"), url: pushUrl, fromUserId: user.id, callerName: senderName, callerAvatar, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
+            });
+            if (r.success) ok = true;
+            if (r.gone) await admin.from("push_tokens").delete().eq("user_id", targetUserId).eq("token", row.token);
+          } catch { /* subscrição inválida */ }
+        }));
+        return ok;
+      })();
+      const fcmPromise = prof?.fcm_token ? sendFcmPush({
         token: prof.fcm_token,
         title: pushTitle,
         body: pushBody,
         type: type as PushType,
         url: pushUrl,
-        data: { kind: String(kind || "community"), fromUserId: user.id, callerName: senderName, body: pushBody, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
-        // Chamada/mensagem Android: data-only p/ notificação nativa
-        // com botões (Atender/Recusar, Visto/Responder). Web Push acima
-        // mantém a notificação do browser/PWA.
+        data: { kind: String(kind || "community"), fromUserId: user.id, callerName: senderName, callerAvatar, body: pushBody, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
         dataOnly: kind === "call" || kind === "call-ended" || kind === "message",
-      });
+      }) : Promise.resolve(null);
+      const [webSent, sent] = await Promise.all([webPromise, fcmPromise]);
+      if (!sent) return res.json({ success: webSent, web: webSent, busy, message: webSent ? undefined : "Sem token push registado." });
       if (!sent.configured && !webSent)
         return res.json({ success: false, message: "Push Firebase não configurado: falta FIREBASE_SERVICE_ACCOUNT_JSON na BD privada Supabase." });
       res.json({ success: sent.success || webSent, web: webSent, busy });

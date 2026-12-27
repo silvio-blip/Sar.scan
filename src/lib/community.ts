@@ -1045,8 +1045,9 @@ export async function sendMessage(
     throw new CommunityError("Não foi possível enviar a mensagem (sequência inválida).");
   }
 
-  // Cópia local permanente (best-effort: IndexedDB a falhar não bloqueia).
-  await saveLocalMessage({
+  // Cópia local permanente em paralelo (best-effort): esperar pelo
+  // IndexedDB atrasava a entrega ao outro dispositivo.
+  void saveLocalMessage({
     conversationId,
     seq,
     senderId: myId,
@@ -1166,6 +1167,7 @@ async function processDbMessage(
   myId: string,
   row: Row,
   onMessage: (message: LocalMessage) => void,
+  uiFirst = false,
 ): Promise<void> {
   const conversationId = String(row.conversation_id);
   const seq = Number(row.seq);
@@ -1185,14 +1187,20 @@ async function processDbMessage(
     deleted: false,
   };
   if (!message.text) return;
-  const saved = await saveLocalMessage(message);
+  // Realtime: UI já, disco depois (entrega sem demora). Catch-up
+  // (uiFirst=false) mantém a ordem antiga p/ não disparar refresh
+  // por mensagens antigas já guardadas.
+  if (uiFirst) onMessage(message);
+  let saved: LocalMessage;
+  try { saved = await saveLocalMessage(message); }
+  catch (e) { inboxSeen.delete(key); throw e; }
   if (!saved.deleted) {
     if (!message.mine) {
       const metas = await listLocalConversations();
       const meta = metas.find((m) => m.conversationId === conversationId);
       await setLocalUnread(conversationId, (meta?.unread ?? 0) + 1);
     }
-    onMessage(saved);
+    if (!uiFirst) onMessage(saved);
   }
 }
 
@@ -1216,31 +1224,45 @@ export function subscribeInbox(
       { event: "INSERT", schema: "public", table: "community_messages" },
       (payload) => {
         if (cancelled) return;
-        void processDbMessage(myId, payload.new as Row, onMessage).catch(
+        void processDbMessage(myId, payload.new as Row, onMessage, true).catch(
           (err) => onError?.(friendly(err, "Erro a receber mensagem.")),
         );
       },
     )
     .subscribe();
-  void (async () => {
-    const { data: memberships } = await db
-      .from("conversation_members")
-      .select("conversation_id")
-      .eq("user_id", myId);
-    const ids = ((memberships ?? []) as Row[]).map((r) => String(r.conversation_id));
-    if (!ids.length || cancelled) return;
-    const { data, error } = await db
-      .from("community_messages")
-      .select("*")
-      .in("conversation_id", ids)
-      .order("created_at", { ascending: false })
-      .limit(2000);
-    if (cancelled || error) return;
-    for (const row of ((data ?? []) as Row[]).reverse()) {
-      if (cancelled) return;
-      await processDbMessage(myId, row, onMessage).catch(() => undefined);
-    }
-  })();
+  // Catch-up: sincronização inicial (dispositivo novo) E recuperação
+  // quando o realtime cai (background/troca de rede) — sem isto a
+  // mensagem só aparecia ao remontar a página (atraso grande).
+  let catchingUp = false;
+  const catchUp = async (limit: number) => {
+    if (catchingUp || cancelled) return;
+    catchingUp = true;
+    try {
+      const { data: memberships } = await db
+        .from("conversation_members")
+        .select("conversation_id")
+        .eq("user_id", myId);
+      const ids = ((memberships ?? []) as Row[]).map((r) => String(r.conversation_id));
+      if (!ids.length || cancelled) return;
+      const { data, error } = await db
+        .from("community_messages")
+        .select("*")
+        .in("conversation_id", ids)
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (cancelled || error) return;
+      for (const row of ((data ?? []) as Row[]).reverse()) {
+        if (cancelled) return;
+        await processDbMessage(myId, row, onMessage).catch(() => undefined);
+      }
+    } finally { catchingUp = false; }
+  };
+  void catchUp(2000);
+  const onWake = () => {
+    if (document.visibilityState === "visible") void catchUp(200);
+  };
+  document.addEventListener("visibilitychange", onWake);
+  window.addEventListener("online", onWake);
   const channel: RealtimeChannel = db
     .channel(`community-inbox-${myId}-${Math.random().toString(36).slice(2, 8)}`)
     .on(
@@ -1284,6 +1306,8 @@ export function subscribeInbox(
 
   return () => {
     cancelled = true;
+    document.removeEventListener("visibilitychange", onWake);
+    window.removeEventListener("online", onWake);
     void db.removeChannel(dbChannel);
     void db.removeChannel(channel);
   };

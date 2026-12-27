@@ -16,13 +16,14 @@ public class CallForegroundService extends Service {
     boolean ringing = i != null && i.getBooleanExtra("ringing", false);
     boolean video = i != null && i.getBooleanExtra("video", false);
     boolean muted = i != null && i.getBooleanExtra("muted", false);
+    String avatar = i != null ? i.getStringExtra("avatar") : null;
     // A tocar com a app já aberta: sem notificação/ring do sistema,
     // o ecrã de chamada dentro da app trata de tudo.
     if (ringing && AppForeground.isVisible()) { stopRinging(); stopSelf(); return START_NOT_STICKY; }
     CallNotifications.channels(this);
     Notification n = ringing
-      ? CallNotifications.buildIncoming(this, title != null ? title : "Sar Scan", fromId, video)
-      : CallNotifications.buildOngoing(this, title != null ? title : "Chamada Sar Scan", muted, fromId);
+      ? CallNotifications.buildIncoming(this, title != null ? title : "Sar Scan", fromId, video, avatar)
+      : CallNotifications.buildOngoing(this, title != null ? title : "Chamada Sar Scan", muted, fromId, avatar);
     int notifId = ringing ? CallNotifications.ID_INCOMING : CallNotifications.ID_ONGOING;
     try {
       if (Build.VERSION.SDK_INT >= 34 && ringing) {
@@ -65,14 +66,14 @@ public class CallForegroundService extends Service {
     if (vibrator != null) { vibrator.cancel(); vibrator = null; }
   }
   public void onDestroy() { stopRinging(); super.onDestroy(); }
-  public static void start(Context c, String title, String fromId, boolean ringing, boolean video, boolean muted) {
+  public static void start(Context c, String title, String fromId, boolean ringing, boolean video, boolean muted, String avatar) {
     Intent i = new Intent(c, CallForegroundService.class);
     i.putExtra("title", title); i.putExtra("fromId", fromId);
-    i.putExtra("ringing", ringing); i.putExtra("video", video); i.putExtra("muted", muted);
+    i.putExtra("ringing", ringing); i.putExtra("video", video); i.putExtra("muted", muted); i.putExtra("avatar", avatar);
     try {
       if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
     } catch (Throwable e) {
-      if (ringing) CallNotifications.showIncoming(c, title, fromId, video);
+      if (ringing) CallNotifications.showIncoming(c, title, fromId, video, avatar);
     }
   }
   public static void stop(Context c) {
