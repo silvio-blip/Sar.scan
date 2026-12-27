@@ -3,6 +3,9 @@
     android:description="@string/app_name"
     android:requireDeviceUnlock="true">
     <aid-group android:description="@string/app_name" android:category="other">
+        <!-- AID próprio: leitor nativo da app instalada (APK para APK) -->
         <aid-filter android:name="F053415253594E43"/>
+        <!-- NDEF Type 4: Chrome Android (Web NFC) lê o código da app -->
+        <aid-filter android:name="D2760000850101"/>
     </aid-group>
 </host-apdu-service>

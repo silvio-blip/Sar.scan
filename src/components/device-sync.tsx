@@ -7,12 +7,12 @@ import { Check, Nfc, QrCode, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   DeviceSync,
   confirmWithDeviceCredential,
+  isNativeApp,
   nfcArmNative,
   nfcAvailable,
   nfcListenNative,
   nfcRead,
   nfcStopNative,
-  nfcWrite,
   type SyncState,
 } from "@/lib/device-sync";
 
@@ -45,8 +45,12 @@ function SyncSheet({
   };
   useEffect(() => cleanup, []);
   const startedRef = useRef(false);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   useEffect(() => {
-    if (initialPayload && !startedRef.current) {
+    // Payload NFC que chega com a folha já aberta também liga — mas nunca
+    // rouba uma sessão em que ESTE dispositivo está a mostrar o QR.
+    if (initialPayload && !startedRef.current && modeRef.current !== "send") {
       startedRef.current = true;
       start("receive", initialPayload);
     }
@@ -115,23 +119,42 @@ function SyncSheet({
   };
 
   const tryNfc = async () => {
+    // App instalada: NFC nativo já está armado/à escuta sozinho.
+    if (isNativeApp()) {
+      setNfcMsg(
+        mode === "send"
+          ? "NFC ativo neste telemóvel: aproxima o outro (com a app instalada, em qualquer aba da Comunidade) e ele liga sozinho. Se o outro estiver no navegador, lê este QR ou escreve o código."
+          : "Aproxima este telemóvel do que está a mostrar o QR (app instalada) — liga sozinho, sem tocar em mais nada.",
+      );
+      return;
+    }
+    // Navegador a mostrar o QR: o browser NÃO emite NFC para outro
+    // telemóvel (só escreve em etiquetas). Não fingir envio.
+    if (mode === "send") {
+      setNfcMsg(
+        "No navegador o NFC não envia para outro telemóvel — só a app instalada emite. No outro dispositivo lê este QR ou escreve o código; ou abre a app instalada nos dois e aproxima.",
+      );
+      return;
+    }
+    // Navegador a receber: lê o NFC da app instalada a mostrar o QR.
     if (!nfcAvailable()) {
       setNfcMsg(
-        "NFC não está disponível aqui (a app instalada não expõe NFC ao ecrã). Usa o QR ou o código — a transferência é a mesma, direta e encriptada.",
+        "Este navegador não lê NFC. Lê o QR com a câmara ou escreve o código — a transferência é a mesma, direta e encriptada.",
       );
       return;
     }
     try {
-      if (mode === "send" && state?.phase === "waiting") {
-        setNfcMsg("Aproxima os dois telemóveis…");
-        await nfcWrite(state.payload);
-        setNfcMsg("Enviado por NFC. Confirma no outro dispositivo.");
-      } else {
-        setNfcMsg("Aproxima os dois telemóveis…");
-        await nfcRead((payload) => start("receive", payload));
-      }
-    } catch {
-      setNfcMsg("NFC falhou — usa o QR ou o código.");
+      setNfcMsg("Aproxima este telemóvel do que está a mostrar o QR na app instalada…");
+      await nfcRead((payload) => start("receive", payload));
+    } catch (err) {
+      const name = err instanceof Error ? err.name : "";
+      setNfcMsg(
+        name === "NotAllowedError"
+          ? "NFC desligado ou sem permissão: ativa o NFC nas definições do telemóvel e tenta outra vez — ou lê o QR/escreve o código."
+          : name === "NotSupportedError"
+            ? "Este telemóvel/navegador não tem NFC utilizável aqui. Lê o QR ou escreve o código."
+            : "Não consegui ler por NFC. Aproxima bem os dois telemóveis e tenta outra vez — ou lê o QR/escreve o código.",
+      );
     }
   };
 
@@ -372,11 +395,14 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
       while (alive) {
         const got = await nfcListenNative();
         if (!alive || !got) break;
-        if (!openRef.current) { setPayload(got); setOpen(true); }
+        // Mesmo com a folha aberta (ex.: em Escanear QR) o payload entra;
+        // a folha ignora-o se estiver a mostrar o próprio QR.
+        setPayload(got);
+        setOpen(true);
       }
     })();
     if (nfcAvailable()) {
-      void nfcRead((pl) => { if (alive && !openRef.current) { setPayload(pl); setOpen(true); } }).catch(() => undefined);
+      void nfcRead((pl) => { if (alive) { setPayload(pl); setOpen(true); } }).catch(() => undefined);
     }
     const clear = () => {
       if (timer.current) clearTimeout(timer.current);

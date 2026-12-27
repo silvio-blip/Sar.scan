@@ -9,9 +9,12 @@
 //  3. só a mesma conta nos dois dispositivos pode sincronizar;
 //  4. o pacote (conversas + mensagens + utilizadores) vai encriptado
 //     AES-GCM com o segredo efémero, direto aparelho→aparelho.
-// Emparelhar: QR, código escrito, ou NFC quando o sistema permite
-// (Web NFC: Chrome Android; na app instalada o WebView não expõe NFC,
-// por isso aí o caminho é QR/código — dito na interface, sem fingir).
+// Emparelhar: QR, código escrito, ou NFC quando o sistema permite.
+// NFC honesto: telemóvel→telemóvel só com a app instalada a mostrar o QR
+// (HCE emite o código como NDEF + AID próprio). O navegador NÃO emite NFC
+// para outro telemóvel (Web NFC só escreve em etiquetas; Android Beam
+// acabou) — no browser, NFC só LÊ o código da app instalada. Dito na
+// interface, sem fingir que "Aproximar" no browser envia alguma coisa.
 import type Peer from "peerjs";
 import type { DataConnection } from "peerjs";
 import {
@@ -299,35 +302,54 @@ export class DeviceSync {
   }
 }
 
-/** NFC (Web NFC): só onde o sistema expõe — Chrome Android. */
+/** NFC (Web NFC): só onde o sistema expõe — Chrome Android.
+ * Só LÊ (etiqueta ou app instalada a emitir NDEF). Nunca emite para
+ * outro telemóvel: write() é para etiquetas físicas, não para telefones. */
 export function nfcAvailable(): boolean {
   return typeof window !== "undefined" && "NDEFReader" in window;
 }
 
-export async function nfcWrite(payload: string): Promise<void> {
-  const Reader = (window as unknown as { NDEFReader: new () => {
-    write: (m: { records: { recordType: string; data: string }[] }) => Promise<void>;
-  } }).NDEFReader;
-  await new Reader().write({
-    records: [{ recordType: "text", data: payload }],
-  });
+/** Estamos dentro da app instalada (APK)? Aí o NFC é nativo (HCE/leitor). */
+export function isNativeApp(): boolean {
+  const cap = (window as unknown as {
+    Capacitor?: { isNativePlatform?: () => boolean };
+  }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
 }
+
+type NdefRecord = {
+  recordType?: string;
+  encoding?: string;
+  lang?: string;
+  data?: DataView;
+};
 
 export async function nfcRead(onPayload: (payload: string) => void): Promise<void> {
   const Reader = (window as unknown as { NDEFReader: new () => {
     scan: () => Promise<void>;
-    onreading: ((e: { message: { records: { data?: DataView }[] } }) => void) | null;
+    onreading: ((e: { message: { records: NdefRecord[] } }) => void) | null;
+    onreadingerror: (() => void) | null;
   } }).NDEFReader;
   const reader = new Reader();
-  await reader.scan();
+  // Handlers ANTES do scan (antes era depois: leitura podia perder-se).
   reader.onreading = (e) => {
     for (const r of e.message.records) {
-      if (r.data) {
-        onPayload(new TextDecoder().decode(r.data));
+      if (!r.data) continue;
+      const bytes = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+      let text = new TextDecoder(r.encoding || "utf-8").decode(bytes);
+      // Registo "text" cru pode trazer byte de estado + língua ("en")
+      // antes do conteúdo; o Chrome normalmente já os tira, mas se
+      // vierem, corta até ao JSON/código.
+      const jsonAt = text.indexOf("{");
+      if (jsonAt > 0) text = text.slice(jsonAt);
+      if (text.includes("sarSync")) {
+        onPayload(text);
         return;
       }
     }
   };
+  reader.onreadingerror = () => undefined;
+  await reader.scan();
 }
 
 /** Nativo (APK): digital/palavra-passe do sistema + NFC HCE/leitor. */
