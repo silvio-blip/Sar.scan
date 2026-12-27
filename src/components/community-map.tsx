@@ -113,6 +113,8 @@ interface CommunityMapProps {
   active?: boolean;
   /** Localização partilhada no chat: abrir aqui dentro + rota a pé. */
   routeRequest?: { lat: number; lng: number; label: string; nonce: number } | null;
+  /** Admin isento da pausa por velocidade anormal. */
+  speedExempt?: boolean;
 }
 
 const LISBON = { lat: 38.7223, lng: -9.1393 };
@@ -449,6 +451,10 @@ export function CommunityMap(props: CommunityMapProps) {
   const [runCardH, setRunCardH] = useState(230);
   const [locatePrompt, setLocatePrompt] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
+  const [speedPaused, setSpeedPaused] = useState(false);
+  const speedPausedRef = useRef(false);
+  const pausedSinceRef = useRef<number | null>(null);
+  const totalPausedRef = useRef(0);
   const [locateDismissed, setLocateDismissed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [cssFullscreen, setCssFullscreen] = useState(false);
@@ -867,6 +873,7 @@ export function CommunityMap(props: CommunityMapProps) {
       return;
     }
     let last: { lat: number; lng: number } | null = null;
+    let lastTs = 0;
     navigator.geolocation.getCurrentPosition(
       (p) => {
         setPos({ lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed });
@@ -888,15 +895,34 @@ export function CommunityMap(props: CommunityMapProps) {
             targetHeadingRef.current = bearingDeg(last, next);
           }
         }
+        // Velocidade anormal (>22 km/h): contagem da corrida/fragmentos
+        // PAUSA; volta ao normal, retoma sozinha. Admin isento.
+        const segD = last ? haversineM(last, next) : 0;
+        const segDt = lastTs ? Math.max(0.5, (Date.now() - lastTs) / 1000) : 0;
+        const speedMps = p.coords.speed != null && p.coords.speed >= 0
+          ? p.coords.speed
+          : segDt > 0 ? segD / segDt : 0;
+        const abnormal = !props.speedExempt && speedMps > 22 / 3.6;
+        if (abnormal !== speedPausedRef.current) {
+          speedPausedRef.current = abnormal;
+          setSpeedPaused(abnormal);
+          if (abnormal) pausedSinceRef.current = Date.now();
+          else if (pausedSinceRef.current) {
+            totalPausedRef.current += Date.now() - pausedSinceRef.current;
+            pausedSinceRef.current = null;
+          }
+        }
         // Rastro tempo real conforme anda durante a atividade (a correr
-        // ou a andar, mesmo em estado parado): ignora GPS impreciso/saltos.
-        if (last && stateRef.current.activity && (p.coords.accuracy ?? 0) <= 40) {
-          const d = haversineM(last, next);
+        // ou a andar, mesmo em estado parado): ignora GPS impreciso/saltos
+        // e segmentos em velocidade anormal (contagem pausada).
+        if (last && stateRef.current.activity && (p.coords.accuracy ?? 0) <= 40 && !abnormal) {
+          const d = segD;
           if (d >= 2 && d < 120) {
             setRouteM((m) => m + d);
             setRoute((r) => [...r.slice(-800), { lat: next.lat, lng: next.lng }]);
           }
         }
+        lastTs = Date.now();
         last = next;
         setPos(next);
         props.onPosition?.({ lat: next.lat, lng: next.lng });
@@ -1289,6 +1315,10 @@ export function CommunityMap(props: CommunityMapProps) {
   }, [cssFullscreen]);
 
   const startActivity = () => {
+    totalPausedRef.current = 0;
+    pausedSinceRef.current = null;
+    speedPausedRef.current = false;
+    setSpeedPaused(false);
     if (!privacy.trackingConsent) {
       props.onOpenPrivacy();
       return;
@@ -1353,7 +1383,10 @@ export function CommunityMap(props: CommunityMapProps) {
     }
   };
 
-  const elapsed = startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
+  const elapsed = startedAt
+    ? Math.max(0, Math.floor((Date.now() - startedAt - totalPausedRef.current -
+        (pausedSinceRef.current ? Date.now() - pausedSinceRef.current : 0)) / 1000))
+    : 0;
   const avgPace = routeM > 50 && elapsed > 0 ? fmtPace(routeM / elapsed) : null;
 
   const visibilityOptions: { id: VisibilityMode; label: string }[] = [
@@ -1485,6 +1518,11 @@ export function CommunityMap(props: CommunityMapProps) {
           )}
         </div>
 
+        {speedPaused && activity && (
+          <div style={{ top: "calc(env(safe-area-inset-top, 0px) + 64px)" }} className="absolute inset-x-3 z-40 mx-auto flex w-fit max-w-full items-center gap-2 rounded-full bg-red-600 px-4 py-2 text-sm font-bold text-white shadow-lg">
+            Velocidade anormal — contagem pausada
+          </div>
+        )}
         {pickingDest && (
           <div style={{ top: "calc(env(safe-area-inset-top, 0px) + 64px)" }} className="absolute inset-x-3 z-40 mx-auto flex w-fit max-w-full items-center gap-2 rounded-full bg-black py-2 pl-4 pr-2 text-sm font-bold text-white shadow-lg">
             <Flag className="size-4 shrink-0 text-[#4ade80]" />

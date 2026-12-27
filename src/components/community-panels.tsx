@@ -1589,6 +1589,21 @@ export function RunsPanel({
   };
 
   const join = async (run: RunView) => {
+    // Aposta simples (Zerox): só o criador estipula; entrar exige scans
+    // suficientes e debita logo para o pote. Primeiro ao alvo leva tudo.
+    const openBet = bets.find((b) => b.runId === run.id && b.status === "open" && b.creatorId !== myId);
+    if (openBet) {
+      if (wallet != null && (openBet.stake ?? 0) > wallet) {
+        toast.error(`Precisas de ${openBet.stake} scans para entrar — só tens ${wallet}.`);
+        return;
+      }
+      try {
+        await acceptBet(openBet.id);
+      } catch {
+        toast.error("Não deu para debitar a aposta. Verifica os teus scans.");
+        return;
+      }
+    }
     try {
       await joinRun(myId, run.id);
       setJoined((s) => new Set(s).add(run.id));
@@ -1601,7 +1616,7 @@ export function RunsPanel({
 
   const respondInvite = async (run: RunView, accept: boolean) => {
     try {
-      if (accept) await joinRun(myId, run.id);
+      if (accept) { await join(run); return; }
       else await respondRunInvite(myId, run.id, false);
       toast.success(accept ? `Convite aceite: ${run.title}.` : "Convite recusado.");
       await load();
@@ -1639,8 +1654,12 @@ export function RunsPanel({
   const createBet = async (run: RunView) => {
     const f = betForm[run.id] ?? { stake: "", condition: "" };
     const stake = Math.floor(Number(f.stake));
-    if (!stake || stake <= 0 || !f.condition.trim()) {
-      toast.error("Escolhe quantos scans e a condição da aposta.");
+    if (run.creatorId !== myId) {
+      toast.error("Só o criador estipula a aposta.");
+      return;
+    }
+    if (!stake || stake <= 0) {
+      toast.error("Escolhe quantos scans cada um aposta.");
       return;
     }
     if (wallet != null && stake > wallet) {
@@ -1648,7 +1667,7 @@ export function RunsPanel({
       return;
     }
     try {
-      await placeBet(run.id, stake, f.condition.trim());
+      await placeBet(run.id, stake, `Primeiro a completar ${run.distanceKm ?? "?"} km leva o pote`);
       toast.success(`Aposta de ${stake} scans criada.`);
       setBetForm((b) => ({ ...b, [run.id]: { stake: "", condition: "" } }));
       await load();
@@ -1773,7 +1792,10 @@ export function RunsPanel({
                         onClick={() => void join(run)}
                         className="pressable w-full rounded-full bg-black py-3 font-bold text-white"
                       >
-                        Entrar na corrida
+                        {(() => {
+                          const ob = runBets.find((b) => b.status === "open" && b.creatorId !== myId);
+                          return ob ? `Entrar e apostar ${ob.stake} scans` : "Entrar na corrida";
+                        })()}
                       </button>
                     ) : (
                       <p className="flex items-center justify-center gap-1.5 rounded-full bg-[#dcfce7] py-2.5 text-sm font-bold text-[#166534]">
@@ -1870,7 +1892,7 @@ export function RunsPanel({
                         <Coins className="size-3.5" strokeWidth={1.7} /> Apostas de scans
                       </h3>
                       {runBets.length === 0 ? (
-                        <p className="mb-2 text-sm text-black/50">{isIn ? "Sem aposta estipulada — quem entrou pode estipular agora." : "Sem apostas nesta corrida. Entra para estipular."}</p>
+                        <p className="mb-2 text-sm text-black/50">{run.creatorId === myId ? "Estipula a aposta: quem entrar debita igual, primeiro ao alvo leva o pote." : "Sem aposta nesta corrida."}</p>
                       ) : (
                         <ul className="mb-2 space-y-1.5">
                           {runBets.map((b) => (
@@ -1908,7 +1930,7 @@ export function RunsPanel({
                           ))}
                         </ul>
                       )}
-                      {isIn && run.status !== "cancelled" && run.status !== "finished" && (
+                      {run.creatorId === myId && runBets.length === 0 && run.status !== "cancelled" && run.status !== "finished" && (
                       <div className="flex gap-2">
                         <input
                           inputMode="numeric"
@@ -1921,17 +1943,6 @@ export function RunsPanel({
                             }))
                           }
                           className="w-24 shrink-0 rounded-2xl bg-black/[0.04] px-3 py-2.5 text-black outline-none placeholder:text-black/40"
-                        />
-                        <input
-                          placeholder="Condição — ex.: chego primeiro"
-                          value={betForm[run.id]?.condition ?? ""}
-                          onChange={(e) =>
-                            setBetForm((b) => ({
-                              ...b,
-                              [run.id]: { stake: b[run.id]?.stake ?? "", condition: e.target.value },
-                            }))
-                          }
-                          className="min-w-0 flex-1 rounded-2xl bg-black/[0.04] px-3 py-2.5 text-black outline-none placeholder:text-black/40"
                         />
                         <button
                           onClick={() => void createBet(run)}

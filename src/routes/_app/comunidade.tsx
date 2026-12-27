@@ -82,7 +82,7 @@ function loadPrivacy(): PrivacySettings {
 }
 
 function ComunidadePage() {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, loading, isAdmin } = useAuth();
   const { startCall } = useCall();
   const { seccao: tab, pessoa: pessoaParam } = Route.useSearch();
   const navigate = useNavigate();
@@ -248,6 +248,7 @@ function ComunidadePage() {
         onOpenPrivacy={() => setPrivacyOpen(true)}
         onPosition={onPosition}
         routeRequest={routeRequest}
+        speedExempt={isAdmin}
         onAdd={(p) => {
           void sendFriendRequest(myId, p.id)
             .then(() => toast.success(`Pedido de amizade enviado a ${p.name}.`))
