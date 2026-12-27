@@ -171,10 +171,22 @@ export function ScannerPage() {
     };
   }, [streamOn, isCameraVisible, scanning, detected, picked]);
 
+  // Câmara abre automaticamente ao entrar (parte de cima do scanner)
+  // e reabre sozinha ao voltar à app/foco — ex. depois de dar a
+  // permissão nas Definições, sem precisar tocar em nada.
   useEffect(() => {
     startCamera("environment", { silent: true });
+    const retry = () => {
+      if (document.visibilityState === "visible")
+        startCamera("environment", { silent: true });
+    };
+    document.addEventListener("visibilitychange", retry);
+    window.addEventListener("focus", retry);
+    window.addEventListener("pageshow", retry);
     return () => {
-      // stopCamera(); // Persistindo câmera ao mudar de aba
+      document.removeEventListener("visibilitychange", retry);
+      window.removeEventListener("focus", retry);
+      window.removeEventListener("pageshow", retry);
     };
   }, [startCamera]);
 

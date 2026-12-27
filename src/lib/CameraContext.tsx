@@ -117,32 +117,42 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [addLog]);
 
-  const ensurePermissions = useCallback(async () => {
-    if (permissionCheckedRef.current) return;
+  // CAUSA RAIZ (2026-12-27): lia window.Capacitor.Plugins.Camera sem
+  // importar @capacitor/camera — plugin nunca registado no JS, pedido
+  // nativo nunca acontecia e getUserMedia no WebView dava
+  // NotAllowedError ("sem permissão") mesmo com permissão dada no
+  // site. Import dinâmico regista o plugin (como nutrition-modal).
+  // Devolve true se permissão concedida, false se negada, null web.
+  const ensurePermissions = useCallback(async (): Promise<boolean | null> => {
     try {
       const cap = typeof window !== "undefined" && (window as any).Capacitor;
       if (cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) {
-        // Só nativo: na web/PWA isto chamava o LocalNotifications web
-        // (não implementado, "B.bind is not a function") a cada arranque
-        // da câmara. No APK o comportamento fica igual.
-        await initAppNotifications();
-        const { Camera } = cap.Plugins || {};
-        if (Camera && typeof Camera.checkPermissions === "function") {
-          const check = await Camera.checkPermissions();
-          if (check?.camera !== "granted" && typeof Camera.requestPermissions === "function") {
-            addLog("[CameraContext] Solicitando permissão nativa inicial de câmera...");
-            await Camera.requestPermissions({ permissions: ["camera"] });
-          } else {
-            addLog("[CameraContext] Permissão nativa de câmera já concedida.");
-          }
+        if (!permissionCheckedRef.current) {
+          permissionCheckedRef.current = true;
+          await initAppNotifications().catch(() => {});
         }
+        const { Camera } = await import("@capacitor/camera");
+        let check = await Camera.checkPermissions();
+        if (check?.camera !== "granted") {
+          addLog("[CameraContext] Solicitando permissão nativa de câmera...");
+          check = await Camera.requestPermissions({ permissions: ["camera"] });
+        }
+        const granted = check?.camera === "granted";
+        addLog(`[CameraContext] Permissão nativa de câmera: ${check?.camera}`);
+        if (granted) { noteCameraSuccess(); setCameraError(null); }
+        return granted;
       }
-      permissionCheckedRef.current = true;
+      // Web: estado sem prompt; concedida limpa backoff/erro presos.
+      const status = await navigator.permissions
+        ?.query({ name: "camera" as PermissionName })
+        .catch(() => null);
+      if (status?.state === "granted") { noteCameraSuccess(); setCameraError(null); return true; }
+      return status?.state === "denied" ? false : null;
     } catch (e) {
-      addLog("[CameraContext] Erro na verificação inicial de permissão nativa:", e);
-      permissionCheckedRef.current = true;
+      addLog("[CameraContext] Erro na verificação de permissão de câmera:", e);
+      return null;
     }
-  }, [addLog]);
+  }, [addLog, noteCameraSuccess]);
 
   const stopCamera = useCallback(
     (keepState = false) => {
@@ -238,6 +248,12 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!opts?.force) return;
       }
 
+      // Permissão entretanto concedida (Definições/prompt) limpa o
+      // backoff: sem isto ficava "sem permissão" com permissão dada.
+      if (!opts?.force && !streamRef.current?.active && Date.now() < failureRef.current.autoBlockedUntil) {
+        const granted = await ensurePermissions().catch(() => null);
+        if (granted) failureRef.current = { count: 0, autoBlockedUntil: 0 };
+      }
       // Backoff das chamadas automáticas após falha (ver failureRef).
       if (!opts?.force && !streamRef.current?.active && Date.now() < failureRef.current.autoBlockedUntil) {
         addLog("startCamera automático em backoff após falha; a aguardar.");
@@ -262,9 +278,7 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setFacingMode(activeMode);
         addLog(`startCamera acionado. Modo pretendido: ${activeMode}`);
 
-        // 2. Permissão nativa: force (toque em reativar / dados limpos)
-        // volta a pedir — sem isto ficava preso em "sem permissão".
-        if (opts?.force) permissionCheckedRef.current = false;
+        // 2. Permissão nativa verificada/pedida em cada arranque.
         await ensurePermissions();
 
         if (!navigator.mediaDevices?.getUserMedia) {
