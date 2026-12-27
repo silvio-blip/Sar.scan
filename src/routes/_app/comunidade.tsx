@@ -164,7 +164,7 @@ function ComunidadePage() {
 
   const call = useCallback(
     (p: Person, video?: boolean) => {
-      void startCall(p.id, { video }).catch(() => toast.error(`Não deu para ligar a ${p.name} agora.`));
+      void startCall(p.id, { video, name: p.name, avatarUrl: p.avatarUrl }).catch(() => toast.error(`Não deu para ligar a ${p.name} agora.`));
     },
     [startCall],
   );

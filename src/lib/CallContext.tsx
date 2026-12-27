@@ -32,7 +32,7 @@ interface CallContextType {
   isCalling: boolean;
   status: CallStatus;
   callDuration: number;
-  startCall: (targetId: string, opts?: { video?: boolean }) => Promise<void>;
+  startCall: (targetId: string, opts?: { video?: boolean; name?: string | null; avatarUrl?: string | null }) => Promise<void>;
   answerCall: () => Promise<void>;
   rejectCall: () => void;
   endCall: () => void;
@@ -304,14 +304,35 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const fetchOtherUserProfile = useCallback(async (id: string | undefined) => {
-    const { data } = await supabase
-      .from("public_profiles" as any)
-      .select("id, nome, avatar_url")
-      .eq("id", id)
-      .single();
-    if (data) {
-      setOtherUser(data as UserProfile);
-    }
+    if (!id) return;
+    // Nome/foto reais: perfil da comunidade primeiro (é o que a pessoa
+    // mostra na Comunidade), depois public_profiles/profiles. Nunca
+    // apagar uma identidade já conhecida com um resultado vazio.
+    const apply = (nome: string | null, avatar: string | null) => {
+      if (!nome && !avatar) return;
+      setOtherUser((cur) => ({
+        id,
+        nome: nome || cur?.nome || null,
+        avatar_url: avatar || cur?.avatar_url || null,
+      }));
+    };
+    try {
+      const { data } = await (supabase as any)
+        .from("community_profiles")
+        .select("user_id, display_name, avatar_url")
+        .eq("user_id", id)
+        .maybeSingle();
+      if (data) apply(data.display_name ?? null, data.avatar_url ?? null);
+      if (data?.display_name) return;
+    } catch { /* tenta a fonte seguinte */ }
+    try {
+      const { data } = await (supabase as any)
+        .from("public_profiles")
+        .select("id, nome, avatar_url")
+        .eq("id", id)
+        .maybeSingle();
+      if (data) apply(data.nome ?? null, data.avatar_url ?? null);
+    } catch { /* mantém o que já se sabe */ }
   }, []);
 
   const formatTime = (seconds: number) => {
@@ -321,11 +342,16 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const startCall = useCallback(
-    async (targetId: string, opts?: { video?: boolean }) => {
+    async (targetId: string, opts?: { video?: boolean; name?: string | null; avatarUrl?: string | null }) => {
       if (!user?.id || targetId === user.id) return;
       if (statusRef.current.type !== "idle") {
         toast.info("Já estás numa chamada.");
         return;
+      }
+      // Identidade real já no clique (foto+nome de quem se está a ligar),
+      // sem esperar pela query — nunca "? / Atleta Sar Scan" genérico.
+      if (opts?.name || opts?.avatarUrl) {
+        setOtherUser({ id: targetId, nome: opts.name ?? null, avatar_url: opts.avatarUrl ?? null });
       }
       try {
         const wantVideo = !!opts?.video;

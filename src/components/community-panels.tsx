@@ -3,7 +3,8 @@
 // Estilo Sar Scan: premium 70% branco / 20% preto / 10% verde, cards sólidos,
 // modais opacos, ícones finos, PT. Sem blur fora de chat/busca/nav.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useDragControls } from "motion/react";
+import { createPortal } from "react-dom";
 import {
   Ban,
   Check,
@@ -974,7 +975,7 @@ export function MessagesPanel({
   // barra de navegação (a barra fica visível por baixo).
   return (
     <div
-      style={{ bottom: "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px))" }}
+      style={{ bottom: "calc(var(--main-padding-bottom, 92px) - 30px + var(--safe-bottom, 0px))" }}
       className="fixed inset-x-0 top-0 z-40 mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-white text-black"
     >
       <header
@@ -1063,7 +1064,7 @@ export function MessagesPanel({
           </div>
           {/* Input colado à parte inferior, largura 100% (Zerox). */}
           <div
-            style={{ paddingBottom: "0.5rem" }}
+            style={{ paddingBottom: "0.25rem" }}
             className="flex w-full shrink-0 items-center gap-2 px-4 pt-2"
           >
             <label className="flex flex-1 items-center rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.12)]">
@@ -1903,6 +1904,9 @@ function ToggleRow({
 }
 
 // Sheet opaco (sem blur), nasce de baixo — padrão dos modais Sar Scan.
+// Portal para o body: dentro do <main> (transformado pelo elástico) o
+// z-index ficava preso e a barra de navegação passava por cima dos botões.
+// Arrastável para baixo pelo puxador para fechar (Zerox).
 export function Sheet({
   children,
   onClose,
@@ -1912,8 +1916,10 @@ export function Sheet({
   onClose: () => void;
   tall?: boolean;
 }) {
-  return (
-    <motion.div className="fixed inset-0 z-50 flex items-end justify-center" initial={false}>
+  const dragControls = useDragControls();
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <motion.div className="fixed inset-0 z-[80] flex items-end justify-center" initial={false}>
       <motion.button
         aria-label="Fechar"
         initial={{ opacity: 0 }}
@@ -1927,11 +1933,31 @@ export function Sheet({
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 80, opacity: 0 }}
         transition={{ type: "spring", stiffness: 380, damping: 34 }}
-        className={`relative max-h-[88dvh] w-full max-w-[500px] overflow-y-auto rounded-t-[28px] bg-white p-5 pb-[calc(20px+var(--safe-bottom,0px))] shadow-[0_-18px_50px_rgba(0,0,0,0.3)] ${tall ? "" : ""}`}
+        drag="y"
+        dragListener={false}
+        dragControls={dragControls}
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0, bottom: 0.6 }}
+        onDragEnd={(_, info) => {
+          if (info.offset.y > 90 || info.velocity.y > 550) onClose();
+        }}
+        style={{
+          maxHeight: "calc(100dvh - max(12px, env(safe-area-inset-top, 12px)))",
+          paddingBottom:
+            "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px) + 14px)",
+        }}
+        className={`relative flex w-full max-w-[500px] flex-col overflow-hidden rounded-t-[28px] bg-white shadow-[0_-18px_50px_rgba(0,0,0,0.3)] ${tall ? "" : ""}`}
       >
-        <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-black/15" />
-        {children}
+        <div
+          aria-hidden="true"
+          onPointerDown={(e) => dragControls.start(e)}
+          className="shrink-0 cursor-grab touch-none px-5 pb-2 pt-3 active:cursor-grabbing"
+        >
+          <div className="mx-auto h-1.5 w-12 rounded-full bg-black/20" />
+        </div>
+        <div className="min-h-0 overflow-y-auto px-5 pb-1 pt-1">{children}</div>
       </motion.div>
-    </motion.div>
+    </motion.div>,
+    document.body,
   );
 }

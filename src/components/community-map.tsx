@@ -198,7 +198,7 @@ function applySarStyle(map: MLMap) {
     }
     try {
       if (layer.type === "background") {
-        map.setPaintProperty(layer.id, "background-color", "#e7ebdf");
+        map.setPaintProperty(layer.id, "background-color", "#d9e2cb");
       } else if (layer.type === "fill-extrusion") {
         map.removeLayer(layer.id); // substituído pelos edifícios Sar Scan
       } else if (layer.type === "fill") {
@@ -207,11 +207,11 @@ function applySarStyle(map: MLMap) {
         } else if (id.includes("water")) {
           map.setPaintProperty(layer.id, "fill-color", "#8fd0e8");
         } else if (/park|wood|grass|forest|meadow|landcover|green/.test(id)) {
-          map.setPaintProperty(layer.id, "fill-color", "#a8dcb2");
+          map.setPaintProperty(layer.id, "fill-color", "#8fd19b");
         } else if (id.includes("sand") || id.includes("beach")) {
           map.setPaintProperty(layer.id, "fill-color", "#f2ecd9");
         } else {
-          map.setPaintProperty(layer.id, "fill-color", "#eef0e6");
+          map.setPaintProperty(layer.id, "fill-color", "#e3e8d5");
         }
       } else if (layer.type === "line") {
         if (id.includes("water")) {
@@ -219,11 +219,11 @@ function applySarStyle(map: MLMap) {
         } else if (id.includes("boundary") || id.includes("admin")) {
           map.setPaintProperty(layer.id, "line-color", "rgba(21,128,61,0.35)");
         } else if (/casing|outline|border/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#aebba8");
+          map.setPaintProperty(layer.id, "line-color", "#8fa382");
         } else if (/motorway|trunk/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#f5b942");
+          map.setPaintProperty(layer.id, "line-color", "#f59e0b");
         } else if (/primary|secondary|tertiary/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#ffd98a");
+          map.setPaintProperty(layer.id, "line-color", "#fbbf24");
         } else if (/rail|transit/.test(id)) {
           map.setPaintProperty(layer.id, "line-color", "#9aa79b");
         } else {
@@ -269,13 +269,13 @@ function applySarStyle(map: MLMap) {
             ["linear"],
             ["coalesce", ["get", "render_height"], 8],
             0,
-            "#d8e2d2",
+            "#b9cfae",
             15,
-            "#c9dcc4",
+            "#9dc48f",
             40,
-            "#a9cba8",
+            "#6fae72",
             90,
-            "#74b586",
+            "#3f7d4e",
           ],
           "fill-extrusion-height": [
             "interpolate",
@@ -508,7 +508,7 @@ export function CommunityMap(props: CommunityMapProps) {
         container: mapContainerRef.current,
         style: STYLE_URL,
         center: [start.lng, start.lat],
-        zoom: 16.5,
+        zoom: 15.6,
         pitch: PITCH,
         minPitch: 30,
         maxPitch: 70,
@@ -538,14 +538,13 @@ export function CommunityMap(props: CommunityMapProps) {
         setMapReady(true);
         map.resize();
       };
-      // "load" espera por todos os tiles/fontes; "style.load" chega muito
-      // antes e o mapa já renderiza — nunca prender o utilizador no loading.
-      map.once("style.load", markReady);
-      map.on("load", markReady);
-      // Rede de segurança: se algum evento se perder (rede lenta/cache),
-      // o primeiro render/idle também tira o overlay de loading.
-      map.once("render", markReady);
+      // Estilo Sar Scan assim que o estilo base chega; mas o overlay de
+      // loading só sai quando os TILES estão desenhados (idle/load).
+      // Antes saía no primeiro render e o utilizador via só o fundo
+      // verde vazio durante segundos — parecia mapa partido (Zerox).
+      map.once("style.load", () => { if (!cancelled && map) applySarStyle(map); });
       map.once("idle", markReady);
+      map.on("load", markReady);
       map.on("error", (e) => {
         // Erro de estilo/tiles/worker: mostrar retry em vez de loading eterno.
         if (!cancelled && !map?.loaded()) {
@@ -995,15 +994,18 @@ export function CommunityMap(props: CommunityMapProps) {
     { id: "running", label: "A correr" },
   ];
 
+  // Mapa ocupa a PÁGINA INTEIRA (Zerox): fundo fullscreen atrás da barra
+  // inferior transformada; controlos flutuam por cima, acima da barra.
+  const navClear = "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px) + 8px)";
   return (
-    <div className="space-y-3">
+    <div className="fixed inset-0 z-30 bg-[#d9e2cb]">
       <div
         ref={wrapRef}
         data-no-swipe
         className={
           cssFullscreen
-            ? "fixed inset-0 z-[90] h-[100dvh] w-full overflow-hidden bg-[#e9f2ea] select-none"
-            : "relative h-[54dvh] min-h-[420px] w-full overflow-hidden rounded-[28px] bg-[#e9f2ea] shadow-[0_18px_44px_rgba(0,0,0,0.18)] select-none"
+            ? "fixed inset-0 z-[90] h-[100dvh] w-full overflow-hidden bg-[#d9e2cb] select-none"
+            : "absolute inset-0 w-full overflow-hidden bg-[#d9e2cb] select-none"
         }
         style={{ touchAction: "none", overscrollBehavior: "none" }}
         onTouchStart={(e) => e.stopPropagation()}
@@ -1146,7 +1148,7 @@ export function CommunityMap(props: CommunityMapProps) {
 
         {/* Sem consentimento: explicação ANTES de pedir GPS */}
         {!privacy.trackingConsent && (
-          <div className="absolute inset-x-3 bottom-3 z-30 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
+          <div style={{ bottom: navClear }} className="absolute inset-x-3 z-30 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
             <div className="flex items-start gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
                 <ShieldCheck className="size-5" strokeWidth={1.6} />
@@ -1178,7 +1180,7 @@ export function CommunityMap(props: CommunityMapProps) {
         )}
 
         {privacy.trackingConsent && geoError && (
-          <div className="absolute inset-x-3 bottom-3 z-30 flex items-start gap-2.5 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
+          <div style={{ bottom: navClear }} className="absolute inset-x-3 z-30 flex items-start gap-2.5 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
             <MapPin className="mt-0.5 size-5 shrink-0 text-black" strokeWidth={1.6} />
             <p className="text-sm leading-snug text-black/70">
               <strong className="text-black">Sem localização.</strong> {geoError} O mapa fica centrado em Lisboa
@@ -1195,7 +1197,7 @@ export function CommunityMap(props: CommunityMapProps) {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 90, opacity: 0 }}
               transition={{ type: "spring", stiffness: 420, damping: 34 }}
-              className="absolute inset-x-3 bottom-3 z-40 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.4)]"
+              style={{ bottom: privacy.trackingConsent ? `calc(${navClear} + 172px)` : navClear }} className="absolute inset-x-3 z-40 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.4)]"
             >
               <div className="flex items-center gap-3">
                 <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08] font-bold text-black">
@@ -1234,9 +1236,13 @@ export function CommunityMap(props: CommunityMapProps) {
         </AnimatePresence>
       </div>
 
-      {/* Controlos de atividade e visibilidade */}
+      {/* Controlos de atividade e visibilidade — flutuam sobre o mapa,
+          sempre acima da barra de navegação. */}
       {privacy.trackingConsent && (
-        <>
+        <div
+          style={{ bottom: navClear }}
+          className="absolute inset-x-3 z-30 space-y-3 rounded-[24px] bg-white/95 p-3 shadow-[0_18px_44px_rgba(0,0,0,0.3)]"
+        >
           <div className="flex gap-2">
             {!activity ? (
               <button
@@ -1289,7 +1295,7 @@ export function CommunityMap(props: CommunityMapProps) {
               de localização — a presença expira quando paras.
             </p>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
