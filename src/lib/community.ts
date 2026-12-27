@@ -144,6 +144,7 @@ export type Run = {
   distanceKm: number | null;
   paceSecKm: number | null;
   meetLat: number | null;
+  destination: string | null;
   meetLng: number | null;
   visibility: string | null;
   status: string | null;
@@ -1620,6 +1621,7 @@ function mapRun(row: Row): Run {
     distanceKm: num(row.distance_km),
     paceSecKm: num(row.pace_sec_km),
     meetLat: num(row.meet_lat),
+    destination: str(row.destination) || null,
     meetLng: num(row.meet_lng),
     visibility: str(row.visibility),
     status: str(row.status),
@@ -1677,6 +1679,7 @@ export async function createRun(
     distanceKm?: number | null;
     paceSecKm?: number | null;
     meetLat?: number | null;
+    destination?: string | null;
     meetLng?: number | null;
     visibility?: string;
   },
@@ -1690,6 +1693,7 @@ export async function createRun(
       distance_km: input.distanceKm ?? null,
       pace_sec_km: input.paceSecKm ?? null,
       meet_lat: input.meetLat ?? null,
+      destination: input.destination ?? null,
       meet_lng: input.meetLng ?? null,
       visibility: input.visibility ?? "friends",
       status: "scheduled",
@@ -1775,10 +1779,13 @@ export async function finishRun(
       duration_sec: Math.round(stats.durationSec),
       avg_pace_sec_km: avgPaceSecKm,
       gps_verified: stats.gpsVerified ?? false,
+      finished_at: new Date().toISOString(),
     })
     .eq("run_id", runId)
     .eq("user_id", myId);
   assertNoError(error, "Não foi possível terminar a corrida.");
+  // Primeiro a completar a distância (verificado) ganha o pote total.
+  await db.rpc("settle_run_bets", { p_run_id: runId }).then(() => undefined, () => undefined);
   stopPresenceHeartbeat();
   await stopPresence(myId).catch(() => undefined);
 }

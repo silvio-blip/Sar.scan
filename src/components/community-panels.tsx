@@ -31,6 +31,7 @@ import {
 import { toast } from "@/lib/toast";
 import {
   acceptBet,
+  cancelBet,
   addSafeZone,
   blockUser,
   createRun,
@@ -1244,6 +1245,7 @@ interface RunView {
   pace: string | null;
   creatorId: string;
   participants: number | null;
+  destination: string | null;
 }
 function fmtPaceSec(sec: number | null): string | null {
   if (!sec || sec <= 0) return null;
@@ -1265,6 +1267,7 @@ function toRun(raw: Run): RunView | null {
     pace: fmtPaceSec(raw.paceSecKm),
     creatorId: raw.creatorId,
     participants: null,
+    destination: raw.destination,
   };
 }
 interface BetView {
@@ -1305,7 +1308,8 @@ export function RunsPanel({
   const [openRun, setOpenRun] = useState<string | null>(null);
   const [participants, setParticipants] = useState<Record<string, (Person & { paceSecKm?: number | null; distanceKm?: number | null })[]>>({});
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ title: "", when: "", distance: "5", pace: "5:30" });
+  const [form, setForm] = useState({ title: "", destination: "", distance: "5", pace: "5:30", stake: "" });
+  const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 3600_000); d.setMinutes(0,0,0); return d; });
   const [betForm, setBetForm] = useState<Record<string, { stake: string; condition: string }>>({});
   const [mealShared, setMealShared] = useState(false);
   const [myStatus, setMyStatus] = useState<Record<string, string>>({});
@@ -1369,18 +1373,28 @@ export function RunsPanel({
   };
 
   const create = async () => {
-    if (!form.title.trim() || !form.when) {
-      toast.error("Dá um título e uma hora à corrida.");
+    if (!form.title.trim()) {
+      toast.error("Dá um nome à corrida.");
+      return;
+    }
+    const stake = Math.floor(Number(form.stake));
+    if (form.stake && (!stake || stake <= 0 || (wallet != null && stake > wallet))) {
+      toast.error(wallet != null && stake > wallet ? `Só tens ${wallet} scans.` : "Aposta inválida.");
       return;
     }
     try {
-      await createRun(myId, {
+      const dist = Number(form.distance.replace(",", ".")) || null;
+      const { run } = await createRun(myId, {
         title: form.title.trim(),
-        startsAt: new Date(form.when).toISOString(),
-        distanceKm: Number(form.distance.replace(",", ".")) || null,
+        destination: form.destination.trim() || null,
+        startsAt: when.toISOString(),
+        distanceKm: dist,
         paceSecKm: parsePaceSec(form.pace),
       });
-      toast.success("Corrida criada. Convida os teus amigos!");
+      // Aposta fica no ar: scans debitados já para o pote (held na BD);
+      // quem aceitar debita igual; primeiro a completar ganha o total.
+      if (stake > 0) await placeBet(run.id, stake, `Primeiro a completar ${dist ?? form.distance} km ganha o pote`);
+      toast.success(stake > 0 ? `Corrida no ar com ${stake} scans no pote.` : "Corrida criada. Convida os teus amigos!");
       setShowCreate(false);
       await load();
     } catch {
@@ -1479,11 +1493,43 @@ export function RunsPanel({
                 className="w-full rounded-2xl bg-black/[0.04] px-4 py-3 text-black outline-none placeholder:text-black/40"
               />
               <input
-                type="datetime-local"
-                value={form.when}
-                onChange={(e) => setForm({ ...form, when: e.target.value })}
-                className="w-full rounded-2xl bg-black/[0.04] px-4 py-3 text-black outline-none"
+                value={form.destination}
+                onChange={(e) => setForm({ ...form, destination: e.target.value })}
+                placeholder="Destino — ex.: Parque das Nações"
+                className="w-full rounded-2xl bg-black/[0.04] px-4 py-3 text-black outline-none placeholder:text-black/40"
               />
+              {/* Seletor de data/hora próprio da app (nunca modal nativo) */}
+              <div className="rounded-2xl bg-black/[0.04] p-3">
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {Array.from({ length: 14 }, (_, i) => {
+                    const d = new Date(); d.setDate(d.getDate() + i);
+                    const sel = d.toDateString() === when.toDateString();
+                    return (
+                      <button key={i} onClick={() => { const n = new Date(when); n.setFullYear(d.getFullYear(), d.getMonth(), d.getDate()); setWhen(n); }}
+                        className={`pressable shrink-0 rounded-2xl px-3 py-2 text-center ${sel ? "bg-black text-white" : "bg-white text-black"}`}>
+                        <span className="block text-[10px] font-bold uppercase opacity-60">{i === 0 ? "Hoje" : d.toLocaleDateString("pt-PT", { weekday: "short" })}</span>
+                        <span className="block text-base font-extrabold leading-none">{d.getDate()}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex items-center justify-center gap-2">
+                  {([["hour", when.getHours()], ["minute", when.getMinutes()]] as const).map(([unit, val], idx) => (
+                    <span key={unit} className="flex items-center gap-2">
+                      {idx === 1 && <span className="font-extrabold text-black/40">:</span>}
+                      <button aria-label="Menos" onClick={() => { const n = new Date(when); if (unit === "hour") n.setHours((val + 23) % 24); else n.setMinutes((val + 55) % 60); setWhen(n); }} className="pressable flex size-9 items-center justify-center rounded-full bg-white font-extrabold text-black">−</button>
+                      <span className="w-10 text-center text-xl font-extrabold tabular-nums text-black">{String(val).padStart(2, "0")}</span>
+                      <button aria-label="Mais" onClick={() => { const n = new Date(when); if (unit === "hour") n.setHours((val + 1) % 24); else n.setMinutes((val + 5) % 60); setWhen(n); }} className="pressable flex size-9 items-center justify-center rounded-full bg-white font-extrabold text-black">+</button>
+                    </span>
+                  ))}
+                </div>
+                <p className="mt-1 text-center text-xs font-semibold text-black/50">{when.toLocaleString("pt-PT", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</p>
+              </div>
+              <label className="flex items-center gap-2 rounded-2xl bg-black/[0.04] px-4 py-3">
+                <Coins className="size-4 shrink-0 text-black/50" />
+                <input inputMode="numeric" value={form.stake} onChange={(e) => setForm({ ...form, stake: e.target.value })} placeholder="Aposta em scans (opcional)" className="min-w-0 flex-1 bg-transparent font-semibold text-black outline-none placeholder:font-normal placeholder:text-black/40" />
+                <span className="text-sm text-black/50">scans</span>
+              </label>
               <div className="flex gap-2">
                 <label className="flex flex-1 items-center gap-2 rounded-2xl bg-black/[0.04] px-4 py-3">
                   <input
@@ -1553,7 +1599,7 @@ export function RunsPanel({
                                 minute: "2-digit",
                               })
                             : "Hora a combinar"}
-                          {run.distanceKm ? ` · ${String(run.distanceKm).replace(".", ",")} km` : ""}
+                          {run.destination ? ` · → ${run.destination}` : ""}{run.distanceKm ? ` · ${String(run.distanceKm).replace(".", ",")} km` : ""}
                           {run.pace ? ` · ${run.pace} /km` : ""}
                           {run.participants != null ? ` · ${run.participants} dentro` : ""}
                         </span>
@@ -1675,12 +1721,15 @@ export function RunsPanel({
                             {runBets.map((b) => (
                               <li key={b.id} className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-3 py-2.5">
                                 <span className="shrink-0 rounded-full bg-black px-2.5 py-1 text-xs font-bold text-white">
-                                  {b.stake ?? "—"} scans
+                                  {b.status === "accepted" ? `Pote ${(b.stake ?? 0) * 2}` : b.stake ?? "—"} scans
                                 </span>
                                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-black">
                                   {b.condition || "Desafio"}
                                 </span>
-                                {b.creatorId !== myId && b.status === "open" ? (
+                                {b.creatorId === myId && b.status === "open" ? (
+                                  <button onClick={() => void cancelBet(b.id).then(() => { toast.success("Aposta cancelada, scans reembolsados."); return load(); }).catch(() => toast.error("Não deu para cancelar agora."))}
+                                    className="pressable shrink-0 rounded-full bg-black/[0.07] px-3.5 py-1.5 text-sm font-bold text-black">Cancelar</button>
+                                ) : b.creatorId !== myId && b.status === "open" ? (
                                   <button
                                     onClick={() =>
                                       void acceptBet(b.id)

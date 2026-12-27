@@ -27,6 +27,7 @@ import {
   Minimize,
   Minus,
   Navigation,
+  Pause,
   Play,
   Plus,
   ShieldCheck,
@@ -431,6 +432,7 @@ export function CommunityMap(props: CommunityMapProps) {
   const [pitchMode, setPitchMode] = useState<"oblique" | "top">("oblique");
   const pitchRef = useRef(PITCH);
   const zoomTargetRef = useRef<number | null>(null);
+  const interactingRef = useRef(0); // gestos do dedo em curso: bússola cede
 
   const [pos, setPos] = useState<{ lat: number; lng: number; speed: number | null } | null>(null);
   // Sem posição ao fim de 5 s: prompt claro para permitir localização.
@@ -448,7 +450,7 @@ export function CommunityMap(props: CommunityMapProps) {
   useEffect(() => {
     const el = runCardContentRef.current;
     if (el) setRunCardH(el.scrollHeight);
-  }, [activity]);
+  }, [activity, controlsOpen]);
   const [running, setRunning] = useState(true); // estado a correr / parado
   const [follow, setFollow] = useState(true);
   // Bússola tempo real (Zerox): ícone ativo = mapa/cone rodam continuamente
@@ -457,6 +459,7 @@ export function CommunityMap(props: CommunityMapProps) {
   const compassRef = useRef(true);
   compassRef.current = compassOn;
   const [people, setPeople] = useState<MapPerson[]>([]);
+  useEffect(() => { const el = runCardContentRef.current; if (el) setRunCardH(el.scrollHeight); }, [people.length]);
   const [selected, setSelected] = useState<MapPerson | null>(null);
   const [route, setRoute] = useState<{ lat: number; lng: number }[]>([]);
   const [routeM, setRouteM] = useState(0);
@@ -578,13 +581,23 @@ export function CommunityMap(props: CommunityMapProps) {
       };
       const isUserGesture = (e: unknown) =>
         !!(e as { originalEvent?: Event } | undefined)?.originalEvent;
-      map.on("dragstart", (e) => { if (isUserGesture(e)) stopFollow(); });
-      map.on("rotatestart", (e) => {
-        if (!isUserGesture(e)) return; // rotação programática da bússola
-        stopFollow();
-        if (compassRef.current) setCompassOn(false);
-      });
-      map.on("pitchstart", (e) => { if (isUserGesture(e)) stopFollow(); });
+      // Bússola ativa NUNCA bloqueia o dedo (Zerox): durante zoom/
+      // arrastar/rodar câmara/pitch o tick cede por completo; ao largar,
+      // a sincronização retoma (centra em ti e gira ao teu redor).
+      // Sem bússola, arrastar/rodar desliga o seguir como antes.
+      const gestureStart = (e: unknown) => {
+        if (!isUserGesture(e)) return;
+        interactingRef.current += 1;
+        zoomTargetRef.current = null;
+        if (!compassRef.current) stopFollow();
+      };
+      const gestureEnd = () => {
+        interactingRef.current = Math.max(0, interactingRef.current - 1);
+      };
+      map.on("dragstart", gestureStart); map.on("dragend", gestureEnd);
+      map.on("rotatestart", gestureStart); map.on("rotateend", gestureEnd);
+      map.on("pitchstart", gestureStart); map.on("pitchend", gestureEnd);
+      map.on("zoomstart", gestureStart); map.on("zoomend", gestureEnd);
       map.on("pitchend", () => {
         if (!map) return;
         pitchRef.current = map.getPitch();
@@ -712,7 +725,7 @@ export function CommunityMap(props: CommunityMapProps) {
       const k = 1 - Math.exp(-dt / 90);
       headingRef.current = (headingRef.current + diff * k + 360) % 360;
       const map = mapRef.current;
-      if (map && mapReady) {
+      if (map && mapReady && interactingRef.current === 0) {
         // Bússola ativa fixa/centra EXATAMENTE no utilizador: centro =
         // posição dele a cada frame, mapa gira ao redor dele (não de
         // outro ponto). Pitch/zoom animados aqui dentro — easeTo era
@@ -923,7 +936,7 @@ export function CommunityMap(props: CommunityMapProps) {
     if (!activity) return;
     const id = setInterval(() => setTick((t) => t + 1), 1000);
     return () => clearInterval(id);
-  }, [activity]);
+  }, [activity, controlsOpen]);
 
   // Marcadores tempo real das pessoas (criar/atualizar/remover sem recriar tudo)
   useEffect(() => {
@@ -1498,14 +1511,14 @@ export function CommunityMap(props: CommunityMapProps) {
           animate={controlsOpen ? {
             // Abrir em 2 tempos (Zerox): 1) expande a largura esquerda→direita
             // até ao tamanho normal, 2) só depois sobe/cresce em altura.
-            width: ["208px", "calc(100% - 24px)", "calc(100% - 24px)"],
+            width: ["min(240px, calc(100% - 24px))", "calc(100% - 24px)", "calc(100% - 24px)"],
             height: [48, 48, runCardH],
             borderRadius: [999, 28, 24],
             backgroundColor: ["rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)"],
           } : {
             // Fechar = reverse exato: 1) desce/encolhe a altura,
             // 2) diminui a largura até encaixar no botãozinho.
-            width: ["calc(100% - 24px)", "calc(100% - 24px)", "208px"],
+            width: ["calc(100% - 24px)", "calc(100% - 24px)", "min(240px, calc(100% - 24px))"],
             height: [runCardH, 48, 48],
             borderRadius: [24, 28, 999],
             backgroundColor: ["rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)"],
@@ -1525,9 +1538,22 @@ export function CommunityMap(props: CommunityMapProps) {
             aria-expanded={controlsOpen}
             style={{ touchAction: controlsOpen ? "none" : undefined }}
             className={`pressable mx-auto flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold ${controlsOpen ? "bg-black/[0.06] text-black" : "bg-transparent text-black"}`}>
-            <span className={`h-1.5 w-10 rounded-full bg-black/25`} />
-            {activity ? "Atividade a decorrer" : "Iniciar corrida"} {controlsOpen ? "▾" : "▴"}
+            <span className="h-1.5 w-6 shrink-0 rounded-full bg-black/25" />
+            <span className="min-w-0 truncate">{activity ? `${fmtDistance(routeM) || "0 m"} · ${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}` : "Iniciar corrida"} {controlsOpen ? "▾" : "▴"}</span>
           </button>
+          {activity && !controlsOpen && (
+            <div className="absolute right-2 top-1/2 flex -translate-y-1/2 gap-1">
+              <button aria-label={running ? "Pausar" : "Continuar"} onClick={(e) => { e.stopPropagation(); setRunning((r) => !r); }} className="pressable flex size-8 items-center justify-center rounded-full bg-black text-white">
+                {running ? <Pause className="size-4" /> : <Play className="size-4" />}
+              </button>
+              <button aria-label="Mudar estado" onClick={(e) => { e.stopPropagation(); setRunning((r) => !r); }} className="pressable flex size-8 items-center justify-center rounded-full bg-black/[0.07] text-black">
+                <Footprints className="size-4" />
+              </button>
+              <button aria-label="Parar atividade" onClick={(e) => { e.stopPropagation(); stopActivity(); }} className="pressable flex size-8 items-center justify-center rounded-full bg-black/[0.07] text-black">
+                <Square className="size-3.5" />
+              </button>
+            </div>
+          )}
           <motion.div
             initial={false}
             animate={{ opacity: controlsOpen ? 1 : 0 }}
@@ -1569,7 +1595,27 @@ export function CommunityMap(props: CommunityMapProps) {
             </button>
           </div>
           <div>
-            <p className="section-label mb-2">Quem me vê no mapa</p>
+            <p className="section-label mb-2">Em atividade perto de ti ({people.length})</p>
+            {people.length === 0 ? (
+              <p className="text-sm text-black/45">Ninguém visível agora.</p>
+            ) : (
+              <ul className="max-h-36 space-y-1 overflow-y-auto">
+                {people.map((person) => (
+                  <li key={person.id}>
+                    <button onClick={() => setSelected(person)} className="pressable flex w-full items-center gap-2.5 rounded-2xl bg-black/[0.04] px-3 py-2 text-left">
+                      <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08] text-xs font-bold text-black">
+                        {person.avatarUrl ? <img src={person.avatarUrl} alt="" className="h-full w-full object-cover" /> : initials(person.name)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-black">{person.name}{person.isFriend ? " · amigo" : ""}</span>
+                      <span className="shrink-0 text-xs font-semibold text-black/50">{person.status === "running" ? "A correr" : "Parado"} · {fmtDistance(person.distanceM)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div>
+            <p className="section-label mb-2">Quem me vê</p>
             <div className="grid grid-cols-4 gap-1 rounded-full bg-black/[0.05] p-1">
               {visibilityOptions.map((o) => (
                 <button
