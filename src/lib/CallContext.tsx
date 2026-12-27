@@ -454,9 +454,22 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     if (wantVideo) { setCallVideo(false); callVideoRef.current = false; setCameraOn(false); toast.info("Câmara sem acesso — chamada só com voz."); }
-    try {
-      return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    } catch { throw new Error("mic-denied"); }
+    // Voz: tentar com processamento, depois áudio simples, depois uma
+    // repetição curta (hardware a libertar da câmara do scanner).
+    // Só é "mic-denied" se o sistema recusar mesmo (NotAllowed).
+    let lastErr: unknown = null;
+    for (const constraints of [
+      { audio: { echoCancellation: true, noiseSuppression: true } },
+      { audio: true },
+    ] as MediaStreamConstraints[]) {
+      try { return await navigator.mediaDevices.getUserMedia(constraints); }
+      catch (e) {
+        lastErr = e;
+        if ((e as Error)?.name === "NotAllowedError" || (e as Error)?.name === "SecurityError") break;
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+    throw new Error((lastErr as Error)?.name === "NotAllowedError" ? "mic-denied" : "mic-unavailable");
   }, []);
 
   // Ligar/desligar câmara DURANTE a chamada (também em chamada de voz:
@@ -537,9 +550,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // (servidor enviou), aqui vê-se logo "em outra chamada".
           handleCallEndRef.current(targetId, false, "BUSY");
         }
-      } catch {
-        toast.error("Sem acesso ao microfone. Permite o microfone para ligar.");
-        setShowVoicePermissionDialog(true);
+      } catch (e) {
+        if ((e as Error)?.message === "mic-denied") {
+          toast.error("Sem acesso ao microfone. Permite o microfone para ligar.");
+          setShowVoicePermissionDialog(true);
+        } else {
+          toast.error("Não consegui abrir o microfone agora. Tenta ligar outra vez.");
+        }
         setStatus({ type: "idle" });
       }
     },

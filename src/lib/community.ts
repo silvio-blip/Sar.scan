@@ -16,9 +16,11 @@
 //   amigos/autorizados/grupo — o corte final é do servidor (RPC/RLS),
 //   aqui nunca se guarda exata quando o modo é aproximado.
 //
-// Mensagens: E2E (community-crypto), histórico só local
-// (community-local), servidor guarda ciphertext temporário no relay até
-// ack. Ver esses ficheiros para o modelo completo.
+// Mensagens (modelo Zerox 2026-12-27): cópia permanente local
+// (community-local) + cópia TEMPORÁRIA na BD (community_messages,
+// limite 500/utilizador, ciclo apaga e recomeça) para entrega fiável,
+// push com texto exato e sincronização de dispositivo/conta nova.
+// O relay E2E antigo continua a ser lido para mensagens em trânsito.
 
 import type { RealtimeChannel, SupabaseClient, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
@@ -1043,11 +1045,7 @@ export async function sendMessage(
     throw new CommunityError("Não foi possível enviar a mensagem (sequência inválida).");
   }
 
-  const { publicKeyJwk: myPublicKeyJwk } = await ensureDeviceKeys();
-  // Publicar a minha chave (best-effort) para o outro conseguir responder.
-  void publishDeviceKey(myId).catch(() => undefined);
-  // Guardar local é best-effort: IndexedDB a falhar não pode bloquear a
-  // entrega da mensagem.
+  // Cópia local permanente (best-effort: IndexedDB a falhar não bloqueia).
   await saveLocalMessage({
     conversationId,
     seq,
@@ -1059,63 +1057,29 @@ export async function sendMessage(
   }).catch((err) => console.warn("[Comunidade] guardar mensagem local falhou:", err));
 
   const recipients = [...new Set(memberIds)].filter((id) => id !== myId);
-  const deliveredTo: string[] = [];
+  // Cópia temporária na BD (ciclo de 500/utilizador no servidor):
+  // entrega fiável a todos os membros + sincronização de dispositivo
+  // novo. Sem chaves por dispositivo a bloquear a entrega.
+  const { error } = await db.from("community_messages").insert({
+    conversation_id: conversationId,
+    seq,
+    sender_id: myId,
+    body: trimmed.slice(0, 4000),
+  });
+  if (error) {
+    throw friendly(error, "Mensagem guardada neste dispositivo, mas não foi entregue.");
+  }
+  const deliveredTo = recipients;
   const noKeyFor: string[] = [];
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-  const withKeys: { userId: string; publicKeyJwk: JsonWebKey }[] = [];
-  for (const recipientId of recipients) {
-    const peerKey = await fetchPeerPublicKey(recipientId);
-    if (!peerKey) noKeyFor.push(recipientId);
-    else withKeys.push({ userId: recipientId, publicKeyJwk: peerKey });
-  }
-
-  if (withKeys.length === 1 && recipients.length === 1) {
-    // Direct: uma linha para o destinatário; ack dele apaga o ciphertext.
-    const { ciphertext, iv } = await encryptText(withKeys[0].publicKeyJwk, trimmed);
-    const { error } = await db.from("message_relay").insert({
-      conversation_id: conversationId,
-      seq,
-      sender_id: myId,
-      recipient_id: withKeys[0].userId,
-      ciphertext,
-      iv,
-      sender_public_key_jwk: myPublicKeyJwk,
-      expires_at: expiresAt,
-    });
-    if (error) {
-      throw friendly(error, "Mensagem guardada neste dispositivo, mas não foi entregue.");
-    }
-    deliveredTo.push(withKeys[0].userId);
-  } else if (withKeys.length > 0) {
-    // Grupo/corrida: UMA linha (recipient_id null, unique conversa+seq)
-    // com envelope E2E — chave de mensagem embrulhada por destinatário.
-    // Sem ack individual: sai por expiração (7d) ou apagar-para-todos.
-    const { ciphertext, iv } = await encryptGroupText(withKeys, trimmed);
-    const { error } = await db.from("message_relay").insert({
-      conversation_id: conversationId,
-      seq,
-      sender_id: myId,
-      recipient_id: null,
-      ciphertext,
-      iv,
-      sender_public_key_jwk: myPublicKeyJwk,
-      expires_at: expiresAt,
-    });
-    if (error) {
-      throw friendly(error, "Mensagem guardada neste dispositivo, mas não foi entregue.");
-    }
-    deliveredTo.push(...withKeys.map((r) => r.userId));
-  }
-  // Push mensagem recebida: app fechada acorda (FCM APK / Web Push),
-  // app aberta só som soft no destinatário. Best-effort, sem conteúdo E2E.
+  // Push com remetente + texto exato (Zerox): app fechada acorda com a
+  // mensagem certa e dá para responder na própria notificação.
   for (const targetUserId of deliveredTo) {
     void apiAuthHeaders()
       .then((headers) =>
         fetch(getApiUrl("/api/community/notify"), {
           method: "POST",
           headers: { "Content-Type": "application/json", ...headers },
-          body: JSON.stringify({ targetUserId, kind: "message", url: "/comunidade", conversationId, seq }),
+          body: JSON.stringify({ targetUserId, kind: "message", url: "/comunidade", conversationId, seq, body: trimmed.slice(0, 500) }),
         }),
       )
       .catch(() => undefined);
@@ -1195,6 +1159,43 @@ async function processRelayRow(
   }
 }
 
+/** Mensagens da cópia temporária na BD: guardar local (permanente),
+ * dedupe por conversa+seq entre subscrições (painel + app). */
+const inboxSeen = new Set<string>();
+async function processDbMessage(
+  myId: string,
+  row: Row,
+  onMessage: (message: LocalMessage) => void,
+): Promise<void> {
+  const conversationId = String(row.conversation_id);
+  const seq = Number(row.seq);
+  const key = `${conversationId}:${seq}`;
+  if (inboxSeen.has(key)) return;
+  inboxSeen.add(key);
+  if (inboxSeen.size > 4000) inboxSeen.clear();
+  const existing = await getLocalMessage(conversationId, seq);
+  if (existing && !existing.deleted) return;
+  const message: LocalMessage = {
+    conversationId,
+    seq,
+    senderId: String(row.sender_id),
+    text: String(row.body ?? ""),
+    createdAt: str(row.created_at) ?? new Date().toISOString(),
+    mine: String(row.sender_id) === myId,
+    deleted: false,
+  };
+  if (!message.text) return;
+  const saved = await saveLocalMessage(message);
+  if (!saved.deleted) {
+    if (!message.mine) {
+      const metas = await listLocalConversations();
+      const meta = metas.find((m) => m.conversationId === conversationId);
+      await setLocalUnread(conversationId, (meta?.unread ?? 0) + 1);
+    }
+    onMessage(saved);
+  }
+}
+
 /**
  * Caixa de entrada: entrega pendentes do relay + realtime. Cada mensagem
  * é desencriptada, guardada local e confirmada (servidor apaga o
@@ -1206,6 +1207,40 @@ export function subscribeInbox(
   onError?: (error: Error) => void,
 ): () => void {
   let cancelled = false;
+  // Novo sistema: realtime + leitura do ciclo atual na BD (é isto que
+  // sincroniza um dispositivo/conta nova com as mensagens recentes).
+  const dbChannel: RealtimeChannel = db
+    .channel(`community-messages-${myId}-${Math.random().toString(36).slice(2, 8)}`)
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "community_messages" },
+      (payload) => {
+        if (cancelled) return;
+        void processDbMessage(myId, payload.new as Row, onMessage).catch(
+          (err) => onError?.(friendly(err, "Erro a receber mensagem.")),
+        );
+      },
+    )
+    .subscribe();
+  void (async () => {
+    const { data: memberships } = await db
+      .from("conversation_members")
+      .select("conversation_id")
+      .eq("user_id", myId);
+    const ids = ((memberships ?? []) as Row[]).map((r) => String(r.conversation_id));
+    if (!ids.length || cancelled) return;
+    const { data, error } = await db
+      .from("community_messages")
+      .select("*")
+      .in("conversation_id", ids)
+      .order("created_at", { ascending: false })
+      .limit(2000);
+    if (cancelled || error) return;
+    for (const row of ((data ?? []) as Row[]).reverse()) {
+      if (cancelled) return;
+      await processDbMessage(myId, row, onMessage).catch(() => undefined);
+    }
+  })();
   const channel: RealtimeChannel = db
     .channel(`community-inbox-${myId}-${Math.random().toString(36).slice(2, 8)}`)
     .on(
@@ -1249,6 +1284,7 @@ export function subscribeInbox(
 
   return () => {
     cancelled = true;
+    void db.removeChannel(dbChannel);
     void db.removeChannel(channel);
   };
 }

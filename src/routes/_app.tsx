@@ -410,6 +410,8 @@ function AppLayout() {
       if (cancelled) return;
       unsub = subscribeInbox(user.id, (msg) => {
         if (msg.mine || document.visibilityState === "visible") return;
+        // Sincronização inicial traz mensagens antigas: só notificar recentes.
+        if (Date.now() - new Date(msg.createdAt).getTime() > 2 * 60 * 1000) return;
         void (async () => {
           const people = await listPeopleByIds([msg.senderId]).catch(() => []);
           const sender = (people[0] as { display_name?: string; nome?: string } | undefined)

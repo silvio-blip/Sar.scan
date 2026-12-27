@@ -621,7 +621,15 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       const senderName = String(sender?.nome || "Sar Scan").slice(0, 60);
       if (kind === "message") {
         pushTitle = senderName;
-        pushBody = "Enviou-te uma mensagem na Comunidade.";
+        // Texto exato (Zerox): confirmar na BD (cópia temporária) que a
+        // mensagem é mesmo deste remetente/conversa antes de a pôr no push.
+        pushBody = String(body || "").slice(0, 500) || "Enviou-te uma mensagem na Comunidade.";
+        if (conversationId && seq) {
+          const { data: msgRow } = await admin.from("community_messages")
+            .select("body").eq("conversation_id", conversationId)
+            .eq("seq", Number(seq)).eq("sender_id", user.id).maybeSingle();
+          if (msgRow?.body) pushBody = String(msgRow.body).slice(0, 500);
+        }
       } else if (kind === "call") {
         pushTitle = `${senderName} está a ligar-te`;
         pushBody = video ? "Chamada de vídeo Sar Scan" : "Chamada de voz Sar Scan";
@@ -655,7 +663,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         body: pushBody,
         type: type as PushType,
         url: pushUrl,
-        data: { kind: String(kind || "community"), fromUserId: user.id, callerName: senderName, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
+        data: { kind: String(kind || "community"), fromUserId: user.id, callerName: senderName, body: pushBody, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
         // Chamada/mensagem Android: data-only p/ notificação nativa
         // com botões (Atender/Recusar, Visto/Responder). Web Push acima
         // mantém a notificação do browser/PWA.

@@ -187,8 +187,12 @@ export function ScannerPage() {
       document.removeEventListener("visibilitychange", retry);
       window.removeEventListener("focus", retry);
       window.removeEventListener("pageshow", retry);
+      // Sair do scanner liberta a câmara: sem isto o stream ficava
+      // agarrado e o QR de sincronização/chamada de vídeo lutavam
+      // pelo mesmo sensor (duas câmaras ao mesmo tempo).
+      stopCamera();
     };
-  }, [startCamera]);
+  }, [startCamera, stopCamera]);
 
   useEffect(() => {
     const video = videoRef.current;

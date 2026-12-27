@@ -1011,11 +1011,12 @@ export function CommunityMap(props: CommunityMapProps) {
     [myId],
   );
 
-  // Publicar presença a cada 5 s quando visível; apagar na hora ao esconder.
+  // Publicar presença a cada 15 s quando visível (expira aos 60 s no
+  // servidor): 3x menos pedidos/bateria sem mudar o que se vê.
   useEffect(() => {
     if (!privacy.trackingConsent) return;
     void publish();
-    const id = setInterval(() => { if (!document.hidden) void publish(); }, 5000);
+    const id = setInterval(() => { if (!document.hidden) void publish(); }, 15000);
     return () => clearInterval(id);
   }, [publish, privacy.trackingConsent, privacy.visibility, privacy.locationMode, activity, running, inSafeZone]);
 

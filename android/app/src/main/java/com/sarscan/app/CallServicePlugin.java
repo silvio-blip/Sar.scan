@@ -7,7 +7,7 @@ import org.json.JSONObject;
 /** Ponte JS <-> nativo: serviço de chamada, notificação de mensagem com
  * texto já desencriptado NO dispositivo, sessão p/ ações sem abrir app,
  * e fila de ações das notificações. */
-@CapacitorPlugin(name = "CallService", permissions = {
+@CapacitorPlugin(name = "CallService", requestCodes = {7711}, permissions = {
   @Permission(strings = {Manifest.permission.RECORD_AUDIO}, alias = "mic"),
   @Permission(strings = {Manifest.permission.CAMERA}, alias = "camera"),
   @Permission(strings = {Manifest.permission.POST_NOTIFICATIONS}, alias = "notif"),
@@ -113,6 +113,10 @@ public class CallServicePlugin extends Plugin {
   }
   /** Este dispositivo passa a emitir o código de sync por NFC (HCE). */
   @PluginMethod public void nfcArm(PluginCall call) {
+    // Reader mode desliga a emulacao HCE: quem mostra o QR tem de SAIR
+    // de reader mode para o outro telemovel o conseguir ler por NFC.
+    disableReaderSafe();
+    if (nfcCall != null) { nfcCall.reject("armado"); nfcCall = null; }
     SarNfcService.payload = call.getString("payload");
     call.resolve();
   }
@@ -159,6 +163,15 @@ public class CallServicePlugin extends Plugin {
   @Override protected void handleOnPause() {
     disableReaderSafe();
     super.handleOnPause();
+  }
+  @Override protected void handleOnResume() {
+    super.handleOnResume();
+    // Escuta NFC pendente sobrevive a pausa: reativar reader mode ao
+    // voltar (sem isto a escuta morria na primeira pausa da app).
+    if (nfcCall != null) {
+      PluginCall pending = nfcCall; nfcCall = null;
+      nfcListen(pending);
+    }
   }
   @Override protected void handleOnDestroy() {
     disableReaderSafe();

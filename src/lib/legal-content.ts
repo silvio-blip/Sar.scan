@@ -16,7 +16,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
   },
   {
     title: "2. O serviço",
-    text: "O Sar Scan estima nutrientes a partir de fotografias de alimentos com inteligência artificial, regista refeições, água, peso e metas, e inclui uma Comunidade opcional: mapa de atividade, amigos, mensagens encriptadas, chamadas de voz, corridas partilhadas, apostas em scans entre utilizadores e fragmentos ganhos a andar/correr. As estimativas de IA são aproximações e podem errar; confirma sempre valores críticos nos rótulos dos alimentos.",
+    text: "O Sar Scan estima nutrientes a partir de fotografias de alimentos com inteligência artificial, regista refeições, água, peso e metas, e inclui uma Comunidade opcional: mapa de atividade, amigos, mensagens, chamadas de voz, corridas partilhadas, apostas em scans entre utilizadores e fragmentos ganhos a andar/correr. As estimativas de IA são aproximações e podem errar; confirma sempre valores críticos nos rótulos dos alimentos.",
   },
   {
     title: "3. Não é aconselhamento médico",
@@ -48,7 +48,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
   },
   {
     title: "10. Mensagens e chamadas",
-    text: "As mensagens da Comunidade são encriptadas de ponta a ponta e guardadas no teu dispositivo; não conseguimos ler o conteúdo nem recuperá-lo se perderes o aparelho sem sincronizar/exportar. Chamadas de voz são entre utilizadores e dependem de microfone, rede e permissões do sistema. É proibido gravar ou divulgar chamadas/mensagens de terceiros sem o consentimento exigido por lei.",
+    text: "As mensagens da Comunidade ficam guardadas no teu dispositivo e, temporariamente, na nossa base de dados (limite de 500 mensagens por utilizador; ao passar o limite, as mensagens desse utilizador são apagadas da base de dados e o ciclo recomeça, ficando apenas as cópias locais), para entrega, notificações e sincronização dos teus dispositivos. Chamadas de voz são entre utilizadores e dependem de microfone, rede e permissões do sistema. É proibido gravar ou divulgar chamadas/mensagens de terceiros sem o consentimento exigido por lei.",
   },
   {
     title: "11. Conteúdo do utilizador e propriedade intelectual",
@@ -90,12 +90,12 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
     text: "A localização só é recolhida/partilhada se deres permissão ao sistema e ativares a visibilidade na Comunidade; sem atividade a decorrer, não apareces no mapa e, ao parar, sais de imediato. Tu escolhes localização exata ou aproximada e quem te pode ver (amigos, pessoas perto ou participantes). Por defeito, e sempre para estranhos, a posição mostrada é aproximada (deslocada cerca de 60–100 m). A posição exata só é partilhada se escolheres esse modo ou com quem aceitar correr contigo na mesma corrida, durante essa atividade. Zonas seguras que definas escondem-te sempre. Perfis privados não aparecem em sugestões e só são encontrados por pesquisa do nome/@utilizador exato; perfis públicos podem aparecer em sugestões e receber pedidos/convites. Podes desligar permissão e visibilidade a qualquer momento. Não fazemos rastreio contínuo em segundo plano fora de atividade iniciada por ti.",
   },
   {
-    title: "6. Mensagens encriptadas (E2E) e sincronização",
-    text: "As mensagens da Comunidade são encriptadas de ponta a ponta: a chave privada fica no teu dispositivo e o servidor apenas transporta texto cifrado, que é apagado segundos após a entrega, restando apenas um registo mínimo (conversa e número sequencial) para permitir apagar para mim/todos. O histórico vive localmente no aparelho; se o perderes sem sincronizar, não o conseguimos recuperar. A sincronização entre os teus dispositivos (QR/NFC/código, com confirmação por impressão digital/senha do aparelho) transfere os dados diretamente entre dispositivos, sem guardar as mensagens na base de dados. Apagar para todos não remove capturas de ecrã já feitas por terceiros.",
+    title: "6. Mensagens e sincronização",
+    text: "O histórico permanente das mensagens vive localmente no teu aparelho. Para entrega fiável, notificações com o texto da mensagem e sincronização de um dispositivo/conta nova, guardamos também uma cópia temporária na base de dados, acessível apenas aos membros da conversa (controlo de acesso RLS), com limite de 500 mensagens por utilizador: ao passar o limite, todas as mensagens desse utilizador são apagadas da base de dados e o ciclo recomeça a guardar as próximas, ficando apenas as cópias locais. A sincronização direta entre os teus dispositivos (QR/NFC/código, com confirmação por impressão digital/senha do aparelho) transfere os dados diretamente entre dispositivos. Apagar para todos remove a cópia temporária e marca a mensagem como apagada, mas não remove capturas de ecrã já feitas por terceiros.",
   },
   {
     title: "7. Chamadas e notificações push",
-    text: "Chamadas de voz ligam os utilizadores através de prestadores de sinalização/transporte; não gravamos chamadas. Para te avisar de mensagens, chamadas, convites para correr e lembretes de água, usamos notificações push (Firebase Cloud Messaging na app instalada e Web Push no navegador), com token do dispositivo guardado na tua conta. O conteúdo das mensagens nunca vai no push: a notificação só indica remetente/tipo e, quando aplicável, o texto só aparece depois de desencriptado no teu aparelho. Podes desligar notificações nas definições do sistema/app.",
+    text: "Chamadas de voz ligam os utilizadores através de prestadores de sinalização/transporte; não gravamos chamadas. Para te avisar de mensagens, chamadas, convites para correr e lembretes de água, usamos notificações push (Firebase Cloud Messaging na app instalada e Web Push no navegador), com token do dispositivo guardado na tua conta. A notificação de mensagem mostra o remetente e o texto da mensagem, e pode permitir responder diretamente na notificação. Podes desligar notificações nas definições do sistema/app.",
   },
   {
     title: "8. Corridas, apostas, fragmentos e recompensas",
@@ -107,11 +107,11 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   },
   {
     title: "10. Conservação",
-    text: "Conta e registos nutricionais: enquanto a conta existir. Mensagens em trânsito: apagadas após entrega (secção 6); histórico local: até apagares no aparelho. Presença/localização ao vivo: apenas durante a atividade, com expiração automática. Sinais de chamada e convites: temporários, com expiração. Denúncias e registos de segurança/fraude: pelo tempo necessário para investigar e defender direitos. Dados de faturação: prazos legais (em regra 10 anos em Portugal). Ao eliminares a conta, apagamos ou anonimizamos os dados associados, salvo o que a lei obrigar a conservar.",
+    text: "Conta e registos nutricionais: enquanto a conta existir. Mensagens na base de dados: temporárias, limite de 500 por utilizador com apagamento em ciclo (secção 6); histórico local: até apagares no aparelho. Presença/localização ao vivo: apenas durante a atividade, com expiração automática. Sinais de chamada e convites: temporários, com expiração. Denúncias e registos de segurança/fraude: pelo tempo necessário para investigar e defender direitos. Dados de faturação: prazos legais (em regra 10 anos em Portugal). Ao eliminares a conta, apagamos ou anonimizamos os dados associados, salvo o que a lei obrigar a conservar.",
   },
   {
     title: "11. Segurança",
-    text: "Aplicamos encriptação em trânsito (TLS), controlo de acesso por utilizador na base de dados (RLS), chaves de serviços guardadas apenas no servidor/base de dados (nunca na app), e encriptação de ponta a ponta nas mensagens. Nenhum sistema é 100% seguro: protege o teu aparelho e senha e avisa-nos de qualquer suspeita. Em caso de violação de dados com risco para ti, notificamos a autoridade e, quando exigido, os utilizadores afetados.",
+    text: "Aplicamos encriptação em trânsito (TLS), controlo de acesso por utilizador na base de dados (RLS), chaves de serviços guardadas apenas no servidor/base de dados (nunca na app), e acesso às mensagens limitado aos membros de cada conversa. Nenhum sistema é 100% seguro: protege o teu aparelho e senha e avisa-nos de qualquer suspeita. Em caso de violação de dados com risco para ti, notificamos a autoridade e, quando exigido, os utilizadores afetados.",
   },
   {
     title: "12. Os teus direitos",

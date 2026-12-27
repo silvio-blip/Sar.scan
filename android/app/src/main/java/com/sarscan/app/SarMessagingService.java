@@ -35,8 +35,10 @@ public class SarMessagingService extends MessagingService {
     if ("message".equals(kind)) {
       if (isForeground()) { super.onMessageReceived(msg); return; }
       String sender = d.getOrDefault("callerName", "Nova mensagem");
+      String text = d.get("body");
       CallNotifications.showMessage(this, sender,
-        "Enviou-te uma mensagem na Comunidade.", d.get("conversationId"), d.get("seq"), d.get("fromUserId"));
+        (text != null && !text.isEmpty()) ? text : "Enviou-te uma mensagem na Comunidade.",
+        d.get("conversationId"), d.get("seq"), d.get("fromUserId"));
       return;
     }
     super.onMessageReceived(msg);

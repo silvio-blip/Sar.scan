@@ -12,6 +12,7 @@ import {
   isNativeApp,
   nfcArmNative,
   nfcAvailable,
+  isNfcArmed,
   nfcListenNative,
   nfcRead,
   nfcStopNative,
@@ -48,6 +49,7 @@ function SyncSheet({
   const scanStopRef = useRef<(() => void) | null>(null);
 
   const cleanup = () => {
+    void nfcStopNative();
     syncRef.current?.destroy();
     syncRef.current = null;
     scanStopRef.current?.();
@@ -580,10 +582,12 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
     // NFC nativo: fica à escuta enquanto estiver na Comunidade.
     void (async () => {
       while (alive) {
+        // A mostrar o próprio QR (HCE armado): NÃO entrar em reader
+        // mode, isso desligava a emulação e ninguém lia este telemóvel.
+        if (isNfcArmed()) { await new Promise((r) => setTimeout(r, 1000)); continue; }
         const got = await nfcListenNative();
-        if (!alive || !got) break;
-        // Mesmo com a folha aberta (ex.: em Escanear QR) o payload entra;
-        // a folha ignora-o se estiver a mostrar o próprio QR.
+        if (!alive) break;
+        if (!got) { await new Promise((r) => setTimeout(r, 2000)); continue; }
         onNfcPayload(got);
       }
     })();

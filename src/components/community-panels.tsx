@@ -1045,13 +1045,13 @@ export function MessagesPanel({
         <div className="flex items-center justify-between gap-3 px-1">
           <p className="flex items-center gap-2 text-sm text-black/55">
             <Lock className="size-4 shrink-0" strokeWidth={1.6} />
-            Encriptadas, só neste dispositivo.
+            Guardadas neste dispositivo e sincronizadas temporariamente.
           </p>
         </div>
         {visibleRows.length === 0 ? (
           <EmptyCard
             title="Sem conversas ainda"
-            text="Adiciona amigos no separador Busca: assim que o pedido for aceite, a pessoa aparece aqui para conversarem. As mensagens são encriptadas e ficam só neste dispositivo."
+            text="Adiciona amigos no separador Busca: assim que o pedido for aceite, a pessoa aparece aqui para conversarem. As mensagens ficam guardadas neste dispositivo e sincronizam temporariamente para os teus outros dispositivos."
           />
         ) : (
           <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
@@ -1278,7 +1278,7 @@ export function MessagesPanel({
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && void send()}
-                placeholder="Mensagem encriptada…"
+                placeholder="Mensagem…"
                 className="min-w-0 flex-1 bg-transparent text-black outline-none placeholder:text-black/40"
               />
             </label>

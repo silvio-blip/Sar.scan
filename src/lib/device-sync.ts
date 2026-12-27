@@ -400,13 +400,23 @@ export async function confirmWithDeviceCredential(): Promise<boolean | null> {
   const n = await nativeSync();
   if (!n) return null; // web: confirmação pelo código igual nos dois ecrãs
   if (!n.authenticate) return false; // APK antigo sem digital: nunca passar em silêncio
-  try { return Boolean((await n.authenticate({ title: "Sincronizar dispositivos" })).ok); }
-  catch { return false; }
+  try {
+    // Teto de 60s: nunca ficar "A pedir a tua digital..." para sempre
+    // se o resultado nativo se perder — devolve false e dá para repetir.
+    const r = await Promise.race([
+      n.authenticate({ title: "Sincronizar dispositivos" }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 60_000)),
+    ]);
+    return Boolean(r.ok);
+  } catch { return false; }
 }
+let nfcArmed = false;
+export function isNfcArmed(): boolean { return nfcArmed; }
 export async function nfcArmNative(payload: string): Promise<boolean> {
   const n = await nativeSync();
   if (!n?.nfcArm) return false;
-  try { await n.nfcArm({ payload }); return true; } catch { return false; }
+  nfcArmed = true; // escuta pausa: reader mode desligaria a emulação HCE
+  try { await n.nfcArm({ payload }); return true; } catch { nfcArmed = false; return false; }
 }
 export async function nfcListenNative(): Promise<string | null> {
   const n = await nativeSync();
@@ -414,6 +424,7 @@ export async function nfcListenNative(): Promise<string | null> {
   try { return (await n.nfcListen()).payload ?? null; } catch { return null; }
 }
 export async function nfcStopNative(): Promise<void> {
+  nfcArmed = false;
   const n = await nativeSync();
   try { await n?.nfcStop?.(); } catch { /* já parado */ }
 }

@@ -85,5 +85,10 @@ export async function ensureNativeCallPermissions(video: boolean): Promise<{ mic
   try {
     const r = await plugin.requestCallPermissions({ video });
     return { mic: !!r?.mic, camera: !!r?.camera };
-  } catch { return { mic: false, camera: false }; }
+  } catch {
+    // Plugin indisponível/rejeitou (APK antigo): NÃO dizer "microfone
+    // bloqueado" — a permissão pode estar ativa nas definições.
+    // Devolver null faz o getUserMedia tentar a sério.
+    return null;
+  }
 }
