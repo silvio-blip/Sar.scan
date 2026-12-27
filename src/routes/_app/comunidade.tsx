@@ -134,6 +134,9 @@ function ComunidadePage() {
       if (next.visibility !== prev.visibility) {
         void updateCommunityProfile(myId, { visibility: next.visibility }).catch(() => undefined);
       }
+      if (next.locationMode !== prev.locationMode) {
+        void updateCommunityProfile(myId, { locationMode: next.locationMode }).catch(() => undefined);
+      }
     },
     [myId],
   );
@@ -164,6 +167,7 @@ function ComunidadePage() {
           trackingConsent: cp.trackingConsent,
           publicProfile: cp.profilePrivacy === "public",
           visibility: cp.visibility,
+          locationMode: cp.locationMode,
         }));
       })
       .catch(() => undefined);

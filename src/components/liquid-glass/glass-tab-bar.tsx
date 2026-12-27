@@ -90,10 +90,17 @@ export function GlassTabBar<T extends string>({
   const countRef = useRef(items.length)
   countRef.current = items.length
 
+  const resyncTimer = useRef(0)
+  const springToRef = useRef<(target: number, liftTarget?: number) => void>(() => undefined)
   const choose = useCallback(
     (next: T) => {
       if (value === undefined) setOwn(next)
       if (next !== chosen) onValueChange?.(next)
+      // Controlado: se o pai não aceitar a troca (ex.: toque suprimido
+      // ao entrar na Comunidade — Busca tocada mas secção fica Mapa),
+      // a lente volta sozinha à secção REAL em vez de ficar na tocada.
+      window.clearTimeout(resyncTimer.current)
+      resyncTimer.current = window.setTimeout(() => springToRef.current(indexRef.current), 450)
     },
     [value, chosen, onValueChange],
   )
@@ -165,6 +172,7 @@ export function GlassTabBar<T extends string>({
     [paint],
   )
 
+  springToRef.current = springTo
   // Follow the chosen tab (click, keyboard, route change) and resizes.
   useEffect(() => {
     springTo(index)

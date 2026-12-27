@@ -67,6 +67,9 @@ export interface PrivacySettings {
   /** Perfil público (só durante a atividade) ou privado (só autorizados). Default: privado. */
   publicProfile: boolean;
   visibility: VisibilityMode;
+  /** Precisão para quem me vê: exata (amigos autorizados) ou aproximada
+   *  (deslocada 60–100 m). Estranhos: aproximada sempre. */
+  locationMode: "exact" | "approx";
   safeZones: SafeZone[];
 }
 
@@ -74,6 +77,7 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
   trackingConsent: false,
   publicProfile: false,
   visibility: "friends",
+  locationMode: "approx",
   safeZones: [],
 };
 
@@ -928,6 +932,7 @@ export function CommunityMap(props: CommunityMapProps) {
           speedMps: p?.speed ?? 0,
           status: st.running ? "running" : "idle",
           visibility: hide ? "invisible" : st.privacy.visibility,
+          locationMode: st.privacy.locationMode,
         } as Parameters<typeof publishPresence>[1]);
         publishedVisibleRef.current = !hide;
       } catch {
@@ -943,7 +948,7 @@ export function CommunityMap(props: CommunityMapProps) {
     void publish();
     const id = setInterval(() => { if (!document.hidden) void publish(); }, 5000);
     return () => clearInterval(id);
-  }, [publish, privacy.trackingConsent, privacy.visibility, activity, running, inSafeZone]);
+  }, [publish, privacy.trackingConsent, privacy.visibility, privacy.locationMode, activity, running, inSafeZone]);
 
   // Ao sair da página, sair do mapa.
   useEffect(() => {
@@ -1700,9 +1705,9 @@ export function CommunityMap(props: CommunityMapProps) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-bold text-black">{selected.name}</p>
                   <p className="text-sm text-black/55">
-                    {selected.status === "running" ? "A correr" : "Parado(a)"} · {fmtDistance(selected.distanceM)}
+                    {selected.status === "running" ? "A correr" : "Parado(a)"} · {selected.approx ? "≈ " : ""}{fmtDistance(selected.distanceM)}
                     {fmtPace(selected.speedMps) ? ` · ${fmtPace(selected.speedMps)}` : ""}
-                    {selected.approx ? " · posição aproximada (60–100 m)" : " · posição exata (corrida aceite)"}
+                    {selected.approx ? " · posição aproximada (60–100 m)" : " · posição exata"}
                   </p>
                 </div>
                 <button
@@ -1737,22 +1742,32 @@ export function CommunityMap(props: CommunityMapProps) {
           dragElastic={{ top: 0, bottom: 0.6 }}
           onDragEnd={(_, info) => { if (info.offset.y > 56 || info.velocity.y > 420) setControlsOpen(false); }}
           initial={false}
+          // SÓ abre/fecha à mão (Zerox): alvo único por estado, sem
+          // keyframes — antes, cada atualização de pessoas mudava
+          // runCardH e a animação de keyframes REINICIAVA desde grande
+          // (modal a piscar/abrir sozinho quando um amigo começava).
+          // 2 tempos mantidos via delays por propriedade: abrir =
+          // largura primeiro, altura depois; fechar = reverse exato.
           animate={controlsOpen ? {
-            // Abrir em 2 tempos (Zerox): 1) expande a largura esquerda→direita
-            // até ao tamanho normal, 2) só depois sobe/cresce em altura.
-            width: [activity ? "min(340px, calc(100% - 24px))" : "min(240px, calc(100% - 24px))", "calc(100% - 24px)", "calc(100% - 24px)"],
-            height: [48, 48, runCardH],
-            borderRadius: [999, 28, 24],
-            backgroundColor: ["rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)"],
+            width: "calc(100% - 24px)",
+            height: runCardH,
+            borderRadius: 24,
+            backgroundColor: "rgba(255,255,255,0.97)",
           } : {
-            // Fechar = reverse exato: 1) desce/encolhe a altura,
-            // 2) diminui a largura até encaixar no botãozinho.
-            width: ["calc(100% - 24px)", "calc(100% - 24px)", activity ? "min(340px, calc(100% - 24px))" : "min(240px, calc(100% - 24px))"],
-            height: [runCardH, 48, 48],
-            borderRadius: [24, 28, 999],
-            backgroundColor: ["rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)", "rgba(255,255,255,0.97)"],
+            width: activity ? "min(340px, calc(100% - 24px))" : "min(240px, calc(100% - 24px))",
+            height: 48,
+            borderRadius: 999,
+            backgroundColor: "rgba(255,255,255,0.97)",
           }}
-          transition={{ duration: 0.62, times: [0, 0.46, 1], ease: [0.32, 0.72, 0.24, 1] }}
+          transition={controlsOpen ? {
+            width: { duration: 0.29, ease: [0.32, 0.72, 0.24, 1] },
+            height: { duration: 0.34, delay: 0.28, ease: [0.32, 0.72, 0.24, 1] },
+            borderRadius: { duration: 0.62, ease: [0.32, 0.72, 0.24, 1] },
+          } : {
+            height: { duration: 0.29, ease: [0.32, 0.72, 0.24, 1] },
+            width: { duration: 0.34, delay: 0.28, ease: [0.32, 0.72, 0.24, 1] },
+            borderRadius: { duration: 0.62, ease: [0.32, 0.72, 0.24, 1] },
+          }}
           style={{ bottom: navClear, x: "-50%" }}
           className="absolute left-1/2 z-30 overflow-hidden shadow-[0_18px_44px_rgba(0,0,0,0.3)]"
         >
@@ -1838,7 +1853,7 @@ export function CommunityMap(props: CommunityMapProps) {
                         {person.avatarUrl ? <img src={person.avatarUrl} alt="" className="h-full w-full object-cover" /> : initials(person.name)}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-sm font-semibold text-black">{person.name}{person.isFriend ? " · amigo" : ""}</span>
-                      <span className="shrink-0 text-xs font-semibold text-black/50">{person.status === "running" ? "A correr" : "Parado"} · {fmtDistance(person.distanceM)}</span>
+                      <span className="shrink-0 text-xs font-semibold text-black/50">{person.status === "running" ? "A correr" : "Parado"} · {person.approx ? "≈ " : ""}{fmtDistance(person.distanceM)}</span>
                     </button>
                   </li>
                 ))}

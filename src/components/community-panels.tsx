@@ -173,8 +173,8 @@ export function ServerCard({ onRetry, detail, sessionExpired }: {
   );
 }
 
-/** Perfil do utilizador (clicar na foto/nome): ver, mensagem, ligar
- *  voz/vídeo, bloquear/desbloquear, denunciar. Design limpo Sar Scan. */
+/** Perfil do utilizador (clicar na foto/nome): ver, mensagem, chamada
+ *  (sem vídeo — Zerox), bloquear/desbloquear, denunciar com motivo. */
 export function ProfileSheet({
   person,
   isFriend,
@@ -193,9 +193,46 @@ export function ProfileSheet({
   onMessage?: (p: Person) => void;
   onCall?: (p: Person, video?: boolean) => void;
   onToggleBlock: (p: Person, blocked: boolean) => void;
-  onReport: (p: Person) => void;
+  onReport: (p: Person, reason: string) => void;
   onRemoveFriend?: (p: Person) => void;
 }) {
+  // Denunciar pede o motivo primeiro (Zerox): formulário dentro da
+  // própria folha, enviar só com motivo escrito.
+  const [reporting, setReporting] = useState(false);
+  const [reportReason, setReportReason] = useState("");
+  if (reporting) {
+    return (
+      <Sheet onClose={onClose}>
+        <p className="text-lg font-bold text-black">Denunciar {person.name}</p>
+        <p className="mt-1 text-sm leading-snug text-black/60">
+          Diz o motivo da denúncia. A equipa Sar Scan vai rever esta conta e a pessoa não sabe que denunciaste.
+        </p>
+        <textarea
+          value={reportReason}
+          onChange={(e) => setReportReason(e.target.value)}
+          rows={4}
+          autoFocus
+          placeholder="Motivo da denúncia…"
+          className="mt-3 w-full resize-none rounded-3xl bg-black/[0.04] px-4 py-3 text-black outline-none placeholder:text-black/40"
+        />
+        <div className="mt-3 flex gap-2">
+          <button
+            onClick={() => setReporting(false)}
+            className="pressable flex-1 rounded-full bg-black/[0.06] py-3 font-semibold text-black"
+          >
+            Cancelar
+          </button>
+          <button
+            disabled={!reportReason.trim()}
+            onClick={() => onReport(person, reportReason.trim())}
+            className="pressable flex-1 rounded-full bg-black py-3 font-bold text-white disabled:opacity-35"
+          >
+            Enviar denúncia
+          </button>
+        </div>
+      </Sheet>
+    );
+  }
   return (
     <Sheet onClose={onClose}>
       <div className="flex flex-col items-center text-center">
@@ -207,7 +244,7 @@ export function ProfileSheet({
           {isBlocked ? "Bloqueado por ti" : isFriend ? "Amigo · Comunidade Sar Scan" : "Comunidade Sar Scan"}
         </p>
       </div>
-      <div className="mt-5 grid grid-cols-3 gap-2">
+      <div className="mt-5 grid grid-cols-2 gap-2">
         <button
           onClick={() => { onClose(); onMessage?.(person); }}
           disabled={!isFriend || isBlocked}
@@ -220,14 +257,7 @@ export function ProfileSheet({
           disabled={!isFriend || isBlocked}
           className="pressable flex flex-col items-center gap-1.5 rounded-3xl bg-black/[0.05] py-3.5 text-sm font-bold text-black disabled:opacity-35"
         >
-          <Phone className="size-5" strokeWidth={1.6} /> Voz
-        </button>
-        <button
-          onClick={() => { onClose(); onCall?.(person, true); }}
-          disabled={!isFriend || isBlocked}
-          className="pressable flex flex-col items-center gap-1.5 rounded-3xl bg-black/[0.05] py-3.5 text-sm font-bold text-black disabled:opacity-35"
-        >
-          <Video className="size-5" strokeWidth={1.6} /> Vídeo
+          <Phone className="size-5" strokeWidth={1.6} /> Chamada
         </button>
       </div>
       <div className="mt-2 space-y-2">
@@ -248,7 +278,7 @@ export function ProfileSheet({
           {isBlocked ? `Desbloquear ${person.name.split(" ")[0]}` : `Bloquear ${person.name.split(" ")[0]}`}
         </button>
         <button
-          onClick={() => onReport(person)}
+          onClick={() => setReporting(true)}
           className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.05] py-3 font-semibold text-black"
         >
           <Flag className="size-4.5" strokeWidth={1.7} /> Denunciar
@@ -311,7 +341,7 @@ export function FriendsPanel({
   const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState(false);
-  const [confirm, setConfirm] = useState<{ kind: "block" | "report"; person: Person } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: "block"; person: Person } | null>(null);
   const [blocked, setBlocked] = useState<Person[]>([]);
   const [suggestions, setSuggestions] = useState<Person[]>([]);
   const [requestsOpen, setRequestsOpen] = useState(false);
@@ -616,9 +646,9 @@ export function FriendsPanel({
               if (isBlocked) void act(() => unblockUser(myId, person.id), `${person.name} desbloqueado.`);
               else setConfirm({ kind: "block", person });
             }}
-            onReport={(person) => {
+            onReport={(person, reason) => {
               setProfileOf(null);
-              setConfirm({ kind: "report", person });
+              void act(() => reportUser(myId, person.id, reason), "Denúncia enviada. Obrigado.");
             }}
           />
         )}
@@ -627,13 +657,9 @@ export function FriendsPanel({
       <AnimatePresence>
         {confirm && (
           <Sheet onClose={() => setConfirm(null)}>
-            <p className="text-lg font-bold text-black">
-              {confirm.kind === "block" ? `Bloquear ${confirm.person.name}?` : `Denunciar ${confirm.person.name}?`}
-            </p>
+            <p className="text-lg font-bold text-black">Bloquear {confirm.person.name}?</p>
             <p className="mt-1 text-sm leading-snug text-black/60">
-              {confirm.kind === "block"
-                ? "Deixa de te ver no mapa, de te enviar mensagens e de te ligar. Podes desbloquear depois."
-                : "A equipa Sar Scan vai rever esta conta. A pessoa não sabe que denunciaste."}
+              Deixa de te ver no mapa, de te enviar mensagens e de te ligar. Podes desbloquear depois.
             </p>
             <div className="mt-4 flex gap-2">
               <button
@@ -644,19 +670,13 @@ export function FriendsPanel({
               </button>
               <button
                 onClick={() => {
-                  const { kind, person } = confirm;
+                  const { person } = confirm;
                   setConfirm(null);
-                  void act(
-                    () =>
-                      kind === "block"
-                        ? blockUser(myId, person.id)
-                        : reportUser(myId, person.id, "Denúncia a partir da Comunidade"),
-                    kind === "block" ? `${person.name} bloqueado.` : "Denúncia enviada. Obrigado.",
-                  );
+                  void act(() => blockUser(myId, person.id), `${person.name} bloqueado.`);
                 }}
                 className="pressable flex-1 rounded-full bg-black py-3 font-bold text-white"
               >
-                {confirm.kind === "block" ? "Bloquear" : "Denunciar"}
+                Bloquear
               </button>
             </div>
           </Sheet>
@@ -1082,9 +1102,9 @@ export function MessagesPanel({
                   .then(() => toast.success(`${person.name} removido dos amigos.`))
                   .catch(() => toast.error("Não deu agora. Tenta outra vez."));
               }}
-              onReport={(person) => {
+              onReport={(person, reason) => {
                 setProfileOf(null);
-                void reportUser(myId, person.id, "Denúncia a partir das mensagens")
+                void reportUser(myId, person.id, reason)
                   .then(() => toast.success("Denúncia enviada. Obrigado."))
                   .catch(() => toast.error("Não deu agora. Tenta outra vez."));
               }}
@@ -1288,9 +1308,9 @@ export function MessagesPanel({
                 .then(() => toast.success(`${person.name} removido dos amigos.`))
                 .catch(() => toast.error("Não deu agora. Tenta outra vez."));
             }}
-            onReport={(person) => {
+            onReport={(person, reason) => {
               setProfileOf(null);
-              void reportUser(myId, person.id, "Denúncia a partir da conversa")
+              void reportUser(myId, person.id, reason)
                 .then(() => toast.success("Denúncia enviada. Obrigado."))
                 .catch(() => toast.error("Não deu agora. Tenta outra vez."));
             }}
@@ -1971,7 +1991,7 @@ export function PrivacyModal({
 
   const visibilityOptions: { id: VisibilityMode; label: string; hint: string }[] = [
     { id: "invisible", label: "Invisível", hint: "Ninguém te vê, mesmo durante a atividade." },
-    { id: "friends", label: "Só amigos", hint: "Posição exata só para amigos autorizados." },
+    { id: "friends", label: "Só amigos", hint: "Só amigos autorizados te veem no mapa." },
     { id: "nearby", label: "Quem está perto", hint: "Estranhos veem só uma posição aproximada." },
     { id: "running", label: "Quem está a correr", hint: "Só apareces para quem também está em atividade." },
   ];
@@ -2030,6 +2050,37 @@ export function PrivacyModal({
               </span>
             </span>
             {privacy.visibility === o.id && <Check className="size-5 shrink-0 text-[#4ade80]" strokeWidth={2} />}
+          </button>
+        ))}
+      </div>
+      <h3 className="section-label mb-2 mt-5">Precisão da minha localização</h3>
+      <div className="space-y-1.5">
+        {([
+          {
+            id: "exact" as const,
+            label: "Localização exata",
+            hint: "Amigos autorizados veem o sítio exato onde estás. Estranhos veem sempre aproximada.",
+          },
+          {
+            id: "approx" as const,
+            label: "Localização aproximada",
+            hint: "Todos veem só a zona onde estás, deslocada cerca de 60 a 100 m do sítio real.",
+          },
+        ]).map((o) => (
+          <button
+            key={o.id}
+            onClick={() => set({ locationMode: o.id })}
+            className={`pressable flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left ${
+              privacy.locationMode === o.id ? "bg-black text-white" : "bg-black/[0.04] text-black"
+            }`}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">{o.label}</span>
+              <span className={`block text-xs ${privacy.locationMode === o.id ? "text-white/60" : "text-black/50"}`}>
+                {o.hint}
+              </span>
+            </span>
+            {privacy.locationMode === o.id && <Check className="size-5 shrink-0 text-[#4ade80]" strokeWidth={2} />}
           </button>
         ))}
       </div>

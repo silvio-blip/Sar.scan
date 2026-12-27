@@ -1436,13 +1436,13 @@ export async function publishPresence(
     effectiveVisibility = "friends";
   }
 
-  // Modo aproximado: a exata nunca chega ao servidor. Modo exato: o
-  // servidor guarda exata mas só a mostra a amigos autorizados/grupo;
-  // estranhos veem sempre aproximada (get_nearby_presence).
-  const coords =
-    (input.locationMode ?? "approx") === "exact"
-      ? { lat: input.lat, lng: input.lng }
-      : approxCoord(input.lat, input.lng);
+  // A exata vai ao servidor (presença expira em 60 s) mas NUNCA é
+  // exposta sem autorização: RLS da presence só deixa ler a linha a
+  // quem pode ver exata e get_nearby_presence devolve aproximada
+  // (desvio real de 80 m) a todos os outros. Antes, o modo aproximado
+  // arredondava para grelha de ~500 m no cliente: dois telemóveis no
+  // mesmo sítio apareciam a ~200 m um do outro (Zerox).
+  const coords = { lat: input.lat, lng: input.lng };
 
   const { data, error } = await db.rpc("publish_presence", {
     p_lat: coords.lat,

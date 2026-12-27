@@ -125,8 +125,13 @@ function AppLayout() {
   // Mensagens/Corridas/Voltar, sem barra superior na página. A secção
   // vive em ?seccao=; Voltar (canto direito) restaura os ícones da app.
   const isCommunity = loc.pathname.startsWith("/comunidade");
-  const communitySection =
+  const communitySectionRaw =
     ((loc.search as { seccao?: string } | undefined)?.seccao as string) || "mapa";
+  // Seletor sincronizado com a secção REAL da página: valor inválido/
+  // ausente = Mapa (igual ao validateSearch da rota), nunca outra aba.
+  const communitySection = ["mensagens", "amigos", "mapa", "corridas"].includes(communitySectionRaw)
+    ? communitySectionRaw
+    : "mapa";
   const isChatRoute = loc.pathname.startsWith("/chat");
   // Elástico tecido em TODAS as páginas, inicial/scanner e chat incluídos
   // (Zerox): puxar por cima de cards ou fora, no topo e no fim.
@@ -155,7 +160,7 @@ function AppLayout() {
   // as abas da app ANTES do click do mesmo toque — o click caía no 5.º
   // botão já transformado em /chat (Sar IA). Por isso: marcar no
   // pointerdown, navegar no pointerup e suprimir click/value-change do
-  // mesmo toque durante 900 ms.
+  // mesmo toque durante 400 ms.
   const casinhaDownRef = useRef(false);
   const suppressNavUntilRef = useRef(0);
   // Entrar na Comunidade = 2 cliques rápidos (Zerox); 1 clique avisa.
@@ -638,7 +643,7 @@ function AppLayout() {
               e.preventDefault(); e.stopPropagation();
               // Suprime o click/value-change deste toque (barra já com
               // abas da app: 5.º = /chat) — só o scanner passa.
-              suppressNavUntilRef.current = Date.now() + 900;
+              suppressNavUntilRef.current = Date.now() + 400;
               setOptimisticTab("/scanner");
               navigate({ to: "/scanner" });
             }
@@ -653,7 +658,7 @@ function AppLayout() {
             const wrap = navWrapRef.current;
             if (tabEl && wrap && [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement) === 4) {
               e.preventDefault(); e.stopPropagation();
-              suppressNavUntilRef.current = Date.now() + 900;
+              suppressNavUntilRef.current = Date.now() + 400;
               setOptimisticTab("/scanner");
               navigate({ to: "/scanner" });
             }
@@ -678,7 +683,7 @@ function AppLayout() {
               // nunca deixar esse toque abrir /chat nem outra aba.
               if (Date.now() < suppressNavUntilRef.current && to !== "/scanner") return;
               if (isCommunity) {
-                if (to === "voltar") { suppressNavUntilRef.current = Date.now() + 900; setOptimisticTab("/scanner"); startTransition(() => { navigate({ to: "/scanner" }); }); }
+                if (to === "voltar") { suppressNavUntilRef.current = Date.now() + 400; setOptimisticTab("/scanner"); startTransition(() => { navigate({ to: "/scanner" }); }); }
                 else if (to !== communitySection) startTransition(() => { navigate({ to: "/comunidade", search: { seccao: to as "mapa" | "amigos" | "mensagens" | "corridas" }, replace: true }); });
               } else if (to === "/comunidade") {
                 // 2 cliques rápidos para entrar (Zerox); 1 clique avisa.
@@ -691,8 +696,8 @@ function AppLayout() {
                 if (gate.firstAt && now - gate.firstAt < 900) {
                   gate.firstAt = 0;
                   // Click residual deste toque cairia na barra já
-                  // transformada (2.º = Amigos): suprimir 900 ms.
-                  suppressNavUntilRef.current = now + 900;
+                  // transformada (2.º = Amigos): suprimir 400 ms.
+                  suppressNavUntilRef.current = now + 400;
                   setOptimisticTab(to);
                   startTransition(() => { navigate({ to: "/comunidade" }); });
                 } else {
