@@ -19,7 +19,18 @@ public class CallForegroundService extends Service {
     String avatar = i != null ? i.getStringExtra("avatar") : null;
     // A tocar com a app já aberta: sem notificação/ring do sistema,
     // o ecrã de chamada dentro da app trata de tudo.
-    if (ringing && AppForeground.isVisible()) { stopRinging(); stopSelf(); return START_NOT_STICKY; }
+    if (ringing && AppForeground.isVisible()) {
+      // startForegroundService() obriga a startForeground() mesmo para
+      // parar já — sem isto o Android mata o processo
+      // (ForegroundServiceDidNotStartInTimeException, log 27/12 21:01).
+      try {
+        CallNotifications.channels(this);
+        startForeground(CallNotifications.ID_INCOMING,
+          CallNotifications.buildIncoming(this, title != null ? title : "Sar Scan", fromId, video, avatar));
+        stopForeground(true);
+      } catch (Throwable ignored) {}
+      stopRinging(); stopSelf(); return START_NOT_STICKY;
+    }
     CallNotifications.channels(this);
     Notification n = ringing
       ? CallNotifications.buildIncoming(this, title != null ? title : "Sar Scan", fromId, video, avatar)
@@ -67,6 +78,7 @@ public class CallForegroundService extends Service {
   }
   public void onDestroy() { stopRinging(); super.onDestroy(); }
   public static void start(Context c, String title, String fromId, boolean ringing, boolean video, boolean muted, String avatar) {
+    if (ringing && AppForeground.isVisible()) return; // app aberta: chamada dentro da app
     Intent i = new Intent(c, CallForegroundService.class);
     i.putExtra("title", title); i.putExtra("fromId", fromId);
     i.putExtra("ringing", ringing); i.putExtra("video", video); i.putExtra("muted", muted); i.putExtra("avatar", avatar);

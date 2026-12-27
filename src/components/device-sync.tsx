@@ -646,12 +646,19 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
       void getNativeDeviceCapabilities().then((c) => { if (alive && c) setCaps(c); });
     };
     check();
+    // Tempo real: o painel rápido do Android (onde ele desligou o NFC
+    // para testar) NÃO esconde a app — visibilitychange/focus nunca
+    // disparam ao voltar, e o aviso nunca aparecia. Verificar a cada
+    // 1,5s enquanto estiver na Comunidade: aviso aparece/desaparece
+    // conforme o NFC liga/desliga, sem sair e reentrar.
+    const poll = setInterval(check, 1500);
     const onVisible = () => { if (document.visibilityState === "visible") check(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", check);
     window.addEventListener("pageshow", check);
     return () => {
       alive = false;
+      clearInterval(poll);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", check);
       window.removeEventListener("pageshow", check);
@@ -773,9 +780,9 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
   const biometricMissing = caps?.biometricAvailable === false;
   return (
     <>
-      {!open && !capsDismissed && (nfcOff || nfcMissing || biometricMissing) && (
+      {(nfcOff || (!open && !capsDismissed && (nfcMissing || biometricMissing))) && (
         <div
-          className="fixed left-1/2 z-[80] flex w-[calc(100%-32px)] max-w-[440px] -translate-x-1/2 flex-col items-center gap-2"
+          className="fixed left-1/2 z-[96] flex w-[calc(100%-32px)] max-w-[440px] -translate-x-1/2 flex-col items-center gap-2"
           style={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }}
           data-no-sync-gesture
         >

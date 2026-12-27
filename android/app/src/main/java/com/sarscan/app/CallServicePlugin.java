@@ -110,6 +110,7 @@ public class CallServicePlugin extends Plugin {
           androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
           | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
         if (can != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
+          android.util.Log.w("SarScan", "canAuthenticate=" + can);
           finish.accept(false); return;
         }
         if (activePrompt != null) { try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {} }
@@ -125,10 +126,11 @@ public class CallServicePlugin extends Plugin {
           new androidx.biometric.BiometricPrompt.AuthenticationCallback() {
             @Override public void onAuthenticationSucceeded(
                 @androidx.annotation.NonNull androidx.biometric.BiometricPrompt.AuthenticationResult result) {
-              JSObject r = new JSObject(); r.put("ok", true); call.resolve(r);
+              finish.accept(true);
             }
             @Override public void onAuthenticationError(int code, @androidx.annotation.NonNull CharSequence msg) {
-              JSObject r = new JSObject(); r.put("ok", false); r.put("error", String.valueOf(msg)); call.resolve(r);
+              android.util.Log.w("SarScan", "BiometricPrompt erro " + code + ": " + msg);
+              finish.accept(false);
             }
           });
         androidx.biometric.BiometricPrompt.PromptInfo info =
@@ -140,7 +142,18 @@ public class CallServicePlugin extends Plugin {
               | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
             .build();
         activePrompt = prompt;
-        prompt.authenticate(info);
+        // Só mostrar com a janela focada/resumed: authenticate() durante
+        // a transição da folha ou com painel rápido por cima pode nunca
+        // aparecer e a promise ficar pendurada. post() na decorView
+        // corre quando a janela está pronta a desenhar.
+        activity.getWindow().getDecorView().post(() -> {
+          if (done.get()) return;
+          try { prompt.authenticate(info); }
+          catch (Throwable e) {
+            android.util.Log.w("SarScan", "BiometricPrompt falhou: " + e);
+            finish.accept(false);
+          }
+        });
       } catch (Throwable e) {
         // Fallback: intent do Keyguard (dispositivo sem biometria).
         try {
@@ -213,6 +226,7 @@ public class CallServicePlugin extends Plugin {
   }
   /** Este dispositivo passa a emitir o código de sync por NFC (HCE). */
   private volatile boolean readerWanted = false;
+  private volatile boolean readerEnabled = false;
   /** Sem setPreferredService o Android pode entregar o toque NFC a
    * outra app/serviço (pagamentos) e o nosso HCE nunca é chamado —
    * era uma causa de aproximar e nada acontecer. Com a app em
@@ -245,6 +259,10 @@ public class CallServicePlugin extends Plugin {
   }
   private PluginCall nfcCall;
   private void disableReaderSafe() {
+    // Desligar sem ter ligado: "Reader mode Binder was never registered"
+    // (log do dispositivo 27/12 22:59) — só desligar se estiver ligado.
+    if (!readerEnabled) return;
+    readerEnabled = false;
     try {
       android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
       android.app.Activity activity = getActivity();
@@ -275,7 +293,7 @@ public class CallServicePlugin extends Plugin {
     call.resolve();
   }
   private void enableReader(android.nfc.NfcAdapter adapter, android.app.Activity activity) {
-    activity.runOnUiThread(() -> adapter.enableReaderMode(activity, tag -> {
+    activity.runOnUiThread(() -> { readerEnabled = true; adapter.enableReaderMode(activity, tag -> {
       try {
         android.nfc.tech.IsoDep iso = android.nfc.tech.IsoDep.get(tag);
         if (iso == null) return;
@@ -299,7 +317,7 @@ public class CallServicePlugin extends Plugin {
       } catch (Exception ignored) {}
     }, android.nfc.NfcAdapter.FLAG_READER_NFC_A | android.nfc.NfcAdapter.FLAG_READER_NFC_B
         | android.nfc.NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
-        | android.nfc.NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS, null));
+        | android.nfc.NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS, null); });
   }
   @PluginMethod public void nfcStop(PluginCall call) {
     SarNfcService.payload = null;
