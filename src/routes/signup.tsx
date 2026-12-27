@@ -153,7 +153,7 @@ function SignupPage() {
             transition={{ duration: 0.222, ease: [0.22, 1, 0.36, 1] }}
             className="mb-4 flex justify-center"
           >
-            <SarLogoMark className="size-14" />
+            <SarLogoMark className="size-[clamp(2.5rem,12vw,3.5rem)]" />
           </motion.div>
           <h1
             aria-label="Sar Scan"

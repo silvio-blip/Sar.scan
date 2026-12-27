@@ -74,11 +74,11 @@ if __name__ == "__main__":
     R = Path(__file__).resolve().parent.parent
     res = R / "android/app/src/main/res"; pub = R / "public/assets"
     for nome, f in {"mdpi":1,"hdpi":1.5,"xhdpi":2,"xxhdpi":3,"xxxhdpi":4}.items():
-        gerar_icone_png(res/f"drawable-{nome}/ic_launcher_foreground.png", round(108*f), 0.84, False)
-        gerar_icone_png(res/f"mipmap-{nome}/ic_launcher.png", round(48*f), 0.92, True)
-        gerar_icone_png(res/f"mipmap-{nome}/ic_launcher_round.png", round(48*f), 0.80, True, True)
-    gerar_icone_png(pub/"icon-192.png",192,0.92,True)
-    gerar_icone_png(pub/"icon-512.png",512,0.92,True)
-    gerar_icone_png(pub/"icon-maskable-512.png",512,0.62,True)
-    gerar_icone_png(pub/"apple-touch-icon.png",180,0.92,True)
+        gerar_icone_png(res/f"drawable-{nome}/ic_launcher_foreground.png", round(108*f), 0.62, False)
+        gerar_icone_png(res/f"mipmap-{nome}/ic_launcher.png", round(48*f), 0.72, True)
+        gerar_icone_png(res/f"mipmap-{nome}/ic_launcher_round.png", round(48*f), 0.62, True, True)
+    gerar_icone_png(pub/"icon-192.png",192,0.72,True)
+    gerar_icone_png(pub/"icon-512.png",512,0.72,True)
+    gerar_icone_png(pub/"icon-maskable-512.png",512,0.55,True)
+    gerar_icone_png(pub/"apple-touch-icon.png",180,0.72,True)
     print("Icones PNG gerados da logo Sar Scan exata.")

@@ -72,14 +72,14 @@ export function SarLogo({
   className?: string;
 }) {
   const sizes = {
-    sm: "text-2xl",
-    md: "text-4xl",
-    lg: "text-5xl",
+    sm: "text-[clamp(1.25rem,6vw,1.5rem)]",
+    md: "text-[clamp(1.75rem,8vw,2.25rem)]",
+    lg: "text-[clamp(2.25rem,10vw,3rem)]",
   };
   const markSizes = {
-    sm: "size-9",
-    md: "size-12",
-    lg: "size-16",
+    sm: "size-[clamp(1.75rem,8vw,2.25rem)]",
+    md: "size-[clamp(2.25rem,10vw,3rem)]",
+    lg: "size-[clamp(2.75rem,13vw,4rem)]",
   };
 
   return (
