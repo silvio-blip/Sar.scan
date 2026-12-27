@@ -51,26 +51,44 @@ export type { LocalConversationMeta, LocalMessage, SafeZone };
 // As tabelas da Comunidade ainda não estão nos tipos gerados da BD;
 // cliente sem genéricos + mapeamento manual das linhas.
 const db = supabase as unknown as SupabaseClient;
-/** Sessão expirada num dispositivo (outro aparelho/browser há horas
- * fechado) fazia Amigos dar "Comunidade ainda a ativar" e Mensagens
- * erro, enquanto noutro dispositivo estava tudo bem. Em erro,
- * refrescar a sessão UMA vez e repetir antes de mostrar erro. */
-async function withSessionRetry<T>(fn: () => Promise<T>): Promise<T> {
-  // Sessão perto de expirar/expirada neste dispositivo: refrescar ANTES
-  // da query (token expirado = 401 = painel inteiro em erro, mesmo com
-  // a BD saudável e outro dispositivo a funcionar).
+/** Sessão expirada num dispositivo fazia Amigos dar "Comunidade ainda
+ * a ativar" escondendo o erro real. Agora: refresh antes, retry, e se a
+ * sessão morreu mesmo -> SessionExpiredError (cartão "Entrar outra vez"),
+ * nunca o cartão genérico. */
+export class SessionExpiredError extends Error {
+  constructor() { super("Sessão expirada neste dispositivo."); this.name = "SessionExpiredError"; }
+}
+export const isSessionExpired = (e: unknown) => e instanceof SessionExpiredError;
+/** Erro real legível (código + mensagem) para diagnóstico no cartão. */
+export function describeCommunityError(e: unknown): string {
+  if (isSessionExpired(e)) return "sessão expirada";
+  const r = (e && typeof e === "object" ? e : {}) as Record<string, unknown>;
+  const code = r.code ?? r.status ?? r.name;
+  const msg = r.message ?? (e instanceof Error ? e.message : String(e ?? ""));
+  return [code, msg].filter(Boolean).join(" · ").slice(0, 220) || "erro desconhecido";
+}
+const isAuthError = (e: unknown) => {
+  const r = (e && typeof e === "object" ? e : {}) as Record<string, unknown>;
+  return r.status === 401 || r.code === "PGRST301" || /jwt|token.*expir|not authenticated/i.test(String(r.message ?? ""));
+};
+async function freshSession(): Promise<boolean> {
   try {
     const { data } = await supabase.auth.getSession();
     const exp = data.session?.expires_at;
-    if (!data.session || (exp && exp * 1000 < Date.now() + 60_000)) {
-      await supabase.auth.refreshSession().catch(() => null);
-    }
-  } catch { /* a query abaixo decide */ }
+    if (data.session && !(exp && exp * 1000 < Date.now() + 60_000)) return true;
+    const { data: r, error } = await supabase.auth.refreshSession();
+    return !error && !!r.session;
+  } catch { return false; }
+}
+async function withSessionRetry<T>(fn: () => Promise<T>): Promise<T> {
+  if (!(await freshSession())) throw new SessionExpiredError();
   let last: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try { return await fn(); } catch (e) {
       last = e;
-      if (attempt === 0) await supabase.auth.refreshSession().catch(() => null);
+      if (isAuthError(e)) {
+        if (!(await freshSession())) throw new SessionExpiredError();
+      } else if (attempt === 0) await freshSession();
       if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
     }
   }

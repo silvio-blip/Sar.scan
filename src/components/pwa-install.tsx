@@ -12,10 +12,28 @@ export function PwaInstall() {
     try { return Date.now() - Number(localStorage.getItem("sar-pwa-dismissed") || 0) < 14 * 864e5; } catch { return false; }
   });
   React.useEffect(() => {
+    // SW regista SEMPRE (também standalone/APK): é ele que tira o
+    // telemóvel de bundle/estado velho. Update + reload único quando
+    // um SW novo assume o controlo (nunca em loop, nunca 1ª instalação).
+    if ("serviceWorker" in navigator && import.meta.env.PROD) {
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.register("/sw.js").then((reg) => {
+        void reg.update().catch(() => {});
+        const check = () => { if (!document.hidden) void reg.update().catch(() => {}); };
+        document.addEventListener("visibilitychange", check);
+      }).catch(() => {});
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (!hadController) return;
+        try {
+          if (sessionStorage.getItem("sar-sw-reloaded")) return;
+          sessionStorage.setItem("sar-sw-reloaded", "1");
+        } catch { /* sem storage: reload na mesma, uma vez por troca */ }
+        window.location.reload();
+      });
+    }
     const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone;
     const capacitor = !!(window as unknown as { Capacitor?: unknown }).Capacitor;
     if (standalone || capacitor) { setHidden(true); return; }
-    if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("/sw.js").catch(() => {});
     const onPrompt = (e: Event) => { e.preventDefault(); setDeferred(e as BIPEvent); };
     window.addEventListener("beforeinstallprompt", onPrompt);
     const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);

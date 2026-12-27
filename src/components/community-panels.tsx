@@ -63,6 +63,8 @@ import {
   sendFriendRequest,
   sendMessage,
   shareMeal,
+  describeCommunityError,
+  isSessionExpired,
   subscribeInbox,
   subscribeTombstones,
   unblockUser,
@@ -130,22 +132,32 @@ export function EmptyCard({ title, text }: { title: string; text: string }) {
   );
 }
 
-export function ServerCard({ onRetry }: { onRetry: () => void }) {
+export function ServerCard({ onRetry, detail, sessionExpired }: {
+  onRetry: () => void; detail?: string | null; sessionExpired?: boolean;
+}) {
   return (
     <div className="glass-card px-5 py-8 text-center">
       <span className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-black text-[#4ade80]">
         <ShieldCheck className="size-6" strokeWidth={1.5} />
       </span>
-      <p className="font-bold text-black">Comunidade ainda a ativar</p>
+      <p className="font-bold text-black">{sessionExpired ? "Sessão expirada" : "Comunidade ainda a ativar"}</p>
       <p className="mx-auto mt-1 max-w-[300px] text-sm leading-snug text-black/55">
-        O servidor da comunidade ainda não respondeu. Nada se perdeu — tenta outra vez daqui a pouco.
+        {sessionExpired
+          ? "A tua sessão neste dispositivo terminou. Entra outra vez para voltar à Comunidade — nada se perdeu."
+          : "O servidor da comunidade ainda não respondeu. Nada se perdeu — tenta outra vez daqui a pouco."}
       </p>
-      <button
-        onClick={onRetry}
-        className="pressable mt-4 rounded-full bg-black px-5 py-2.5 font-bold text-white"
-      >
-        Tentar outra vez
-      </button>
+      {detail && <p className="mx-auto mt-2 max-w-[320px] break-words text-[11px] leading-snug text-black/35">{detail}</p>}
+      {sessionExpired ? (
+        <button onClick={() => { window.location.href = "/login"; }}
+          className="pressable mt-4 rounded-full bg-black px-5 py-2.5 font-bold text-white">
+          Entrar outra vez
+        </button>
+      ) : (
+        <button onClick={onRetry}
+          className="pressable mt-4 rounded-full bg-black px-5 py-2.5 font-bold text-white">
+          Tentar outra vez
+        </button>
+      )}
     </div>
   );
 }
@@ -273,7 +285,7 @@ export function FriendsPanel({
   const [friends, setFriends] = useState<Person[]>([]);
   const [incoming, setIncoming] = useState<{ entry: FriendEntry; person: Person }[]>([]);
   const [outgoingIds, setOutgoingIds] = useState<Set<string>>(new Set());
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<{ detail: string; session: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState(false);
@@ -298,10 +310,10 @@ export function FriendsPanel({
       void listBlocked(myId)
         .then((rows) => setBlocked(rows.map(toPerson).filter((p): p is Person => !!p && p.id !== myId)))
         .catch(() => undefined);
-      setError(false);
+      setError(null);
     } catch (e) {
       console.warn("[Comunidade] Amigos falhou:", e);
-      setError(true);
+      setError({ detail: describeCommunityError(e), session: isSessionExpired(e) });
     } finally {
       setLoading(false);
     }
@@ -369,7 +381,7 @@ export function FriendsPanel({
     }
   };
 
-  if (error && !loading) return <ServerCard onRetry={() => void load()} />;
+  if (error && !loading) return <ServerCard detail={error.detail} sessionExpired={error.session} onRetry={() => { setError(null); setLoading(true); void load(); }} />;
 
   return (
     <div className="space-y-5">
@@ -701,7 +713,7 @@ export function MessagesPanel({
   const [msgs, setMsgs] = useState<LocalMsg[]>([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<{ detail: string; session: boolean } | null>(null);
   const [menuFor, setMenuFor] = useState<LocalMsg | null>(null);
   const [summaries, setSummaries] = useState<ConversationSummary[]>([]);
   const [query, setQuery] = useState("");
@@ -765,7 +777,7 @@ export function MessagesPanel({
     async (p: Person) => {
       setActive(p);
       setMsgs([]);
-      setError(false);
+      setError(null);
       try {
         // NUNCA confiar no convId em cache sem verificar: cache velha
         // (outra conta no mesmo browser/conversa apagada) fazia o
@@ -783,8 +795,8 @@ export function MessagesPanel({
           await refreshMsgs(id);
           void markConversationRead(myId, id, Number.MAX_SAFE_INTEGER).catch(() => undefined);
         }
-      } catch {
-        setError(true);
+      } catch (e) {
+        setError({ detail: describeCommunityError(e), session: isSessionExpired(e) });
       }
     },
     [myId, refreshMsgs],
@@ -1114,7 +1126,7 @@ export function MessagesPanel({
       </header>
 
       {error ? (
-        <ServerCard onRetry={() => void open(active)} />
+        <ServerCard detail={error.detail} sessionExpired={error.session} onRetry={() => { setError(null); void open(active); }} />
       ) : (
         <>
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pb-3 pt-1">
@@ -1356,7 +1368,7 @@ export function RunsPanel({
   const [runs, setRuns] = useState<RunView[]>([]);
   const [bets, setBets] = useState<BetView[]>([]);
   const [wallet, setWallet] = useState<number | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<{ detail: string; session: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [joined, setJoined] = useState<Set<string>>(new Set());
   const [openRun, setOpenRun] = useState<string | null>(null);
@@ -1389,9 +1401,9 @@ export function RunsPanel({
       setMyStatus(Object.fromEntries(mine.map((m) => [m.runId, m.status])));
       setBets(betRows.map(toBet).filter((b): b is BetView => !!b));
       setWallet(w ? w.balance : null);
-      setError(false);
-    } catch {
-      setError(true);
+      setError(null);
+    } catch (e) {
+      setError({ detail: describeCommunityError(e), session: isSessionExpired(e) });
     } finally {
       setLoading(false);
     }
@@ -1512,7 +1524,7 @@ export function RunsPanel({
     }
   };
 
-  if (error && !loading) return <ServerCard onRetry={() => void load()} />;
+  if (error && !loading) return <ServerCard detail={error.detail} sessionExpired={error.session} onRetry={() => { setError(null); setLoading(true); void load(); }} />;
 
   const nextRun = runs.find((r) => r.startsAt && r.startsAt > Date.now()) ?? runs[0];
 
