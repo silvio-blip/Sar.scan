@@ -497,8 +497,15 @@ export function CommunityMap(props: CommunityMapProps) {
       // index.html — o worker morre, os tiles nunca processam e o evento
       // "load" nunca dispara. Importar o worker pelo Vite (?worker&url)
       // emite-o como asset real e setWorkerUrl aponta para ele.
-      const workerMod = await import("maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url");
+      const workerMod = await import("maplibre-gl/dist/maplibre-gl-csp-worker.js?worker&url");
       ml.setWorkerUrl(workerMod.default);
+      // Nascer só visível e com tamanho real (nunca escondido/zero):
+      // contentor sem tamanho = canvas sem tiles (fundo bege do Liberty).
+      for (let i = 0; i < 60 && !cancelled; i++) {
+        const el = mapContainerRef.current;
+        if (el && el.clientWidth > 0 && el.clientHeight > 0) break;
+        await new Promise((r) => requestAnimationFrame(r));
+      }
       if (cancelled || !mapContainerRef.current) return;
       mlRef.current = ml;
       const start = posRef.current ?? LISBON;
@@ -580,6 +587,7 @@ export function CommunityMap(props: CommunityMapProps) {
         setMapSlow(false);
         setRasterFallback(false); // vetorial no ecrã: ruas nítidas no zoom
         setMapReady(true); // gestos/marcadores já
+        map.resize();
       });
       // Estilo vetorial nem carrega em 7 s: raster interativo já.
       setTimeout(() => { if (!cancelled && map && !map.loaded()) switchToRasterStyle(); }, 7000);
@@ -1160,6 +1168,8 @@ export function CommunityMap(props: CommunityMapProps) {
           aria-label="Mapa 3D da comunidade"
         />
         <style>{`
+          .sar-community-map .maplibregl-ctrl-group,.sar-community-map .maplibregl-ctrl-zoom-in,.sar-community-map .maplibregl-ctrl-zoom-out,.sar-community-map .maplibregl-ctrl-compass,.sar-community-map .maplibregl-ctrl-geolocate{display:none!important}
+          .sar-community-map .maplibregl-ctrl-attrib{font-size:9px;opacity:.75}
           @media (max-width: 380px), (max-height: 660px) {
             .sar-community-map button { min-height: 36px; }
             .sar-community-map .size-10 { width: 2.25rem; height: 2.25rem; }
