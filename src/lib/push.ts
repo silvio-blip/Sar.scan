@@ -132,6 +132,12 @@ export async function registerPush(userId: string): Promise<boolean> {
         console.warn("[Push] Erro de registo FCM:", e),
       );
       await PushNotifications.addListener("pushNotificationReceived", (n) => {
+        // App aberta: chamada/call-ended são tratados direto dentro da
+        // app pelo CallContext (realtime) — sem banner/push duplicado.
+        if (n.data?.kind === "call" || n.data?.kind === "call-ended") return;
+        // Mensagem da conversa já aberta no ecrã: sem som nem banner.
+        if (n.data?.kind === "message" && n.data?.conversationId &&
+            new URLSearchParams(window.location.search).get("conversa") === n.data.conversationId) return;
         // App aberta: banner próprio animado (PushBanner), não o do sistema.
         window.dispatchEvent(
           new CustomEvent<PushPayload>("sar:push", {

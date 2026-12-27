@@ -80,6 +80,7 @@ public class CallNotifications {
     channels(c);
     Intent open = new Intent(c, MainActivity.class);
     open.putExtra("sar_action", "open_call");
+    open.putExtra("fromId", otherId);
     return new NotificationCompat.Builder(c, CH_ONGOING)
       .setSmallIcon(android.R.drawable.sym_call_outgoing)
       .setContentTitle(title)

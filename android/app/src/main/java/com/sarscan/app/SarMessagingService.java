@@ -44,6 +44,9 @@ public class SarMessagingService extends MessagingService {
     super.onMessageReceived(msg);
   }
   private boolean isForeground() {
+    // App aberta no ecrã: nada de push/ring do sistema, a chamada e a
+    // mensagem acontecem direto dentro da app (realtime/banner interno).
+    if (AppForeground.isVisible()) return true;
     try {
       ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
       for (ActivityManager.RunningAppProcessInfo p : am.getRunningAppProcesses()) {

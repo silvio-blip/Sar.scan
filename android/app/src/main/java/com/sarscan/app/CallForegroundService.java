@@ -16,6 +16,9 @@ public class CallForegroundService extends Service {
     boolean ringing = i != null && i.getBooleanExtra("ringing", false);
     boolean video = i != null && i.getBooleanExtra("video", false);
     boolean muted = i != null && i.getBooleanExtra("muted", false);
+    // A tocar com a app já aberta: sem notificação/ring do sistema,
+    // o ecrã de chamada dentro da app trata de tudo.
+    if (ringing && AppForeground.isVisible()) { stopRinging(); stopSelf(); return START_NOT_STICKY; }
     CallNotifications.channels(this);
     Notification n = ringing
       ? CallNotifications.buildIncoming(this, title != null ? title : "Sar Scan", fromId, video)

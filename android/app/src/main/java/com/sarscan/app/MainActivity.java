@@ -19,6 +19,16 @@ public class MainActivity extends BridgeActivity {
         handleNativeIntent(getIntent());
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        AppForeground.setVisible(true);
+    }
+
+    @Override protected void onStop() {
+        AppForeground.setVisible(false);
+        super.onStop();
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -49,7 +59,10 @@ public class MainActivity extends BridgeActivity {
                 a.put("conversationId", conversationId);
                 a.put("text", text.toString().trim());
             } else if ("open_call".equals(action)) {
-                a.put("type", "openUrl"); a.put("url", "/comunidade");
+                String fromId = intent.getStringExtra("fromId");
+                a.put("type", "openUrl");
+                a.put("url", fromId != null
+                    ? "/comunidade?seccao=mensagens&pessoa=" + fromId : "/comunidade");
             } else if ("open_url".equals(action)) {
                 a.put("type", "openUrl"); a.put("url", intent.getStringExtra("url"));
             } else return;

@@ -1099,14 +1099,28 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const inCall = status.type === "calling" || status.type === "ringing" || status.type === "connected";
     const plugin = nativeCallPlugin();
     let wake: { release: () => Promise<void> } | null = null;
+    // App aberta no ecrã: chamada direto dentro da app, SEM notificação/
+    // ring do sistema. O serviço nativo só entra com a app em segundo
+    // plano/fechada (a tocar ou em curso fora da app).
+    const syncNative = () => {
+      // A tocar/ligar com app aberta: sem serviço. Em curso: notificação
+      // ongoing com controlos (transforma-se ao atender, mesmo na app).
+      if (inCall && (document.visibilityState !== "visible" || status.type === "connected")) {
+        void plugin?.start?.({ title: otherUser?.nome || "Chamada Sar Scan", fromId: otherUser?.id, ringing: status.type === "ringing", video: callVideoRef.current, muted }).catch(() => undefined);
+      } else {
+        void plugin?.stop?.().catch(() => undefined);
+      }
+    };
+    syncNative();
+    document.addEventListener("visibilitychange", syncNative);
     if (inCall) {
-      void plugin?.start?.({ title: otherUser?.nome || "Chamada Sar Scan", fromId: otherUser?.id, ringing: status.type === "ringing", video: callVideoRef.current, muted }).catch(() => undefined);
       void (navigator as Navigator & { wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> } })
         .wakeLock?.request("screen").then((w) => { wake = w; }).catch(() => undefined);
-    } else {
-      void plugin?.stop?.().catch(() => undefined);
     }
-    return () => { void wake?.release().catch(() => undefined); };
+    return () => {
+      document.removeEventListener("visibilitychange", syncNative);
+      void wake?.release().catch(() => undefined);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status.type, muted]);
 
