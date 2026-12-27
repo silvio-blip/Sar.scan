@@ -404,7 +404,7 @@ export const translations = {
       rightsTitle: "Termos de Uso e Condições Gerais",
       privacyTitle: "Política de Privacidade e Proteção de Dados",
       backToProfile: "Voltar",
-      lastUpdated: "Última atualização: Setembro de 2026",
+      lastUpdated: "Última atualização: Dezembro de 2026",
       terms: {
         introTitle: "1. Aceitação dos Termos",
         introText:
@@ -432,7 +432,10 @@ export const translations = {
         storageTitle: "3. Armazenamento e Criptografia",
         storageText:
           "Seus dados são armazenados em servidores com criptografia de ponta a ponta (AES-256 e SSL/TLS) e protegidos por regras rigorosas de segurança.",
-        rightsTitle: "4. Seus Direitos de Privacidade (LGPD / GDPR)",
+        communityTitle: "4. Comunidade e Localização no Mapa (sem surpresas)",
+        communityText:
+          "A Comunidade só mostra a sua localização se você permitir e enquanto uma atividade estiver a decorrer; ao parar, sai do mapa de imediato. Quem o vê (amigos, pessoas perto ou quem corre) depende da visibilidade que você escolher, e zonas seguras escondem-no sempre. Por defeito ninguém vê a sua posição exata: amigos e pessoas públicas veem uma posição aproximada, deslocada cerca de 60 a 100 metros da real — perto, mas não o sítio exato. A posição exata só é partilhada, dos dois lados, com quem aceitar correr consigo na mesma corrida (ou se você ativar o modo exato para amigos), e só durante essa atividade. Perfis públicos podem receber pedidos de amizade e convites para correr; pode recusar, bloquear e denunciar. Mensagens são encriptadas de ponta a ponta e o conteúdo nunca é incluído nas notificações push, que só avisam que chegou uma mensagem, chamada ou convite. Pode desligar a localização e a visibilidade a qualquer momento nas definições de privacidade da Comunidade.",
+        rightsTitle: "5. Seus Direitos de Privacidade (LGPD / GDPR)",
         rightsText:
           "Você possui o direito inalienável de solicitar a qualquer momento o acesso, a correção, a exportação ou a exclusão definitiva e irreversível de todos os seus dados e histórico através da opção Excluir Conta no painel de perfil.",
         contactTitle: "5. Encarregado de Proteção de Dados",

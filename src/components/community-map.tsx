@@ -102,6 +102,8 @@ interface CommunityMapProps {
   onInviteRun: (p: MapPerson) => void;
   /** Expõe a posição atual (para "adicionar zona segura aqui"). */
   onPosition?: (pos: { lat: number; lng: number } | null) => void;
+  /** false = aba escondida mas mapa MANTIDO VIVO (pré-carregado, sem recarregar). */
+  active?: boolean;
 }
 
 const LISBON = { lat: 38.7223, lng: -9.1393 };
@@ -156,12 +158,10 @@ function initials(name: string) {
 function toMapPerson(raw: NearbyPerson, friendIds: Set<string>): MapPerson | null {
   if (!raw.userId || !Number.isFinite(raw.lat) || !Number.isFinite(raw.lng)) return null;
   const isFriend = friendIds.has(raw.userId);
-  const approx = raw.approx || !isFriend;
-  // Mesmo que o servidor mande exata a um estranho, a UI aproxima (~150 m).
-  const shown =
-    approx && !raw.approx
-      ? { lat: Math.round(raw.lat / 0.00135) * 0.00135, lng: Math.round(raw.lng / 0.0018) * 0.0018 }
-      : { lat: raw.lat, lng: raw.lng };
+  // Servidor decide: aproximada = desvio real de 60–100 m (perto, não
+  // exata, não longe); exata só corrida aceite em comum / modo exacto.
+  const approx = raw.approx;
+  const shown = { lat: raw.lat, lng: raw.lng };
   return {
     id: raw.userId,
     name: raw.displayName || "Atleta Sar Scan",
@@ -413,6 +413,8 @@ export function CommunityMap(props: CommunityMapProps) {
   const mapRef = useRef<MLMap | null>(null);
   const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [rendering, setRendering] = useState(true); // "A carregar mapa…" até idle
+  const active = props.active !== false;
   const [mapSlow, setMapSlow] = useState(false);
   const [rasterFallback, setRasterFallback] = useState(true); // ruas raster já, 3D substitui quando provar desenho
   const [controlsOpen, setControlsOpen] = useState(false);
@@ -655,6 +657,19 @@ export function CommunityMap(props: CommunityMapProps) {
       if (!map.loaded()) setMapSlow(true);
     }, 8000);
   }, []);
+
+  // Ao voltar à aba Mapa: mapa já vivo, só resize + carregando até renderizar.
+  useEffect(() => {
+    if (!active) return;
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    setRendering(true);
+    map.resize();
+    const done = () => setRendering(false);
+    map.once("idle", done);
+    const t = setTimeout(done, 2500);
+    return () => { clearTimeout(t); map.off("idle", done); };
+  }, [active, mapReady]);
 
   // Trava total dos gestos: nada sai do mapa para a aba/scroll da página.
   useEffect(() => {
@@ -1117,7 +1132,7 @@ export function CommunityMap(props: CommunityMapProps) {
   const rasterTop = `calc(50% - ${Math.round(((rfy - rty) + 2) * 256)}px)`;
   if (typeof document === "undefined") return null;
   return createPortal(
-    <div className="fixed inset-0 z-30 bg-[#d9e2cb]">
+    <div className="sar-community-map fixed inset-0 z-30 bg-[#d9e2cb]" style={{ display: active ? undefined : "none" }} aria-hidden={!active}>
       <div
         ref={wrapRef}
         data-no-swipe
@@ -1144,6 +1159,22 @@ export function CommunityMap(props: CommunityMapProps) {
           style={{ touchAction: "none", overscrollBehavior: "none", height: "100%", width: "100%" }}
           aria-label="Mapa 3D da comunidade"
         />
+        <style>{`
+          @media (max-width: 380px), (max-height: 660px) {
+            .sar-community-map button { min-height: 36px; }
+            .sar-community-map .size-10 { width: 2.25rem; height: 2.25rem; }
+            .sar-community-map .size-12 { width: 2.5rem; height: 2.5rem; }
+            .sar-community-map .p-4 { padding: 0.75rem; }
+            .sar-community-map .p-3 { padding: 0.625rem; }
+            .sar-community-map .text-sm { font-size: 0.8125rem; }
+            .sar-community-map .rounded-\[24px\] { border-radius: 20px; }
+          }
+          @media (max-width: 320px) {
+            .sar-community-map .size-10 { width: 2rem; height: 2rem; }
+            .sar-community-map .gap-2 { gap: 0.375rem; }
+            .sar-community-map .inset-x-3 { left: 0.5rem; right: 0.5rem; }
+          }
+        `}</style>
         {rasterFallback && !mapReady && (
           <div aria-label="Mapa" className="pointer-events-none absolute inset-0 overflow-hidden bg-[#e8efe0]">
             <div className="absolute grid grid-cols-5" style={{ width: 1280, height: 1280, left: rasterLeft, top: rasterTop }}>
@@ -1159,7 +1190,7 @@ export function CommunityMap(props: CommunityMapProps) {
           </div>
         )}
 
-        {!mapReady && (
+        {(!mapReady || rendering) && active && (
           <div className="pointer-events-none absolute inset-x-0 top-16 z-20 flex justify-center">
             <span className="flex items-center gap-2 rounded-full bg-black px-4 py-2 text-sm font-semibold text-white shadow-lg">
               <span className="size-2 animate-pulse rounded-full bg-[#4ade80]" />
@@ -1400,7 +1431,7 @@ export function CommunityMap(props: CommunityMapProps) {
                   <p className="text-sm text-black/55">
                     {selected.status === "running" ? "A correr" : "Parado(a)"} · {fmtDistance(selected.distanceM)}
                     {fmtPace(selected.speedMps) ? ` · ${fmtPace(selected.speedMps)}` : ""}
-                    {selected.approx ? " · posição aproximada" : ""}
+                    {selected.approx ? " · posição aproximada (60–100 m)" : " · posição exata (corrida aceite)"}
                   </p>
                 </div>
                 <button
@@ -1417,7 +1448,7 @@ export function CommunityMap(props: CommunityMapProps) {
                 )}
                 <PersonAction icon={MessageCircle} label="Mensagem" onClick={() => props.onMessage(selected)} />
                 <PersonAction icon={Phone} label="Ligar" onClick={() => props.onCall(selected)} />
-                <PersonAction icon={Footprints} label="Convidar" onClick={() => props.onInviteRun(selected)} />
+                <PersonAction icon={Footprints} label={selected.isFriend ? "Convidar" : "Correr juntos"} onClick={() => props.onInviteRun(selected)} />
               </div>
             </motion.div>
           )}

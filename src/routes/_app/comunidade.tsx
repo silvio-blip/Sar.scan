@@ -12,6 +12,8 @@ import {
   listFriends,
   listMyConversations,
   listSafeZones,
+  createRun,
+  inviteToRun,
   sendFriendRequest,
   setProfilePrivacy,
   setTrackingConsent,
@@ -23,6 +25,8 @@ import {
   type MapPerson,
   type PrivacySettings,
 } from "@/components/community-map";
+import { apiAuthHeaders } from "@/lib/api-auth";
+import { getApiUrl } from "@/lib/utils";
 import {
   FriendsPanel,
   MessagesPanel,
@@ -192,6 +196,53 @@ function ComunidadePage() {
       {/* Sem cabeçalho Comunidade/Privacidade no topo (Zerox): a barra
           inferior já diz onde estamos; privacidade vive dentro do mapa. */}
 
+      {/* Mapa pré-carregado e mantido vivo entre abas: nunca recarrega ao voltar. */}
+      <CommunityMap
+        active={tab === "mapa"}
+        myId={myId}
+        myName={myName}
+        myAvatarUrl={profile?.avatar_url ?? null}
+        friendIds={friendIds}
+        privacy={privacy}
+        onPrivacyChange={changePrivacy}
+        onOpenPrivacy={() => setPrivacyOpen(true)}
+        onPosition={onPosition}
+        onAdd={(p) => {
+          void sendFriendRequest(myId, p.id)
+            .then(() => toast.success(`Pedido de amizade enviado a ${p.name}.`))
+            .catch(() => toast.error("Não deu para enviar o pedido agora."));
+        }}
+        onMessage={(p) => message(mapPerson(p))}
+        onCall={(p) => call(mapPerson(p))}
+        onInviteRun={(p) => {
+          // Convidar direto do mapa: cria corrida, convida e dispara push;
+          // ao aceitar, localização exata mútua durante a corrida.
+          void (async () => {
+            try {
+              const { run } = await createRun(myId, {
+                title: `Corrida com ${p.name.split(" ")[0]}`,
+                visibility: "friends",
+              });
+              await inviteToRun(myId, run.id, [p.id]);
+              const headers = await apiAuthHeaders();
+              await fetch(getApiUrl("/api/community/notify"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...headers },
+                body: JSON.stringify({
+                  targetUserId: p.id,
+                  kind: "run",
+                  title: "Convite para correr",
+                  body: `${myName.split(" ")[0]} convidou-te para correr juntos. Toca para aceitar.`,
+                  url: "/comunidade?seccao=corridas",
+                }),
+              }).catch(() => undefined);
+              toast.success(`Convite enviado a ${p.name.split(" ")[0]} — push a caminho.`);
+            } catch {
+              toast.error("Não deu para convidar agora.");
+            }
+          })();
+        }}
+      />
       <AnimatePresence mode="wait" initial={false}>
         <motion.section
           key={tab}
@@ -200,30 +251,6 @@ function ComunidadePage() {
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
         >
-          {tab === "mapa" && (
-            <CommunityMap
-              myId={myId}
-              myName={myName}
-              myAvatarUrl={profile?.avatar_url ?? null}
-              friendIds={friendIds}
-              privacy={privacy}
-              onPrivacyChange={changePrivacy}
-              onOpenPrivacy={() => setPrivacyOpen(true)}
-              onPosition={onPosition}
-              onAdd={(p) => {
-                void sendFriendRequest(myId, p.id)
-                  .then(() => toast.success(`Pedido enviado a ${p.name}.`))
-                  .catch(() => toast.error("Não deu para enviar o pedido agora."));
-              }}
-              onMessage={(p) => message(mapPerson(p))}
-              onCall={(p) => call(mapPerson(p))}
-              onInviteRun={(p) => {
-                setInviteTitle(`Corrida com ${p.name.split(" ")[0]}`);
-                setTab("corridas");
-                toast.success(`Cria a corrida e convida ${p.name.split(" ")[0]}.`);
-              }}
-            />
-          )}
           {tab === "amigos" && (
             <FriendsPanel myId={myId} onMessage={message} onCall={call} onFriendsChange={onFriendsChange} />
           )}

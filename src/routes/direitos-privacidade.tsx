@@ -78,6 +78,7 @@ function DireitosPrivacidadePage() {
           { Icon: Database, title: t("direitos.privacy.introTitle"), text: t("direitos.privacy.introText") },
           { Icon: Lock, title: t("direitos.privacy.processingTitle"), text: t("direitos.privacy.processingText") },
           { Icon: UserCheck, title: t("direitos.privacy.storageTitle"), text: t("direitos.privacy.storageText") },
+          { Icon: Shield, title: t("direitos.privacy.communityTitle"), text: t("direitos.privacy.communityText") },
           { Icon: Shield, title: t("direitos.privacy.rightsTitle"), text: t("direitos.privacy.rightsText") },
         ];
 
