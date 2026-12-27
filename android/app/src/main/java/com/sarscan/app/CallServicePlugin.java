@@ -188,6 +188,7 @@ public class CallServicePlugin extends Plugin {
         android.nfc.tech.IsoDep iso = android.nfc.tech.IsoDep.get(tag);
         if (iso == null) return;
         iso.connect();
+        iso.setTimeout(1500);
         byte[] aid = {(byte)0xF0,0x53,0x41,0x52,0x53,0x59,0x4E,0x43};
         byte[] select = new byte[6 + aid.length];
         select[1] = (byte)0xA4; select[2] = 0x04; select[4] = (byte)aid.length;
