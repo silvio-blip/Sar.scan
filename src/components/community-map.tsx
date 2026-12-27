@@ -430,6 +430,7 @@ export function CommunityMap(props: CommunityMapProps) {
   // o seguir-me respeita a perspetiva escolhida, nunca a força.
   const [pitchMode, setPitchMode] = useState<"oblique" | "top">("oblique");
   const pitchRef = useRef(PITCH);
+  const zoomTargetRef = useRef<number | null>(null);
 
   const [pos, setPos] = useState<{ lat: number; lng: number; speed: number | null } | null>(null);
   // Sem posição ao fim de 5 s: prompt claro para permitir localização.
@@ -711,8 +712,23 @@ export function CommunityMap(props: CommunityMapProps) {
       const k = 1 - Math.exp(-dt / 90);
       headingRef.current = (headingRef.current + diff * k + 360) % 360;
       const map = mapRef.current;
-      if (map && mapReady && Math.abs(map.getBearing() - headingRef.current) > 0.01) {
-        map.setBearing(headingRef.current); // programático: não desliga a bússola
+      if (map && mapReady) {
+        // Bússola ativa fixa/centra EXATAMENTE no utilizador: centro =
+        // posição dele a cada frame, mapa gira ao redor dele (não de
+        // outro ponto). Pitch/zoom animados aqui dentro — easeTo era
+        // cancelado pelo setBearing de cada frame e o botão 3D/2D
+        // não funcionava com a bússola ativa.
+        const me = posRef.current;
+        if (me && followRef.current) map.setCenter([me.lng, me.lat]);
+        if (Math.abs(map.getBearing() - headingRef.current) > 0.01)
+          map.setBearing(headingRef.current); // programático: não desliga a bússola
+        const dp = pitchRef.current - map.getPitch();
+        if (Math.abs(dp) > 0.05) map.setPitch(map.getPitch() + dp * (1 - Math.exp(-dt / 160)));
+        if (zoomTargetRef.current != null) {
+          const dz = zoomTargetRef.current - map.getZoom();
+          if (Math.abs(dz) > 0.005) map.setZoom(map.getZoom() + dz * (1 - Math.exp(-dt / 200)));
+          else zoomTargetRef.current = null;
+        }
       }
       const cone = meMarkerRef.current?.cone;
       if (cone) {
@@ -1102,24 +1118,39 @@ export function CommunityMap(props: CommunityMapProps) {
     setPitchMode(next);
     pitchRef.current = next === "top" ? 0 : PITCH;
     const map = mapRef.current;
+    if (!map) return;
     // 3D oficial building-3d só existe de zoom 14: aproximar o suficiente
-    // para os cubos aparecerem, não só inclinar a folha.
-    map?.easeTo({ pitch: pitchRef.current, zoom: next === "oblique" ? Math.max(map.getZoom(), 16.3) : map.getZoom(), duration: 600, essential: true });
+    // para os cubos aparecerem, não só inclinar a folha. Com bússola
+    // ativa quem anima pitch/zoom é o tick dela (easeTo era cancelado);
+    // desativada, easeTo normal. Funciona nos dois modos.
+    if (compassRef.current) {
+      if (next === "oblique") zoomTargetRef.current = Math.max(map.getZoom(), 16.3);
+    } else {
+      map.easeTo({ pitch: pitchRef.current, zoom: next === "oblique" ? Math.max(map.getZoom(), 16.3) : map.getZoom(), duration: 600, essential: true });
+    }
   };
   const centerOnMe = () => {
     setFollow(true);
     const doe = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
     if (typeof doe.requestPermission === "function") void doe.requestPermission().catch(() => undefined);
     const map = mapRef.current;
+    if (!map) return;
     const target = posRef.current ?? LISBON;
-    map?.easeTo({
-      center: [target.lng, target.lat],
-      bearing: headingRef.current,
-      pitch: pitchRef.current,
-      zoom: Math.max(map.getZoom(), 16.5),
-      duration: 700,
-      essential: true,
-    });
+    if (compassRef.current) {
+      // Tick da bússola centra exatamente em ti e gira ao teu redor;
+      // aqui só o zoom alvo (easeTo seria cancelado pelo tick).
+      map.setCenter([target.lng, target.lat]);
+      zoomTargetRef.current = Math.max(map.getZoom(), 16.5);
+    } else {
+      map.easeTo({
+        center: [target.lng, target.lat],
+        bearing: headingRef.current,
+        pitch: pitchRef.current,
+        zoom: Math.max(map.getZoom(), 16.5),
+        duration: 700,
+        essential: true,
+      });
+    }
   };
 
   const elapsed = startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
@@ -1313,6 +1344,8 @@ export function CommunityMap(props: CommunityMapProps) {
                 const doe = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
                 if (typeof doe.requestPermission === "function") void doe.requestPermission().catch(() => undefined);
                 setFollow(true);
+                const me = posRef.current;
+                if (me) mapRef.current?.setCenter([me.lng, me.lat]);
               }
             }}
             className={`pressable flex size-10 items-center justify-center rounded-full shadow-lg ${compassOn ? "bg-black text-[#4ade80]" : "bg-white text-black"}`}
