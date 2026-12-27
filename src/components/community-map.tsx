@@ -451,17 +451,19 @@ export function CommunityMap(props: CommunityMapProps) {
   const [controlsOpen, setControlsOpen] = useState(false);
   const [locatePrompt, setLocatePrompt] = useState(false);
   const [locateDismissed, setLocateDismissed] = useState(false);
-  // Sem posição ao fim de 5 s: prompt claro para permitir localização.
-  useEffect(() => {
-    if (pos) { setLocatePrompt(false); return; }
-    const id = setTimeout(() => setLocatePrompt(true), 5000);
-    return () => clearTimeout(id);
-  }, [pos]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [cssFullscreen, setCssFullscreen] = useState(false);
   const [bearing, setBearing] = useState(0);
 
   const [pos, setPos] = useState<{ lat: number; lng: number; speed: number | null } | null>(null);
+  // Sem posição ao fim de 5 s: prompt claro para permitir localização.
+  // (Depois de `pos`: nas dependências antes da declaração = TDZ, crash
+  // "Cannot access 'R' before initialization" ao abrir a Comunidade.)
+  useEffect(() => {
+    if (pos) { setLocatePrompt(false); return; }
+    const id = setTimeout(() => setLocatePrompt(true), 5000);
+    return () => clearTimeout(id);
+  }, [pos]);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [activity, setActivity] = useState(false); // atividade a decorrer = visível
   const [running, setRunning] = useState(true); // estado a correr / parado
