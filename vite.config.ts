@@ -49,10 +49,10 @@ export default defineConfig({
           if (p.includes("node_modules/@supabase/")) return "vendor-supabase";
           if (/node_modules\/(motion|framer-motion|motion-dom|motion-utils)\//.test(p))
             return "vendor-motion";
-          if (/node_modules\/(@capacitor|@capacitor-community|@capgo)\//.test(p))
-            return "vendor-capacitor";
-          if (/node_modules\/(@radix-ui|@floating-ui)\//.test(p)) return "vendor-radix";
-          if (p.includes("node_modules/lucide-react/")) return "vendor-icons";
+          // Sem chunk único capacitor/radix/icons: agrupar arrastava
+          // módulos só-lazy (camera, social-login, select, ícones de
+          // admin) para o modulepreload do arranque. Rollup divide
+          // por rota/pacote sozinho.
           return undefined;
         },
       },

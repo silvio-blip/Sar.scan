@@ -81,8 +81,8 @@ export async function sendFcmPush(opts: {
             },
             android: {
               priority: "HIGH",
-              ttl: opts.dataOnly ? "60s" : "3600s",
-              ...(opts.dataOnly ? { collapse_key: String(opts.data?.kind || type) } : {
+              ttl: "3600s",
+              ...(opts.dataOnly ? { collapse_key: String(opts.data?.conversationId || opts.data?.kind || type) } : {
                 notification: {
                   channel_id: "sar_push",
                   icon: "ic_stat_droplet",

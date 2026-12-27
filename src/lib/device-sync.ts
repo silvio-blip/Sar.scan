@@ -391,9 +391,8 @@ type NativeSync = {
 };
 async function nativeSync(): Promise<NativeSync | null> {
   try {
-    const { Capacitor, registerPlugin } = await import("@capacitor/core");
-    if (!Capacitor.isNativePlatform()) return null;
-    return registerPlugin<NativeSync>("CallService");
+    const { nativeCallPlugin } = await import("./native-call");
+    return nativeCallPlugin() as NativeSync | null;
   } catch { return null; }
 }
 export async function confirmWithDeviceCredential(): Promise<boolean | null> {

@@ -596,6 +596,12 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
           allowed = !!theirs;
         }
       }
+      if (!allowed && conversationId) {
+        const { data: members } = await admin.from("conversation_members")
+          .select("user_id").eq("conversation_id", conversationId)
+          .in("user_id", [user.id, targetUserId]);
+        allowed = (members ?? []).length >= 2;
+      }
       if (!allowed) return res.status(403).json({ error: "Só amigos ou participantes da mesma corrida." });
       // Destinatário já em chamada (connected com outra pessoa): a
       // notificação continua a aparecer normalmente, mas quem liga

@@ -107,12 +107,14 @@ function ComunidadePage() {
   // Notificação tocada: abre logo a conversa exata do remetente/quem ligou.
   useEffect(() => {
     if (!pessoaParam || !myId || openedPessoaRef.current === pessoaParam) return;
-    openedPessoaRef.current = pessoaParam;
     void (async () => {
       const { listPeopleByIds } = await import("@/lib/community");
       const people = await listPeopleByIds([pessoaParam]).catch(() => []);
       const person = people.map(toPerson).find(Boolean);
-      if (person) setOpenWith(person);
+      // Só marcar aberto após sucesso; sem perfil, abrir na mesma com
+      // o id (o painel resolve a conversa) em vez de nunca abrir.
+      openedPessoaRef.current = pessoaParam;
+      setOpenWith(person ?? ({ id: pessoaParam, name: "Utilizador" } as Person));
     })();
   }, [pessoaParam, myId]);
 

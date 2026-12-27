@@ -426,8 +426,10 @@ function AppLayout() {
         void (async () => {
           const community = await import("@/lib/community");
           if (a.type === "reply" && a.conversationId && a.text) {
-            await community.replyToConversation(user.id, a.conversationId, a.text).catch(() => undefined);
-            toast.success("Resposta enviada.");
+            try {
+              await community.replyToConversation(user.id, a.conversationId, a.text);
+              toast.success("Resposta enviada.");
+            } catch { toast.error("Resposta não enviada. Abre a conversa e tenta outra vez."); }
           } else if (a.type === "markSeen" && a.conversationId) {
             await community.markSeenByConversation(user.id, a.conversationId).catch(() => undefined);
           } else if (a.type === "openUrl" && a.url?.startsWith("/")) {
@@ -436,9 +438,12 @@ function AppLayout() {
         })();
       };
       const off = onNativeAction(handleNative as never);
-      void consumeNativeActions().then((actions) =>
+      const consume = (force = false) => void consumeNativeActions(force).then((actions) =>
         actions.filter((a) => ["reply", "markSeen", "openUrl"].includes(a.type)).forEach(handleNative));
-      unsub = (() => { const u = unsub; return () => { u?.(); off(); }; })();
+      consume();
+      const onVisible = () => { if (document.visibilityState === "visible") consume(true); };
+      document.addEventListener("visibilitychange", onVisible);
+      unsub = (() => { const u = unsub; return () => { u?.(); off(); document.removeEventListener("visibilitychange", onVisible); }; })();
     })();
     return () => { cancelled = true; unsub?.(); };
   }, [user?.id]);

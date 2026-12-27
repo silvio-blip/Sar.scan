@@ -796,7 +796,7 @@ export function CommunityMap(props: CommunityMapProps) {
   // suavização por frame e bearing direto — rodar o telemóvel roda o mapa
   // e o cone no mesmo instante. Ícone desativado = nada recalcula.
   useEffect(() => {
-    if (!compassOn) return;
+    if (!compassOn || !active) return; // escondido: zero rAF/bateria
     // Só rumo ABSOLUTO (norte real): deviceorientationabsolute no
     // Android/Chrome, webkitCompassHeading no iOS. O deviceorientation
     // relativo tem alpha arbitrário/estável e sobrescrevia o absoluto
@@ -860,7 +860,7 @@ export function CommunityMap(props: CommunityMapProps) {
       window.removeEventListener("deviceorientationabsolute", onOrient as EventListener);
       window.removeEventListener("deviceorientation", onOrient);
     };
-  }, [compassOn, mapReady]);
+  }, [compassOn, mapReady, active]);
   // Cone aponta sempre para a frente real: rumo menos bearing do mapa.
   // Com bússola ativa quem manda é o tick acima (DOM direto, tempo real);
   // este efeito cobre o modo manual/desativado.
@@ -904,6 +904,7 @@ export function CommunityMap(props: CommunityMapProps) {
 
   // GPS — só depois do consentimento explícito. Desligar = parar de imediato.
   useEffect(() => {
+    if (!active && !activity) return; // mapa escondido sem atividade: sem GPS
     if (!privacy.trackingConsent) {
       void stopPresence(myId).catch(() => undefined); // apaga presença na hora
       setPos(null);
@@ -980,7 +981,7 @@ export function CommunityMap(props: CommunityMapProps) {
     );
     return () => { navigator.geolocation.clearWatch(watchId); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [privacy.trackingConsent]);
+  }, [privacy.trackingConsent, active, activity]);
 
   const publish = useCallback(
     async (forceInvisible = false) => {
@@ -1014,7 +1015,7 @@ export function CommunityMap(props: CommunityMapProps) {
   // Publicar presença a cada 15 s quando visível (expira aos 60 s no
   // servidor): 3x menos pedidos/bateria sem mudar o que se vê.
   useEffect(() => {
-    if (!privacy.trackingConsent) return;
+    if (!privacy.trackingConsent || !activity) return; // sem atividade nada a publicar
     void publish();
     const id = setInterval(() => { if (!document.hidden) void publish(); }, 15000);
     return () => clearInterval(id);

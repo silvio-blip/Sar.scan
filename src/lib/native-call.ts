@@ -61,7 +61,8 @@ export function onNativeAction(handler: (a: NativeAction) => void): () => void {
  * os dois — quem consumisse primeiro apagava a fila e o outro perdia
  * as ações dele (atender/responder desapareciam). */
 let consumePromise: Promise<NativeAction[]> | null = null;
-export function consumeNativeActions(): Promise<NativeAction[]> {
+export function consumeNativeActions(force = false): Promise<NativeAction[]> {
+  if (force) consumePromise = null;
   if (!consumePromise) {
     consumePromise = (async () => {
       try {
