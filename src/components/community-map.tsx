@@ -185,76 +185,27 @@ function toMapPerson(raw: NearbyPerson, friendIds: Set<string>): MapPerson | nul
  * Idempotente: pode correr outra vez após um setStyle de recuperação.
  */
 function applySarStyle(map: MLMap) {
+  // Estilo OFICIAL OpenFreeMap liberty SEM modificações (regra Zerox
+  // 2026-12-27): a recoloração própria anterior pintava fundo/fills de
+  // verde-pálido e estradas de branco — ruas invisíveis, só fundo verde
+  // no telemóvel. Aqui NÃO se toca em cores/camadas do tema; só se
+  // acrescentam edifícios 3D (se o tema não os trouxer) e o rastro.
   const style = map.getStyle();
   if (!style?.layers) return;
   let buildingSource = "openmaptiles";
   let firstSymbolId: string | undefined;
-
+  let has3d = false;
   for (const layer of style.layers) {
-    const id = layer.id.toLowerCase();
     if (layer.type === "symbol" && !firstSymbolId) firstSymbolId = layer.id;
+    if (layer.type === "fill-extrusion") has3d = true;
     const sourceLayer = "source-layer" in layer ? layer["source-layer"] : undefined;
     if (sourceLayer === "building" && "source" in layer && typeof layer.source === "string") {
       buildingSource = layer.source;
     }
-    try {
-      if (layer.type === "background") {
-        map.setPaintProperty(layer.id, "background-color", "#c9dcb4");
-      } else if (layer.type === "fill-extrusion") {
-        map.removeLayer(layer.id); // substituído pelos edifícios Sar Scan
-      } else if (layer.type === "fill") {
-        if (sourceLayer === "building") {
-          map.setPaintProperty(layer.id, "fill-color", "#9db98c");
-          map.setPaintProperty(layer.id, "fill-outline-color", "#5f7355");
-        } else if (id.includes("water")) {
-          map.setPaintProperty(layer.id, "fill-color", "#8fd0e8");
-        } else if (/park|wood|grass|forest|meadow|landcover|green/.test(id)) {
-          map.setPaintProperty(layer.id, "fill-color", "#74b06e");
-        } else if (id.includes("sand") || id.includes("beach")) {
-          map.setPaintProperty(layer.id, "fill-color", "#f2ecd9");
-        } else {
-          map.setPaintProperty(layer.id, "fill-color", "#d3e2ba");
-        }
-      } else if (layer.type === "line") {
-        if (id.includes("water")) {
-          map.setPaintProperty(layer.id, "line-color", "#5fb6d9");
-        } else if (id.includes("boundary") || id.includes("admin")) {
-          map.setPaintProperty(layer.id, "line-color", "rgba(21,128,61,0.35)");
-        } else if (/casing|outline|border/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#5f7355");
-        } else if (/motorway|trunk/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#f59e0b");
-        } else if (/primary|secondary|tertiary/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#fbbf24");
-        } else if (/rail|transit/.test(id)) {
-          map.setPaintProperty(layer.id, "line-color", "#9aa79b");
-        } else {
-          map.setPaintProperty(layer.id, "line-color", "#ffffff");
-        }
-      } else if (layer.type === "symbol") {
-        map.setPaintProperty(layer.id, "text-color", "#10231a");
-        map.setPaintProperty(layer.id, "text-halo-color", "#ffffff");
-        map.setPaintProperty(layer.id, "text-halo-width", 1.2);
-      }
-    } catch {
-      /* camada sem essa propriedade — fica como o tema a traz */
-    }
   }
-
-  try {
-    map.setSky({
-      "sky-color": "#cdeed8",
-      "horizon-color": "#f4fbf5",
-      "fog-color": "#e9f2ea",
-      "sky-horizon-blend": 0.6,
-      "horizon-fog-blend": 0.5,
-      "fog-ground-blend": 0.4,
-      "atmosphere-blend": 0.5,
-    });
-  } catch {
-    /* céu é cosmético */
-  }
-
+  if (has3d) {
+    // Liberty já traz edifícios 3D oficiais — não duplicar.
+  } else
   // Edifícios 3D verdadeiros: altura real do OSM (render_height).
   if (!map.getLayer("sar-buildings-3d") && map.getSource(buildingSource)) {
     map.addLayer(
@@ -271,13 +222,13 @@ function applySarStyle(map: MLMap) {
             ["linear"],
             ["coalesce", ["get", "render_height"], 8],
             0,
-            "#b9cfae",
+            "#e8e0d8",
             15,
-            "#9dc48f",
+            "#ddd2c4",
             40,
-            "#6fae72",
+            "#cbbba6",
             90,
-            "#3f7d4e",
+            "#a08b74",
           ],
           "fill-extrusion-height": [
             "interpolate",
@@ -551,8 +502,8 @@ export function CommunityMap(props: CommunityMapProps) {
         attributionControl: false,
         fadeDuration: 0,
         // Vetores nítidos em qualquer zoom: render à densidade real do
-        // ecrã (teto 2x para não pesar) e re-render vetorial a cada zoom.
-        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        // ecrã, sem teto, e re-render vetorial a cada zoom.
+        pixelRatio: window.devicePixelRatio || 1,
         renderWorldCopies: false,
       });
       mapRef.current = map;
