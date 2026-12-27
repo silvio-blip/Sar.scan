@@ -299,7 +299,8 @@ export function FriendsPanel({
         .then((rows) => setBlocked(rows.map(toPerson).filter((p): p is Person => !!p && p.id !== myId)))
         .catch(() => undefined);
       setError(false);
-    } catch {
+    } catch (e) {
+      console.warn("[Comunidade] Amigos falhou:", e);
       setError(true);
     } finally {
       setLoading(false);
@@ -308,6 +309,17 @@ export function FriendsPanel({
 
   useEffect(() => {
     void load();
+    // Erro transitório nunca fica preso: voltar à app / internet voltar
+    // tenta outra vez sozinho.
+    const retry = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", retry);
+    window.addEventListener("online", retry);
+    window.addEventListener("focus", retry);
+    return () => {
+      document.removeEventListener("visibilitychange", retry);
+      window.removeEventListener("online", retry);
+      window.removeEventListener("focus", retry);
+    };
   }, [load]);
 
   useEffect(() => {
@@ -927,7 +939,9 @@ export function MessagesPanel({
           allFriends.find((f) => f.id === peerOf(c)) ??
           peerProfiles[peerOf(c)] ??
           ({ id: peerOf(c), name: c.title || "Utilizador Sar Scan", avatarUrl: null, username: null } as Person),
-        preview: c.lastMessagePreview || "Toca para conversar",
+        preview: c.lastMessagePreview?.startsWith("SARLOC:")
+          ? "📍 Localização partilhada"
+          : c.lastMessagePreview || "Toca para conversar",
         unread: c.unread,
       })),
       ...allFriends

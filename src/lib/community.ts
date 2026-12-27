@@ -56,11 +56,25 @@ const db = supabase as unknown as SupabaseClient;
  * erro, enquanto noutro dispositivo estava tudo bem. Em erro,
  * refrescar a sessão UMA vez e repetir antes de mostrar erro. */
 async function withSessionRetry<T>(fn: () => Promise<T>): Promise<T> {
-  try { return await fn(); } catch (e) {
-    const r = await supabase.auth.refreshSession().catch(() => null);
-    if (!r?.data?.session) throw e;
-    return fn();
+  // Sessão perto de expirar/expirada neste dispositivo: refrescar ANTES
+  // da query (token expirado = 401 = painel inteiro em erro, mesmo com
+  // a BD saudável e outro dispositivo a funcionar).
+  try {
+    const { data } = await supabase.auth.getSession();
+    const exp = data.session?.expires_at;
+    if (!data.session || (exp && exp * 1000 < Date.now() + 60_000)) {
+      await supabase.auth.refreshSession().catch(() => null);
+    }
+  } catch { /* a query abaixo decide */ }
+  let last: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { return await fn(); } catch (e) {
+      last = e;
+      if (attempt === 0) await supabase.auth.refreshSession().catch(() => null);
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+    }
   }
+  throw last;
 }
 type Row = Record<string, any>;
 
@@ -278,7 +292,10 @@ async function fetchProfiles(userIds: string[]): Promise<Map<string, CommunityPr
     .from("community_profiles")
     .select("*")
     .in("user_id", unique);
-  assertNoError(error, "Não foi possível carregar perfis.");
+  // Enriquecimento de perfis NUNCA pode matar Amigos/Mensagens inteiros
+  // ("Comunidade ainda a ativar" com BD saudável): sem perfis, os
+  // placeholders + RPC mínima abaixo ainda mostram as pessoas.
+  if (error) console.warn("[Comunidade] perfis falharam, a continuar:", error);
   for (const row of (data ?? []) as Row[]) {
     const profile = mapProfile(row);
     map.set(profile.userId, profile);

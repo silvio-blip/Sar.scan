@@ -2,8 +2,8 @@
 // para outro dispositivo da mesma conta, direto e encriptado, sem BD.
 // Emparelhar por QR, código, ou NFC quando o sistema permite.
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { Check, Nfc, QrCode, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { AnimatePresence, motion, useDragControls } from "motion/react";
+import { Check, Nfc, QrCode, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   DeviceSync,
   confirmWithDeviceCredential,
@@ -52,6 +52,7 @@ function SyncSheet({
   const [qr, setQr] = useState<string | null>(null);
   const [codeInput, setCodeInput] = useState("");
   const [nfcMsg, setNfcMsg] = useState<string | null>(null);
+  const dragControls = useDragControls();
   const syncRef = useRef<DeviceSync | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const scanStopRef = useRef<(() => void) | null>(null);
@@ -159,26 +160,39 @@ function SyncSheet({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 sm:items-center"
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center"
       onClick={() => { if (state?.phase === "transferring") return; cleanup(); onClose(); }}
     >
       <motion.div
         initial={{ y: 40, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 40, opacity: 0 }}
+        drag="y"
+        dragListener={false}
+        dragControls={dragControls}
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0, bottom: 0.6 }}
+        dragMomentum={false}
+        dragSnapToOrigin
+        onDragEnd={(_, info) => {
+          if (state?.phase === "transferring") return;
+          if (info.offset.y > 90 || info.velocity.y > 550) { cleanup(); onClose(); }
+        }}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[88dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[28px] bg-white p-5 text-black sm:rounded-[28px]"
+        style={{
+          maxHeight: "calc(100dvh - max(12px, env(safe-area-inset-top, 12px)))",
+          paddingBottom: "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px) + 14px)",
+        }}
+        className="w-full max-w-[440px] overflow-y-auto rounded-t-[28px] bg-white px-5 pt-2 text-black sm:rounded-[28px]"
       >
-        <div className="mb-1 flex items-center justify-between">
-          <p className="text-lg font-bold tracking-tight">Sincronizar dispositivos</p>
-          <button
-            aria-label="Fechar"
-            onClick={() => { cleanup(); onClose(); }}
-            className="pressable flex size-9 items-center justify-center rounded-full bg-black/[0.05]"
-          >
-            <X className="size-5" strokeWidth={1.7} />
-          </button>
+        <div
+          aria-label="Arrastar para fechar"
+          onPointerDown={(e) => dragControls.start(e)}
+          className="mx-auto mb-2 flex h-6 w-full cursor-grab touch-none items-center justify-center active:cursor-grabbing"
+        >
+          <span className="h-1.5 w-12 rounded-full bg-black/20" />
         </div>
+        <p className="mb-1 text-lg font-bold tracking-tight">Sincronizar dispositivos</p>
         <p className="mb-4 flex items-start gap-2 text-sm leading-snug text-black/55">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#16a34a]" strokeWidth={1.8} />
           Direto entre os teus dois dispositivos, encriptado, sem guardar
