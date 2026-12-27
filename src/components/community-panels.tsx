@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { createPortal } from "react-dom";
 import {
+  Archive,
+  ArchiveRestore,
   Ban,
   Check,
   ChevronDown,
@@ -35,6 +37,9 @@ import { toast } from "@/lib/toast";
 import {
   acceptBet,
   cancelBet,
+  cancelRun,
+  finishRun,
+  setRunListState,
   addSafeZone,
   blockUser,
   createRun,
@@ -77,6 +82,8 @@ import {
   type Run,
 } from "@/lib/community";
 import { listLocalMessages } from "@/lib/community-local";
+import { apiAuthHeaders } from "@/lib/api-auth";
+import { getApiUrl } from "@/lib/utils";
 import type { PrivacySettings, SafeZone, VisibilityMode } from "./community-map";
 
 // ---------- leitura defensiva (a lib é de outro agente; integração ajusta) ----------
@@ -1362,6 +1369,9 @@ interface RunView {
   creatorId: string;
   participants: number | null;
   destination: string | null;
+  status: string;
+  creatorName: string | null;
+  creatorAvatarUrl: string | null;
 }
 function fmtPaceSec(sec: number | null): string | null {
   if (!sec || sec <= 0) return null;
@@ -1384,6 +1394,9 @@ function toRun(raw: Run): RunView | null {
     creatorId: raw.creatorId,
     participants: null,
     destination: raw.destination,
+    status: raw.status ?? "scheduled",
+    creatorName: raw.creatorName,
+    creatorAvatarUrl: raw.creatorAvatarUrl,
   };
 }
 interface BetView {
@@ -1393,6 +1406,8 @@ interface BetView {
   condition: string;
   status: string;
   creatorId: string;
+  winnerId: string | null;
+  opponentId: string | null;
 }
 function toBet(raw: Bet): BetView | null {
   if (!raw.id) return null;
@@ -1403,7 +1418,51 @@ function toBet(raw: Bet): BetView | null {
     condition: raw.condition ?? "",
     status: raw.status ?? "open",
     creatorId: raw.creatorId,
+    winnerId: raw.winnerId,
+    opponentId: raw.opponentId,
   };
+}
+
+/** Swipe numa corrida (Zerox): esquerda arquiva/desarquiva, direita
+ *  remove (só terminadas — o pai recusa e avisa nas outras). */
+function SwipeRunCard({
+  finished,
+  archived,
+  onSwipe,
+  children,
+}: {
+  finished: boolean;
+  archived: boolean;
+  onSwipe: (dir: "left" | "right") => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="relative overflow-hidden rounded-[24px]">
+      <div className="absolute inset-0 flex items-center justify-between px-4 text-sm font-bold">
+        <span className={`flex items-center gap-1.5 ${finished ? "text-red-600" : "text-black/35"}`}>
+          <Trash2 className="size-4" /> {finished ? "Remover" : "Só terminadas"}
+        </span>
+        <span className="flex items-center gap-1.5 text-[#166534]">
+          {archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+          {archived ? "Desarquivar" : "Arquivar"}
+        </span>
+      </div>
+      <motion.div
+        drag="x"
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={0.55}
+        dragDirectionLock
+        onDragEnd={(_, info) => {
+          if (info.offset.x < -90) onSwipe("left");
+          else if (info.offset.x > 90) onSwipe("right");
+        }}
+        className="relative"
+        style={{ touchAction: "pan-y" }}
+      >
+        {children}
+      </motion.div>
+    </div>
+  );
 }
 
 export function RunsPanel({
@@ -1418,11 +1477,12 @@ export function RunsPanel({
   const [runs, setRuns] = useState<RunView[]>([]);
   const [bets, setBets] = useState<BetView[]>([]);
   const [wallet, setWallet] = useState<number | null>(null);
+  const [fragments, setFragments] = useState<number>(0);
   const [error, setError] = useState<{ detail: string; session: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [joined, setJoined] = useState<Set<string>>(new Set());
   const [openRun, setOpenRun] = useState<string | null>(null);
-  const [participants, setParticipants] = useState<Record<string, (Person & { paceSecKm?: number | null; distanceKm?: number | null })[]>>({});
+  const [participants, setParticipants] = useState<Record<string, (Person & { paceSecKm?: number | null; distanceKm?: number | null; durationSec?: number | null; status?: string })[]>>({});
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ title: "", destination: "", distance: "5", pace: "5:30", stake: "" });
   const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 3600_000); d.setMinutes(0,0,0); return d; });
@@ -1430,6 +1490,12 @@ export function RunsPanel({
   const [mealShared, setMealShared] = useState(false);
   const [myStatus, setMyStatus] = useState<Record<string, string>>({});
   const [invitedIds, setInvitedIds] = useState<Record<string, Set<string>>>({});
+  const [archivedIds, setArchivedIds] = useState<Set<string>>(new Set());
+  const [removedIds, setRemovedIds] = useState<Set<string>>(new Set());
+  const [showArchived, setShowArchived] = useState(false);
+  const [confirmCancelRun, setConfirmCancelRun] = useState<RunView | null>(null);
+  const [finishFor, setFinishFor] = useState<RunView | null>(null);
+  const [finishForm, setFinishForm] = useState({ distance: "", minutes: "" });
   useSyncGestureOff(Boolean(openRun || showCreate));
   useEnsureCommunity(myId);
 
@@ -1450,8 +1516,11 @@ export function RunsPanel({
       setRuns(runRows.map(toRun).filter((r): r is RunView => !!r));
       const mine = await listMyRunParticipations(myId).catch(() => []);
       setMyStatus(Object.fromEntries(mine.map((m) => [m.runId, m.status])));
+      setArchivedIds(new Set(mine.filter((m) => m.archived).map((m) => m.runId)));
+      setRemovedIds(new Set(mine.filter((m) => m.removed).map((m) => m.runId)));
       setBets(betRows.map(toBet).filter((b): b is BetView => !!b));
       setWallet(w ? w.balance : null);
+      setFragments(w ? w.fragments : 0);
       setError(null);
     } catch (e) {
       setError({ detail: describeCommunityError(e), session: isSessionExpired(e) });
@@ -1467,7 +1536,7 @@ export function RunsPanel({
   const toggleRun = async (run: RunView) => {
     const next = openRun === run.id ? null : run.id;
     setOpenRun(next);
-    if (next && !participants[run.id]) {
+    if (next) {
       try {
         const rows = await listRunParticipants(run.id);
         const people = (rows ?? [])
@@ -1475,9 +1544,9 @@ export function RunsPanel({
             const person =
               toPerson(r.profile) ??
               ({ id: r.userId, name: "Utilizador Sar Scan", avatarUrl: null, username: null } as Person);
-            return { ...person, paceSecKm: r.avgPaceSecKm, distanceKm: r.distanceKm };
+            return { ...person, paceSecKm: r.avgPaceSecKm, distanceKm: r.distanceKm, durationSec: r.durationSec, status: r.status };
           })
-          .sort((a, b) => (a.paceSecKm ?? Infinity) - (b.paceSecKm ?? Infinity));
+          .sort((a, b) => (b.distanceKm ?? -1) - (a.distanceKm ?? -1) || (a.durationSec ?? Infinity) - (b.durationSec ?? Infinity));
         setParticipants((p) => ({ ...p, [run.id]: people }));
         setInvitedIds((cur) => ({
           ...cur,
@@ -1548,6 +1617,19 @@ export function RunsPanel({
         ...cur,
         [run.id]: new Set([...(cur[run.id] ?? []), friend.id]),
       }));
+      // Push do convite (aparece em Corridas próximas do convidado).
+      const headers = await apiAuthHeaders().catch(() => ({}));
+      await fetch(getApiUrl("/api/community/notify"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({
+          targetUserId: friend.id,
+          kind: "run",
+          title: "Convite para correr",
+          body: `Foste convidado para "${run.title}". Toca para aceitar.`,
+          url: "/comunidade?seccao=corridas",
+        }),
+      }).catch(() => undefined);
       toast.success(`Convite enviado a ${friend.name}.`);
     } catch {
       toast.error("Não deu para convidar agora.");
@@ -1577,6 +1659,296 @@ export function RunsPanel({
 
   if (error && !loading) return <ServerCard detail={error.detail} sessionExpired={error.session} onRetry={() => { setError(null); setLoading(true); void load(); }} />;
 
+  const isFinishedRun = (run: RunView) =>
+    run.status === "finished" || run.status === "cancelled" || myStatus[run.id] === "finished";
+  const swipeRun = async (run: RunView, dir: "left" | "right") => {
+    try {
+      if (dir === "left") {
+        if (archivedIds.has(run.id)) {
+          await setRunListState(myId, run.id, "visible");
+          setArchivedIds((s) => { const n = new Set(s); n.delete(run.id); return n; });
+          toast.success("Corrida desarquivada.");
+        } else {
+          await setRunListState(myId, run.id, "archived");
+          setArchivedIds((s) => new Set(s).add(run.id));
+          toast.success("Corrida arquivada.");
+        }
+      } else {
+        // Remover SÓ terminadas; agendadas/em curso só arquivar.
+        if (!isFinishedRun(run)) {
+          toast.info("Esta corrida ainda não terminou — só podes arquivar (arrasta para a esquerda).");
+          return;
+        }
+        await setRunListState(myId, run.id, "removed");
+        setRemovedIds((s) => new Set(s).add(run.id));
+        toast.success("Corrida removida da tua lista.");
+      }
+    } catch {
+      toast.error("Não deu para atualizar a lista agora.");
+    }
+  };
+  const proximas = runs.filter((r) => !removedIds.has(r.id) && !archivedIds.has(r.id) && !isFinishedRun(r))
+    .sort((a, b) => Number(myStatus[b.id] === "invited") - Number(myStatus[a.id] === "invited"));
+  const terminadas = runs.filter((r) => !removedIds.has(r.id) && !archivedIds.has(r.id) && isFinishedRun(r));
+  const arquivadas = runs.filter((r) => !removedIds.has(r.id) && archivedIds.has(r.id));
+
+  const renderRun = (run: RunView) => {
+            const runBets = bets.filter((b) => b.runId === run.id);
+            const people = participants[run.id] ?? [];
+            const isIn =
+              joined.has(run.id) ||
+              run.creatorId === myId ||
+              myStatus[run.id] === "joined" ||
+              myStatus[run.id] === "finished";
+            const isInvited = myStatus[run.id] === "invited";
+            return (
+              <SwipeRunCard
+                key={run.id}
+                finished={isFinishedRun(run)}
+                archived={archivedIds.has(run.id)}
+                onSwipe={(dir) => void swipeRun(run, dir)}
+              >
+              <article className="glass-card overflow-hidden">
+                <button onClick={() => void toggleRun(run)} className="pressable w-full px-4 py-4 text-left">
+                  <div className="flex items-start gap-3">
+                    <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-black text-[#4ade80]">
+                      {run.creatorAvatarUrl ? (
+                        <img src={run.creatorAvatarUrl} alt={run.creatorName ?? "Criador da corrida"} className="h-full w-full object-cover" />
+                      ) : (
+                        <Footprints className="size-5" strokeWidth={1.6} />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="min-w-0 truncate font-bold text-black">{run.title}</span>
+                        {isInvited && <span className="shrink-0 rounded-full bg-[#dcfce7] px-2 py-0.5 text-[11px] font-extrabold text-[#166534]">Convite</span>}
+                        {run.status === "finished" && <span className="shrink-0 rounded-full bg-black px-2 py-0.5 text-[11px] font-extrabold text-[#4ade80]">Terminada</span>}
+                        {run.status === "cancelled" && <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-extrabold text-red-600">Cancelada</span>}
+                      </span>
+                      <span className="mt-0.5 block text-sm text-black/55">
+                        {run.startsAt
+                          ? new Date(run.startsAt).toLocaleString("pt-PT", {
+                              weekday: "short",
+                              day: "numeric",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : "Hora a combinar"}
+                        {run.destination ? ` · → ${run.destination}` : ""}{run.distanceKm ? ` · ${String(run.distanceKm).replace(".", ",")} km` : ""}
+                        {run.pace ? ` · ${run.pace} /km` : ""}
+                        {run.participants != null ? ` · ${run.participants} dentro` : ""}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      className={`size-5 shrink-0 text-black/35 transition-transform ${openRun === run.id ? "rotate-180" : ""}`}
+                      strokeWidth={1.7}
+                    />
+                  </div>
+                </button>
+                {openRun === run.id && (
+                  <div className="space-y-4 px-4 pb-4">
+                    {isInvited ? (
+                      <div className="rounded-2xl bg-[#dcfce7] px-4 py-3">
+                        <p className="text-sm font-bold text-[#166534]">
+                          {run.creatorName ? `${run.creatorName} convidou-te para esta corrida.` : "Foste convidado para esta corrida."}
+                        </p>
+                        <div className="mt-2 flex gap-2">
+                          <button
+                            onClick={() => void respondInvite(run, true)}
+                            className="pressable flex-1 rounded-full bg-black py-2.5 font-bold text-white"
+                          >
+                            Aceitar convite
+                          </button>
+                          <button
+                            onClick={() => void respondInvite(run, false)}
+                            className="pressable flex-1 rounded-full bg-white/70 py-2.5 font-semibold text-black"
+                          >
+                            Recusar
+                          </button>
+                        </div>
+                      </div>
+                    ) : !isIn ? (
+                      <button
+                        onClick={() => void join(run)}
+                        className="pressable w-full rounded-full bg-black py-3 font-bold text-white"
+                      >
+                        Entrar na corrida
+                      </button>
+                    ) : (
+                      <p className="flex items-center justify-center gap-1.5 rounded-full bg-[#dcfce7] py-2.5 text-sm font-bold text-[#166534]">
+                        <Check className="size-4" strokeWidth={2} /> {myStatus[run.id] === "finished" ? "Terminaste esta corrida" : "Estás dentro"}
+                      </p>
+                    )}
+                    {isIn && myStatus[run.id] !== "finished" && run.status !== "cancelled" && run.status !== "finished" && (
+                      <button
+                        onClick={() => { setFinishFor(run); setFinishForm({ distance: run.distanceKm ? String(run.distanceKm).replace(".", ",") : "", minutes: "" }); }}
+                        className="pressable w-full rounded-full bg-black py-3 font-bold text-white"
+                      >
+                        Terminar corrida
+                      </button>
+                    )}
+                    {run.creatorId === myId && run.status !== "cancelled" && run.status !== "finished" && (
+                      <button
+                        onClick={() => setConfirmCancelRun(run)}
+                        className="pressable w-full rounded-full bg-red-50 py-3 font-bold text-red-600"
+                      >
+                        Cancelar corrida
+                      </button>
+                    )}
+
+                    {run.creatorId === myId && friends.length > 0 && (
+                      <div>
+                        <h3 className="section-label mb-2">Convidar amigos</h3>
+                        <div className="space-y-1.5">
+                          {friends.map((f) => {
+                            const already = invitedIds[run.id]?.has(f.id);
+                            return (
+                              <div
+                                key={f.id}
+                                className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-3 py-2"
+                              >
+                                <Avatar person={f} size={32} />
+                                <span className="min-w-0 flex-1 truncate font-semibold text-black">
+                                  {f.name}
+                                </span>
+                                {already ? (
+                                  <span className="shrink-0 text-xs font-bold text-[#166534]">
+                                    Convidado
+                                  </span>
+                                ) : (
+                                  <button
+                                    onClick={() => void inviteFriend(run, f)}
+                                    className="pressable shrink-0 rounded-full bg-black px-3.5 py-1.5 text-sm font-bold text-white"
+                                  >
+                                    Convidar
+                                  </button>
+                                )}
+                              </div>
+                            );
+          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <h3 className="section-label mb-2 flex items-center gap-1.5">
+                        <Trophy className="size-3.5" strokeWidth={1.7} /> {isFinishedRun(run) ? "Ranking final — distâncias e prémio" : "Ranking de participantes"}
+                      </h3>
+                      {people.length === 0 ? (
+                        <p className="text-sm text-black/50">Ainda ninguém confirmado — sê o primeiro.</p>
+                      ) : (
+                        <ol className="space-y-1.5">
+                          {people.map((p, i) => (
+                            <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-3 py-2">
+                              <span
+                                className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+                                  i === 0 ? "bg-black text-[#4ade80]" : "bg-black/[0.08] text-black"
+                                }`}
+                              >
+                                {i + 1}
+                              </span>
+                              <Avatar person={p} size={32} />
+                              <span className="min-w-0 flex-1 truncate font-semibold text-black">{p.name}</span>
+                              <span className="shrink-0 text-xs font-semibold text-black/50">
+                                {p.distanceKm != null ? `${String(p.distanceKm).replace(".", ",")} km` : ""}
+                                {p.durationSec ? ` · ${Math.floor(p.durationSec / 60)}:${String(p.durationSec % 60).padStart(2, "0")}` : ""}
+                                {fmtPaceSec(p.paceSecKm ?? null) ? ` · ${fmtPaceSec(p.paceSecKm ?? null)} /km` : ""}
+                                {runBets.some((b) => b.status === "settled" && b.winnerId === p.id)
+                                  ? ` · 🏆 ${runBets.filter((b) => b.status === "settled" && b.winnerId === p.id).reduce((s, b) => s + (b.stake ?? 0) * 2, 0)} scans`
+                                  : ""}
+                              </span>
+                              {p.id === myId && <span className="text-xs font-bold text-[#166534]">Tu</span>}
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+
+                    <div>
+                      <h3 className="section-label mb-2 flex items-center gap-1.5">
+                        <Coins className="size-3.5" strokeWidth={1.7} /> Apostas de scans
+                      </h3>
+                      {runBets.length === 0 ? (
+                        <p className="mb-2 text-sm text-black/50">{isIn ? "Sem aposta estipulada — quem entrou pode estipular agora." : "Sem apostas nesta corrida. Entra para estipular."}</p>
+                      ) : (
+                        <ul className="mb-2 space-y-1.5">
+                          {runBets.map((b) => (
+                            <li key={b.id} className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-3 py-2.5">
+                              <span className="shrink-0 rounded-full bg-black px-2.5 py-1 text-xs font-bold text-white">
+                                {b.status === "accepted" ? `Pote ${(b.stake ?? 0) * 2}` : b.stake ?? "—"} scans
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-sm font-medium text-black">
+                                {b.condition || "Desafio"}
+                              </span>
+                              {b.creatorId === myId && b.status === "open" ? (
+                                <button onClick={() => void cancelBet(b.id).then(() => { toast.success("Aposta cancelada, scans reembolsados."); return load(); }).catch(() => toast.error("Não deu para cancelar agora."))}
+                                  className="pressable shrink-0 rounded-full bg-black/[0.07] px-3.5 py-1.5 text-sm font-bold text-black">Cancelar</button>
+                              ) : b.creatorId !== myId && b.status === "open" ? (
+                                <button
+                                  onClick={() =>
+                                    void acceptBet(b.id)
+                                      .then(() => joinRun(myId, run.id).catch(() => undefined))
+                                      .then(() => {
+                                        toast.success("Aposta aceite. Boa corrida!");
+                                        return load();
+                                      })
+                                      .catch(() => toast.error("Não deu para aceitar agora."))
+                                  }
+                                  className="pressable shrink-0 rounded-full bg-black px-3.5 py-1.5 text-sm font-bold text-white"
+                                >
+                                  Aceitar
+                                </button>
+                              ) : (
+                                <span className="shrink-0 text-xs font-semibold text-black/45">
+                                  {b.status === "open" ? "À espera" : b.status === "settled" ? "Prémio em Recompensas" : b.status === "cancelled" ? "Reembolsada" : b.status}
+                                </span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {isIn && run.status !== "cancelled" && run.status !== "finished" && (
+                      <div className="flex gap-2">
+                        <input
+                          inputMode="numeric"
+                          placeholder="Scans"
+                          value={betForm[run.id]?.stake ?? ""}
+                          onChange={(e) =>
+                            setBetForm((b) => ({
+                              ...b,
+                              [run.id]: { stake: e.target.value, condition: b[run.id]?.condition ?? "" },
+                            }))
+                          }
+                          className="w-24 shrink-0 rounded-2xl bg-black/[0.04] px-3 py-2.5 text-black outline-none placeholder:text-black/40"
+                        />
+                        <input
+                          placeholder="Condição — ex.: chego primeiro"
+                          value={betForm[run.id]?.condition ?? ""}
+                          onChange={(e) =>
+                            setBetForm((b) => ({
+                              ...b,
+                              [run.id]: { stake: b[run.id]?.stake ?? "", condition: e.target.value },
+                            }))
+                          }
+                          className="min-w-0 flex-1 rounded-2xl bg-black/[0.04] px-3 py-2.5 text-black outline-none placeholder:text-black/40"
+                        />
+                        <button
+                          onClick={() => void createBet(run)}
+                          className="pressable shrink-0 rounded-full bg-black px-4 font-bold text-white"
+                        >
+                          Apostar
+                        </button>
+                      </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </article>
+              </SwipeRunCard>
+            );
+  };
+
   const nextRun = runs.find((r) => r.startsAt && r.startsAt > Date.now()) ?? runs[0];
 
   return (
@@ -1584,7 +1956,7 @@ export function RunsPanel({
       <div className="flex items-center gap-2">
         <span className="flex items-center gap-2 rounded-full bg-black px-4 py-2.5 font-bold text-white">
           <Coins className="size-4 text-[#4ade80]" strokeWidth={1.7} />
-          {wallet == null ? "—" : wallet} scans
+          {wallet == null ? "—" : wallet} scans · {String(fragments).replace(".", ",")} fragmentos
         </span>
         <button
           onClick={() => setShowCreate((s) => !s)}
@@ -1688,227 +2060,89 @@ export function RunsPanel({
           />
         ) : (
           <div className="space-y-3">
-            {runs.map((run) => {
-              const runBets = bets.filter((b) => b.runId === run.id);
-              const people = participants[run.id] ?? [];
-              const isIn =
-                joined.has(run.id) ||
-                run.creatorId === myId ||
-                myStatus[run.id] === "joined" ||
-                myStatus[run.id] === "finished";
-              const isInvited = myStatus[run.id] === "invited";
-              return (
-                <article key={run.id} className="glass-card overflow-hidden">
-                  <button onClick={() => void toggleRun(run)} className="pressable w-full px-4 py-4 text-left">
-                    <div className="flex items-start gap-3">
-                      <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
-                        <Footprints className="size-5" strokeWidth={1.6} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-bold text-black">{run.title}</span>
-                        <span className="mt-0.5 block text-sm text-black/55">
-                          {run.startsAt
-                            ? new Date(run.startsAt).toLocaleString("pt-PT", {
-                                weekday: "short",
-                                day: "numeric",
-                                month: "short",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })
-                            : "Hora a combinar"}
-                          {run.destination ? ` · → ${run.destination}` : ""}{run.distanceKm ? ` · ${String(run.distanceKm).replace(".", ",")} km` : ""}
-                          {run.pace ? ` · ${run.pace} /km` : ""}
-                          {run.participants != null ? ` · ${run.participants} dentro` : ""}
-                        </span>
-                      </span>
-                      <ChevronDown
-                        className={`size-5 shrink-0 text-black/35 transition-transform ${openRun === run.id ? "rotate-180" : ""}`}
-                        strokeWidth={1.7}
-                      />
-                    </div>
-                  </button>
-                  {openRun === run.id && (
-                    <div className="space-y-4 px-4 pb-4">
-                      {isInvited ? (
-                        <div className="rounded-2xl bg-[#dcfce7] px-4 py-3">
-                          <p className="text-sm font-bold text-[#166534]">
-                            Foste convidado para esta corrida.
-                          </p>
-                          <div className="mt-2 flex gap-2">
-                            <button
-                              onClick={() => void respondInvite(run, true)}
-                              className="pressable flex-1 rounded-full bg-black py-2.5 font-bold text-white"
-                            >
-                              Aceitar convite
-                            </button>
-                            <button
-                              onClick={() => void respondInvite(run, false)}
-                              className="pressable flex-1 rounded-full bg-white/70 py-2.5 font-semibold text-black"
-                            >
-                              Recusar
-                            </button>
-                          </div>
-                        </div>
-                      ) : !isIn ? (
-                        <button
-                          onClick={() => void join(run)}
-                          className="pressable w-full rounded-full bg-black py-3 font-bold text-white"
-                        >
-                          Entrar na corrida
-                        </button>
-                      ) : (
-                        <p className="flex items-center justify-center gap-1.5 rounded-full bg-[#dcfce7] py-2.5 text-sm font-bold text-[#166534]">
-                          <Check className="size-4" strokeWidth={2} /> Estás dentro
-                        </p>
-                      )}
-
-                      {run.creatorId === myId && friends.length > 0 && (
-                        <div>
-                          <h3 className="section-label mb-2">Convidar amigos</h3>
-                          <div className="space-y-1.5">
-                            {friends.map((f) => {
-                              const already = invitedIds[run.id]?.has(f.id);
-                              return (
-                                <div
-                                  key={f.id}
-                                  className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-3 py-2"
-                                >
-                                  <Avatar person={f} size={32} />
-                                  <span className="min-w-0 flex-1 truncate font-semibold text-black">
-                                    {f.name}
-                                  </span>
-                                  {already ? (
-                                    <span className="shrink-0 text-xs font-bold text-[#166534]">
-                                      Convidado
-                                    </span>
-                                  ) : (
-                                    <button
-                                      onClick={() => void inviteFriend(run, f)}
-                                      className="pressable shrink-0 rounded-full bg-black px-3.5 py-1.5 text-sm font-bold text-white"
-                                    >
-                                      Convidar
-                                    </button>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      <div>
-                        <h3 className="section-label mb-2 flex items-center gap-1.5">
-                          <Trophy className="size-3.5" strokeWidth={1.7} /> Ranking de participantes
-                        </h3>
-                        {people.length === 0 ? (
-                          <p className="text-sm text-black/50">Ainda ninguém confirmado — sê o primeiro.</p>
-                        ) : (
-                          <ol className="space-y-1.5">
-                            {people.map((p, i) => (
-                              <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-3 py-2">
-                                <span
-                                  className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
-                                    i === 0 ? "bg-black text-[#4ade80]" : "bg-black/[0.08] text-black"
-                                  }`}
-                                >
-                                  {i + 1}
-                                </span>
-                                <Avatar person={p} size={32} />
-                                <span className="min-w-0 flex-1 truncate font-semibold text-black">{p.name}</span>
-                                {fmtPaceSec(p.paceSecKm ?? null) && (
-                                  <span className="shrink-0 text-xs font-semibold text-black/50">
-                                    {fmtPaceSec(p.paceSecKm ?? null)} /km
-                                  </span>
-                                )}
-                                {p.id === myId && <span className="text-xs font-bold text-[#166534]">Tu</span>}
-                              </li>
-                            ))}
-                          </ol>
-                        )}
-                      </div>
-
-                      <div>
-                        <h3 className="section-label mb-2 flex items-center gap-1.5">
-                          <Coins className="size-3.5" strokeWidth={1.7} /> Apostas de scans
-                        </h3>
-                        {runBets.length === 0 ? (
-                          <p className="mb-2 text-sm text-black/50">Sem apostas nesta corrida. Lança o desafio.</p>
-                        ) : (
-                          <ul className="mb-2 space-y-1.5">
-                            {runBets.map((b) => (
-                              <li key={b.id} className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-3 py-2.5">
-                                <span className="shrink-0 rounded-full bg-black px-2.5 py-1 text-xs font-bold text-white">
-                                  {b.status === "accepted" ? `Pote ${(b.stake ?? 0) * 2}` : b.stake ?? "—"} scans
-                                </span>
-                                <span className="min-w-0 flex-1 truncate text-sm font-medium text-black">
-                                  {b.condition || "Desafio"}
-                                </span>
-                                {b.creatorId === myId && b.status === "open" ? (
-                                  <button onClick={() => void cancelBet(b.id).then(() => { toast.success("Aposta cancelada, scans reembolsados."); return load(); }).catch(() => toast.error("Não deu para cancelar agora."))}
-                                    className="pressable shrink-0 rounded-full bg-black/[0.07] px-3.5 py-1.5 text-sm font-bold text-black">Cancelar</button>
-                                ) : b.creatorId !== myId && b.status === "open" ? (
-                                  <button
-                                    onClick={() =>
-                                      void acceptBet(b.id)
-                                        .then(() => {
-                                          toast.success("Aposta aceite. Boa corrida!");
-                                          return load();
-                                        })
-                                        .catch(() => toast.error("Não deu para aceitar agora."))
-                                    }
-                                    className="pressable shrink-0 rounded-full bg-black px-3.5 py-1.5 text-sm font-bold text-white"
-                                  >
-                                    Aceitar
-                                  </button>
-                                ) : (
-                                  <span className="shrink-0 text-xs font-semibold text-black/45">
-                                    {b.status === "open" ? "À espera" : b.status}
-                                  </span>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        <div className="flex gap-2">
-                          <input
-                            inputMode="numeric"
-                            placeholder="Scans"
-                            value={betForm[run.id]?.stake ?? ""}
-                            onChange={(e) =>
-                              setBetForm((b) => ({
-                                ...b,
-                                [run.id]: { stake: e.target.value, condition: b[run.id]?.condition ?? "" },
-                              }))
-                            }
-                            className="w-24 shrink-0 rounded-2xl bg-black/[0.04] px-3 py-2.5 text-black outline-none placeholder:text-black/40"
-                          />
-                          <input
-                            placeholder="Condição — ex.: chego primeiro"
-                            value={betForm[run.id]?.condition ?? ""}
-                            onChange={(e) =>
-                              setBetForm((b) => ({
-                                ...b,
-                                [run.id]: { stake: b[run.id]?.stake ?? "", condition: e.target.value },
-                              }))
-                            }
-                            className="min-w-0 flex-1 rounded-2xl bg-black/[0.04] px-3 py-2.5 text-black outline-none placeholder:text-black/40"
-                          />
-                          <button
-                            onClick={() => void createBet(run)}
-                            className="pressable shrink-0 rounded-full bg-black px-4 font-bold text-white"
-                          >
-                            Apostar
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
+            {proximas.map(renderRun)}
+            {proximas.length === 0 && <p className="px-1 text-sm text-black/50">Sem corridas próximas. Arrasta uma corrida para a esquerda para arquivar.</p>}
           </div>
         )}
       </section>
+
+      {terminadas.length > 0 && (
+        <section>
+          <h2 className="section-label mb-2 px-1">Terminadas</h2>
+          <div className="space-y-3">{terminadas.map(renderRun)}</div>
+          <p className="mt-2 px-1 text-xs text-black/45">Arrasta para a direita para remover, para a esquerda para arquivar.</p>
+        </section>
+      )}
+      {arquivadas.length > 0 && (
+        <section>
+          <button onClick={() => setShowArchived((s) => !s)} className="pressable section-label mb-2 flex items-center gap-1.5 px-1">
+            <Archive className="size-3.5" /> Arquivadas ({arquivadas.length}) {showArchived ? "▾" : "▴"}
+          </button>
+          {showArchived && <div className="space-y-3">{arquivadas.map(renderRun)}</div>}
+        </section>
+      )}
+
+      <AnimatePresence>
+        {confirmCancelRun && (
+          <Sheet onClose={() => setConfirmCancelRun(null)}>
+            <p className="text-lg font-bold text-black">Cancelar "{confirmCancelRun.title}"?</p>
+            <p className="mt-1 text-sm leading-snug text-black/60">
+              A corrida é cancelada para todos e as apostas são reembolsadas a quem apostou.
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button onClick={() => setConfirmCancelRun(null)} className="pressable flex-1 rounded-full bg-black/[0.06] py-3 font-semibold text-black">Manter corrida</button>
+              <button
+                onClick={() => {
+                  const run = confirmCancelRun;
+                  setConfirmCancelRun(null);
+                  void cancelRun(run.id)
+                    .then(() => { toast.success("Corrida cancelada. Apostas reembolsadas."); return load(); })
+                    .catch(() => toast.error("Não deu para cancelar agora."));
+                }}
+                className="pressable flex-1 rounded-full bg-black py-3 font-bold text-white"
+              >
+                Cancelar corrida
+              </button>
+            </div>
+          </Sheet>
+        )}
+        {finishFor && (
+          <Sheet onClose={() => setFinishFor(null)}>
+            <p className="text-lg font-bold text-black">Terminar "{finishFor.title}"</p>
+            <p className="mt-1 text-sm leading-snug text-black/60">
+              Regista a tua distância e tempo finais. O primeiro a completar
+              {finishFor.distanceKm ? ` ${String(finishFor.distanceKm).replace(".", ",")} km` : " a corrida"} ganha o pote,
+              que fica em Perfil → Recompensas para reivindicar. Ganhas fragmentos
+              por km (taxa proposta 0,1/km); velocidade anormal não conta.
+            </p>
+            <div className="mt-3 flex gap-2">
+              <label className="flex flex-1 items-center gap-2 rounded-2xl bg-black/[0.04] px-4 py-3">
+                <input inputMode="decimal" value={finishForm.distance} onChange={(e) => setFinishForm({ ...finishForm, distance: e.target.value })} placeholder="Distância" className="min-w-0 flex-1 bg-transparent font-semibold text-black outline-none placeholder:font-normal placeholder:text-black/40" />
+                <span className="text-sm text-black/50">km</span>
+              </label>
+              <label className="flex flex-1 items-center gap-2 rounded-2xl bg-black/[0.04] px-4 py-3">
+                <input inputMode="numeric" value={finishForm.minutes} onChange={(e) => setFinishForm({ ...finishForm, minutes: e.target.value })} placeholder="Tempo" className="min-w-0 flex-1 bg-transparent font-semibold text-black outline-none placeholder:font-normal placeholder:text-black/40" />
+                <span className="text-sm text-black/50">min</span>
+              </label>
+            </div>
+            <button
+              onClick={() => {
+                const dist = Number(finishForm.distance.replace(",", "."));
+                const mins = Number(finishForm.minutes.replace(",", "."));
+                if (!dist || dist <= 0 || !mins || mins <= 0) { toast.error("Indica distância e tempo finais."); return; }
+                const run = finishFor;
+                setFinishFor(null);
+                void finishRun(myId, run.id, { distanceKm: dist, durationSec: Math.round(mins * 60) })
+                  .then(() => { toast.success("Corrida terminada! Vê o ranking final e o prémio em Recompensas."); return load(); })
+                  .catch(() => toast.error("Não deu para terminar agora."));
+              }}
+              className="pressable mt-3 w-full rounded-full bg-black py-3.5 font-bold text-white"
+            >
+              Registar final
+            </button>
+          </Sheet>
+        )}
+      </AnimatePresence>
 
       {/* Pós-corrida: nutrição de recuperação */}
       <section className="glass-card p-4">

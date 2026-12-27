@@ -448,6 +448,7 @@ export function CommunityMap(props: CommunityMapProps) {
   const runCardContentRef = useRef<HTMLDivElement>(null);
   const [runCardH, setRunCardH] = useState(230);
   const [locatePrompt, setLocatePrompt] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
   const [locateDismissed, setLocateDismissed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [cssFullscreen, setCssFullscreen] = useState(false);
@@ -1364,7 +1365,12 @@ export function CommunityMap(props: CommunityMapProps) {
 
   // Mapa ocupa a PÁGINA INTEIRA (Zerox): fundo fullscreen atrás da barra
   // inferior transformada; controlos flutuam por cima, acima da barra.
-  const navClear = "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px) + 8px)";
+  // Tela cheia: a barra inferior some, mas o card Iniciar corrida e a
+  // rota marcada ficam VISÍVEIS e geríveis encostados ao fundo (Zerox)
+  // — antes ficavam à altura da barra e desapareciam da gestão.
+  const navClear = fullscreenActive
+    ? "calc(env(safe-area-inset-bottom, 0px) + 16px)"
+    : "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px) + 8px)";
   // Portal para o body (causa raiz mapa vazio no telemóvel): dentro do
   // PageElastic/page-slime (ancestral com transform) o fixed inset-0
   // ancorava ao ancestral, não ao ecrã, e o canvas WebGL nascia com
@@ -1597,16 +1603,6 @@ export function CommunityMap(props: CommunityMapProps) {
           </button>
         </div>
 
-        {/* Parar sem sair da tela cheia */}
-        {fullscreenActive && activity && !selected && (
-          <button
-            onClick={stopActivity}
-            className="pressable absolute bottom-4 left-3 z-30 flex items-center gap-2 rounded-full bg-black px-4 py-3 font-bold text-white shadow-lg"
-          >
-            <Square className="size-4" strokeWidth={1.8} /> Parar atividade
-          </button>
-        )}
-
         {!privacy.trackingConsent && !controlsOpen && (
           <button onClick={() => setControlsOpen(true)} style={{ bottom: navClear }}
             className="pressable absolute inset-x-3 z-30 mx-auto flex w-fit items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-black shadow-lg">
@@ -1653,6 +1649,28 @@ export function CommunityMap(props: CommunityMapProps) {
               <strong className="text-black">Sem localização.</strong> {geoError} O mapa fica centrado em Lisboa
               aproximada.
             </p>
+          </div>
+        )}
+
+        {confirmStop && (
+          <div className="absolute inset-0 z-50 flex items-end justify-center bg-black/45 p-3" style={{ paddingBottom: navClear }}>
+            <div className="w-full max-w-md rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.4)]">
+              <p className="font-bold text-black">Parar a atividade?</p>
+              <p className="mt-1 text-sm leading-snug text-black/60">
+                Sais do mapa na hora{planned ? " e a rota marcada fica guardada para retomares" : ""}. O rastro desta atividade termina aqui.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button onClick={() => setConfirmStop(false)} className="pressable min-w-0 flex-1 truncate rounded-full bg-black/[0.06] px-2 py-3 text-sm font-bold text-black">
+                  Continuar
+                </button>
+                <button
+                  onClick={() => { setConfirmStop(false); stopActivity(); }}
+                  className="pressable min-w-0 flex-1 truncate rounded-full bg-black px-2 py-3 text-sm font-bold text-white"
+                >
+                  Parar atividade
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1794,7 +1812,7 @@ export function CommunityMap(props: CommunityMapProps) {
               <button aria-label="Mudar estado" onClick={(e) => { e.stopPropagation(); setRunning((r) => !r); }} className="pressable flex size-8 items-center justify-center rounded-full bg-black/[0.07] text-black">
                 <Footprints className="size-4" />
               </button>
-              <button aria-label="Parar atividade" onClick={(e) => { e.stopPropagation(); stopActivity(); }} className="pressable flex size-8 items-center justify-center rounded-full bg-black/[0.07] text-black">
+              <button aria-label="Parar atividade" onClick={(e) => { e.stopPropagation(); setConfirmStop(true); }} className="pressable flex size-8 items-center justify-center rounded-full bg-black/[0.07] text-black">
                 <Square className="size-3.5" />
               </button>
             </div>
@@ -1825,7 +1843,7 @@ export function CommunityMap(props: CommunityMapProps) {
                   {running ? "Estou parado" : "Estou a correr"}
                 </button>
                 <button
-                  onClick={stopActivity}
+                  onClick={() => setConfirmStop(true)}
                   className="pressable flex min-w-0 flex-1 items-center justify-center gap-2 truncate rounded-full bg-black px-2 py-3.5 text-sm font-bold text-white"
                 >
                   <Square className="size-4" strokeWidth={1.8} /> Parar atividade

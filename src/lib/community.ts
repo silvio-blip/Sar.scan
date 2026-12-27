@@ -191,6 +191,8 @@ export type Run = {
   meetLng: number | null;
   visibility: string | null;
   status: string | null;
+  creatorName: string | null;
+  creatorAvatarUrl: string | null;
 };
 
 export type RunParticipant = {
@@ -204,7 +206,7 @@ export type RunParticipant = {
   profile: CommunityProfile | null;
 };
 
-export type Wallet = { userId: string; balance: number; held: number };
+export type Wallet = { userId: string; balance: number; held: number; fragments: number };
 
 export type Bet = {
   id: string;
@@ -1705,6 +1707,8 @@ function mapRun(row: Row): Run {
     meetLng: num(row.meet_lng),
     visibility: str(row.visibility),
     status: str(row.status),
+    creatorName: null,
+    creatorAvatarUrl: null,
   };
 }
 
@@ -1716,7 +1720,19 @@ export async function listRuns(opts?: {
   if (opts?.status) query = query.eq("status", opts.status);
   const { data, error } = await query.limit(opts?.limit ?? 50);
   assertNoError(error, "Não foi possível carregar as corridas.");
-  return ((data ?? []) as Row[]).map(mapRun);
+  const runs = ((data ?? []) as Row[]).map(mapRun);
+  // Foto/nome do criador no convite e na corrida (Zerox).
+  const creators = await fetchProfiles([...new Set(runs.map((r) => r.creatorId))]).catch(
+    () => new Map(),
+  );
+  for (const run of runs) {
+    const cp = creators.get(run.creatorId);
+    if (cp) {
+      run.creatorName = cp.displayName;
+      run.creatorAvatarUrl = cp.avatarUrl;
+    }
+  }
+  return runs;
 }
 
 async function getOrCreateRunConversation(
@@ -1837,51 +1853,64 @@ export async function respondRunInvite(
   assertNoError(error, "Não foi possível responder ao convite.");
 }
 
-/** Termina a minha participação (e sai do mapa de presença). */
+/** Termina a minha corrida: servidor regista distância/duração,
+ *  liquida apostas aceites para o primeiro a completar o alvo e o
+ *  pote vira Recompensa reivindicável no perfil. */
 export async function finishRun(
   myId: string,
   runId: string,
-  stats: {
-    distanceKm: number;
-    durationSec: number;
-    avgPaceSecKm?: number | null;
-    gpsVerified?: boolean;
-  },
+  stats: { distanceKm: number; durationSec: number },
 ): Promise<void> {
-  const avgPaceSecKm =
-    stats.avgPaceSecKm ??
-    (stats.distanceKm > 0 ? Math.round(stats.durationSec / stats.distanceKm) : null);
-  const { error } = await db
-    .from("run_participants")
-    .update({
-      status: "finished",
-      distance_km: stats.distanceKm,
-      duration_sec: Math.round(stats.durationSec),
-      avg_pace_sec_km: avgPaceSecKm,
-      gps_verified: stats.gpsVerified ?? false,
-      finished_at: new Date().toISOString(),
-    })
-    .eq("run_id", runId)
-    .eq("user_id", myId);
-  assertNoError(error, "Não foi possível terminar a corrida.");
-  // Primeiro a completar a distância (verificado) ganha o pote total.
-  await db.rpc("settle_run_bets", { p_run_id: runId }).then(() => undefined, () => undefined);
+  const { error } = await db.rpc("finish_run", {
+    p_run_id: runId,
+    p_distance_km: stats.distanceKm,
+    p_duration_sec: Math.round(stats.durationSec),
+  });
+  if (error) throw friendly(error, "Não foi possível terminar a corrida.");
   stopPresenceHeartbeat();
   await stopPresence(myId).catch(() => undefined);
+}
+
+/** Criador cancela a corrida (apostas reembolsadas no servidor). */
+export async function cancelRun(runId: string): Promise<void> {
+  const { error } = await db.rpc("cancel_run", { p_run_id: runId });
+  if (error) throw friendly(error, "Não foi possível cancelar a corrida.");
+}
+
+/** Arquivar/desarquivar ou remover (só terminadas) da minha lista. */
+export async function setRunListState(
+  myId: string,
+  runId: string,
+  state: "archived" | "removed" | "visible",
+): Promise<void> {
+  const patch =
+    state === "archived"
+      ? { archived_at: new Date().toISOString(), removed_at: null }
+      : state === "removed"
+        ? { removed_at: new Date().toISOString(), archived_at: null }
+        : { archived_at: null, removed_at: null };
+  const { error } = await db
+    .from("run_participants")
+    .update(patch)
+    .eq("run_id", runId)
+    .eq("user_id", myId);
+  assertNoError(error, "Não foi possível atualizar a lista de corridas.");
 }
 
 /** As minhas participações (para ver convites recebidos e o meu estado). */
 export async function listMyRunParticipations(
   myId: string,
-): Promise<{ runId: string; status: string }[]> {
+): Promise<{ runId: string; status: string; archived: boolean; removed: boolean }[]> {
   const { data, error } = await db
     .from("run_participants")
-    .select("run_id,status")
+    .select("run_id,status,archived_at,removed_at")
     .eq("user_id", myId);
   assertNoError(error, "Não foi possível carregar os teus convites de corrida.");
   return ((data ?? []) as Row[]).map((r) => ({
     runId: String(r.run_id),
     status: String(r.status ?? ""),
+    archived: !!r.archived_at,
+    removed: !!r.removed_at,
   }));
 }
 
@@ -1964,12 +1993,13 @@ export async function getWallet(myId: string): Promise<Wallet> {
     .eq("user_id", myId)
     .maybeSingle();
   assertNoError(error, "Não foi possível carregar a carteira.");
-  if (!data) return { userId: myId, balance: 0, held: 0 };
+  if (!data) return { userId: myId, balance: 0, held: 0, fragments: 0 };
   const row = data as Row;
   return {
     userId: myId,
     balance: num(row.balance) ?? 0,
     held: num(row.held) ?? 0,
+    fragments: num(row.fragments) ?? 0,
   };
 }
 

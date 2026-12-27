@@ -184,6 +184,33 @@ export function PremiumPage() {
   const [purchasedPlan, setPurchasedPlan] = useState<PlanDef | null>(null);
   const [confirmingPlan, setConfirmingPlan] = useState<PlanDef | null>(null);
   const [showExternalRedirectOverlay, setShowExternalRedirectOverlay] = useState(false);
+  const [fragments, setFragments] = useState<number>(0);
+  const [redeeming, setRedeeming] = useState(false);
+  useEffect(() => {
+    if (!user) return;
+    void supabase
+      .from("scan_wallets")
+      .select("fragments")
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data }) => setFragments(Number((data as { fragments?: number } | null)?.fragments ?? 0)));
+  }, [user]);
+  const redeemFragments = async (amount: number) => {
+    if (redeeming || amount <= 0) return;
+    setRedeeming(true);
+    try {
+      const { data, error } = await supabase.rpc("redeem_fragments", { p_amount: amount });
+      if (error) throw error;
+      const row = Array.isArray(data) ? data[0] : data;
+      setFragments(Number((row as { fragments_left?: number })?.fragments_left ?? 0));
+      toast.success(`+${amount} scans resgatados dos fragmentos — sem pagamento.`);
+      void refresh?.();
+    } catch {
+      toast.error("Não deu para resgatar agora.");
+    } finally {
+      setRedeeming(false);
+    }
+  };
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -812,6 +839,42 @@ export function PremiumPage() {
           </div>
         </div>
       )}
+
+      {/* Fragmentos das corridas: resgatar por scans sem pagamento */}
+      <div className="glass-card p-5">
+        <div className="flex items-center gap-4">
+          <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-[#dcfce7] text-[#166534]">
+            <Gift className="size-7" strokeWidth={2} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-bold text-neutral-900">
+              {String(fragments).replace(".", ",")} fragmentos
+            </p>
+            <p className="text-[13px] font-medium text-black/55">
+              Ganhados a correr. Resgata 1 fragmento = 1 scan, sem pagamento.
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 flex gap-2">
+          {[1, 5, 10].map((n) => (
+            <button
+              key={n}
+              disabled={redeeming || fragments < n}
+              onClick={() => void redeemFragments(n)}
+              className="pressable flex-1 rounded-full bg-black py-2.5 text-sm font-bold text-white disabled:opacity-35"
+            >
+              Resgatar {n}
+            </button>
+          ))}
+          <button
+            disabled={redeeming || fragments < 1}
+            onClick={() => void redeemFragments(Math.floor(fragments))}
+            className="pressable flex-1 rounded-full bg-black/[0.06] py-2.5 text-sm font-bold text-black disabled:opacity-35"
+          >
+            Todos ({Math.floor(fragments)})
+          </button>
+        </div>
+      </div>
 
       <div className="flex flex-col gap-3.5">
         <div className="flex items-center justify-between px-1">
