@@ -74,6 +74,7 @@ function SyncSheet({
     // Permissão automática ao encostar/ligar: digital ou palavra-passe
     // do sistema aparece sozinha (APK). No navegador não há digital:
     // fica o botão com o código igual nos dois ecrãs.
+    if (isNativeApp()) setNfcMsg("A pedir a tua digital ou palavra-passe…");
     const ok = await confirmWithDeviceCredential();
     if (ok === true) {
       setNfcMsg(null);
@@ -479,7 +480,8 @@ function SyncSheet({
             </p>
             <button
               onClick={() => void (async () => {
-                const ok = await confirmWithDeviceCredential();
+                if (isNativeApp()) setNfcMsg("A pedir a tua digital ou palavra-passe…");
+    const ok = await confirmWithDeviceCredential();
                 if (ok === false) { setNfcMsg("Digital/palavra-passe não confirmada — sincronização não permitida."); return; }
                 await syncRef.current?.confirm();
               })()}

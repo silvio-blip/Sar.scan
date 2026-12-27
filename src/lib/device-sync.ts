@@ -130,6 +130,8 @@ export class DeviceSync {
   private receivedOther = false;
   private mergedCounts = { messages: 0, conversations: 0 };
   private destroyed = false;
+  private finished = false;
+  private otherDone = false;
 
   constructor(
     private myUserId: string,
@@ -138,6 +140,9 @@ export class DeviceSync {
   ) {}
 
   private fail(message: string) {
+    // Depois de terminar, fechar num lado NUNCA é erro no outro.
+    if (this.finished) return;
+    if (this.sentMine && this.receivedOther) { this.maybeDone(); return; }
     if (!this.destroyed) this.onState({ phase: "error", message });
   }
 
@@ -196,7 +201,11 @@ export class DeviceSync {
     });
     conn.on("data", (raw) => void this.onData(raw as Msg, pair));
     conn.on("close", () => {
-      if (!this.destroyed) this.fail("Ligação fechada antes de terminar.");
+      if (this.finished || this.destroyed) return;
+      if (this.sentMine && this.receivedOther) { this.maybeDone(); return; }
+      // O outro terminou e fechou: se já recebi tudo, é sucesso.
+      if (this.otherDone && this.receivedOther) { this.finished = true; this.onState({ phase: "done", ...this.mergedCounts }); return; }
+      this.fail("Ligação fechada antes de terminar.");
     });
     conn.on("error", () => this.fail("Erro na ligação direta entre dispositivos."));
   }
@@ -241,6 +250,9 @@ export class DeviceSync {
         if (this.chunks.filter(Boolean).length === msg.total) {
           await this.finishReceive();
         }
+      } else if (msg.t === "done") {
+        this.otherDone = true;
+        if (this.sentMine && this.receivedOther) this.maybeDone();
       } else if (msg.t === "error") {
         this.fail("O outro dispositivo recusou: conta diferente.");
       }
@@ -283,7 +295,10 @@ export class DeviceSync {
     this.maybeDone();
   }
   private maybeDone() {
+    if (this.finished) return;
     if (this.sentMine && this.receivedOther && this.bundle) {
+      this.finished = true;
+      try { this.conn?.send({ t: "done" } satisfies Msg); } catch { /* já fechado */ }
       this.onState({ phase: "done", ...this.mergedCounts });
     }
   }
@@ -383,7 +398,8 @@ async function nativeSync(): Promise<NativeSync | null> {
 }
 export async function confirmWithDeviceCredential(): Promise<boolean | null> {
   const n = await nativeSync();
-  if (!n?.authenticate) return null; // web: confirmação pelo código igual
+  if (!n) return null; // web: confirmação pelo código igual nos dois ecrãs
+  if (!n.authenticate) return false; // APK antigo sem digital: nunca passar em silêncio
   try { return Boolean((await n.authenticate({ title: "Sincronizar dispositivos" })).ok); }
   catch { return false; }
 }

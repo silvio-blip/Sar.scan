@@ -1119,14 +1119,6 @@ export function MessagesPanel({
           </span>
         </button>
         <button
-          aria-label={`Videochamada com ${active.name}`}
-          title={`Videochamada com ${active.name}`}
-          onClick={() => onCall(active, true)}
-          className="pressable relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-black"
-        >
-          <Video className="size-5" strokeWidth={1.6} />
-        </button>
-        <button
           aria-label={`Ligar a ${active.name}`}
           title={`Ligar a ${active.name}`}
           onClick={() => onCall(active, false)}
