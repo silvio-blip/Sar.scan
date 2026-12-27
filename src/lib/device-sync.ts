@@ -209,6 +209,21 @@ export class DeviceSync {
           this.fail("O outro dispositivo está noutra conta. Entra com a mesma conta nos dois.");
           return;
         }
+        // Mesma conta verificada na BD (sessão real Supabase), não só
+        // no que o outro dispositivo afirma: a sessão deste aparelho
+        // tem de ser exatamente a conta dos dois lados.
+        try {
+          const { supabase } = await import("@/integrations/supabase/client");
+          const { data } = await supabase.auth.getUser();
+          if (!data.user || data.user.id !== this.myUserId || data.user.id !== msg.userId) {
+            this.conn?.send({ t: "error", message: "conta diferente" } satisfies Msg);
+            this.fail("Não confirmei a mesma conta na base de dados. Entra outra vez com a mesma conta nos dois dispositivos.");
+            return;
+          }
+        } catch {
+          this.fail("Sem ligação para verificar a conta na base de dados. Tenta outra vez com internet.");
+          return;
+        }
         const { key, sas } = await sharedKey(pair, msg.pub);
         this.key = key;
         this.onState({ phase: "confirm", sas, otherUserId: msg.userId });

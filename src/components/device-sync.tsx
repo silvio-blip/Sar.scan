@@ -2,7 +2,9 @@
 // para outro dispositivo da mesma conta, direto e encriptado, sem BD.
 // Emparelhar por QR, código, ou NFC quando o sistema permite.
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useDragControls } from "motion/react";
+import { sweepSuccess } from "@/lib/sweep-success";
 import { Check, Nfc, QrCode, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   DeviceSync,
@@ -15,6 +17,14 @@ import {
   nfcStopNative,
   type SyncState,
 } from "@/lib/device-sync";
+
+/** Encostar NFC: ondinhas Liquid Glass na tela toda (confirmação
+ * existente da app, reutilizada) + vibração — nos DOIS dispositivos:
+ * quem lê ao detetar, quem mostra o QR ao outro ligar. */
+export function nfcTouchFeedback() {
+  try { navigator.vibrate?.([60, 40, 60]); } catch { /* sem vibração */ }
+  sweepSuccess();
+}
 
 function SyncSheet({
   myId,
@@ -57,13 +67,37 @@ function SyncSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPayload]);
 
+  const credentialAskedRef = useRef(false);
+  const askCredentialAndConfirm = async () => {
+    if (credentialAskedRef.current) return;
+    credentialAskedRef.current = true;
+    // Permissão automática ao encostar/ligar: digital ou palavra-passe
+    // do sistema aparece sozinha (APK). No navegador não há digital:
+    // fica o botão com o código igual nos dois ecrãs.
+    const ok = await confirmWithDeviceCredential();
+    if (ok === true) {
+      setNfcMsg(null);
+      await syncRef.current?.confirm();
+    } else if (ok === false) {
+      credentialAskedRef.current = false;
+      setNfcMsg("Digital/palavra-passe não confirmada — toca no botão para tentar outra vez.");
+    }
+  };
+
   const start = (m: "send" | "receive", code?: string) => {
     cleanup();
+    credentialAskedRef.current = false;
     setMode(m);
     setState(null);
     setQr(null);
     const sync = new DeviceSync(myId, m, (s) => {
       setState(s);
+      if (s.phase === "confirm") {
+        // Os dois lados chegam aqui: ondinhas + vibração + permissão
+        // automática, sem o utilizador ter de procurar botão nenhum.
+        nfcTouchFeedback();
+        void askCredentialAndConfirm();
+      }
       if (s.phase === "waiting") {
         void nfcArmNative(s.payload); // aproximar o outro (em qualquer aba da Comunidade) liga sozinho
         void import("qrcode")
@@ -158,7 +192,10 @@ function SyncSheet({
     }
   };
 
-  return (
+  // Portal em document.body: a camada de fundo ocupa a tela INTEIRA em
+  // qualquer tamanho, sem corte — dentro da página, transform/elastic
+  // dos contentores prendia o fixed e cortava a camada.
+  return createPortal(
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -170,9 +207,11 @@ function SyncSheet({
       onTouchMove={(e) => e.stopPropagation()}
       onTouchEnd={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[90] flex items-end justify-center sm:items-center"
+      className="fixed inset-0 z-[90] flex h-[100dvh] w-[100dvw] items-end justify-center sm:items-center"
+      style={{ top: 0, left: 0, right: 0, bottom: 0 }}
       onClick={() => { if (state?.phase === "transferring") return; cleanup(); onClose(); }}
     >
+      <div aria-hidden className="absolute inset-0 h-full w-full" />
       <motion.div
         initial={{ y: 40, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
@@ -193,7 +232,7 @@ function SyncSheet({
           maxHeight: "calc(100dvh - max(12px, env(safe-area-inset-top, 12px)))",
           paddingBottom: "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px) + 14px)",
         }}
-        className="w-full max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[28px] bg-white px-5 pt-2 text-black sm:rounded-[28px]"
+        className="relative z-10 w-full max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[28px] bg-white px-5 pt-2 text-black sm:rounded-[28px]"
       >
         <div
           aria-label="Arrastar para fechar"
@@ -258,7 +297,7 @@ function SyncSheet({
 
         {mode === "receive" && !state && (
           <div className="space-y-3">
-            <video ref={videoRef} playsInline muted className="w-full rounded-3xl bg-black/[0.05]" />
+            <video ref={videoRef} playsInline muted className="aspect-square max-h-[42dvh] w-full rounded-3xl bg-black/[0.05] object-cover" />
             <button
               onClick={() => void scanQr()}
               className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black px-5 py-3 font-bold text-white"
@@ -296,7 +335,8 @@ function SyncSheet({
         {state?.phase === "confirm" && (
           <div className="text-center">
             <p className="text-sm text-black/55">
-              Confirma que este código é igual nos dois dispositivos:
+              Mesma conta verificada. Confirma com a tua digital ou
+              palavra-passe — e que este código é igual nos dois:
             </p>
             <p className="my-3 text-4xl font-black tracking-[0.25em]">
               {state.sas.slice(0, 3)} {state.sas.slice(3)}
@@ -368,7 +408,8 @@ function SyncSheet({
           </p>
         )}
       </motion.div>
-    </motion.div>
+    </motion.div>,
+    document.body,
   );
 }
 
@@ -390,6 +431,14 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
   useEffect(() => {
     if (!myId) return;
     let alive = true;
+    // NFC automático mesmo SEM modal aberto: encostar deteta sozinho,
+    // ondinhas+vibração, abre direto na permissão (digital/senha).
+    const onNfcPayload = (pl: string) => {
+      if (!alive) return;
+      nfcTouchFeedback();
+      setPayload(pl);
+      setOpen(true);
+    };
     // NFC nativo: fica à escuta enquanto estiver na Comunidade.
     void (async () => {
       while (alive) {
@@ -397,12 +446,11 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
         if (!alive || !got) break;
         // Mesmo com a folha aberta (ex.: em Escanear QR) o payload entra;
         // a folha ignora-o se estiver a mostrar o próprio QR.
-        setPayload(got);
-        setOpen(true);
+        onNfcPayload(got);
       }
     })();
     if (nfcAvailable()) {
-      void nfcRead((pl) => { if (alive) { setPayload(pl); setOpen(true); } }).catch(() => undefined);
+      void nfcRead(onNfcPayload).catch(() => undefined);
     }
     const clear = () => {
       if (timer.current) clearTimeout(timer.current);
@@ -411,6 +459,11 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
     };
     const onTouch = (e: TouchEvent) => {
       if (openRef.current) return;
+      // 4 dedos SÓ nas páginas iniciais da Comunidade (Zerox): dentro de
+      // conversa, seleção/perfil de utilizador ou detalhe, nunca abre.
+      if (document.body.dataset.syncGestureOff === "1") { clear(); return; }
+      const target = e.target as Element | null;
+      if (target?.closest?.("[data-no-sync-gesture]")) { clear(); return; }
       if (e.touches.length === 4) {
         setPoints(Array.from(e.touches).map((t) => ({ x: t.clientX, y: t.clientY })));
         if (!timer.current) {

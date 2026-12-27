@@ -79,6 +79,16 @@ import type { PrivacySettings, SafeZone, VisibilityMode } from "./community-map"
 
 // ---------- leitura defensiva (a lib é de outro agente; integração ajusta) ----------
 type Rec = Record<string, unknown>;
+/** 4 dedos (sync) só nas páginas iniciais da Comunidade (Zerox): dentro
+ * de conversa, perfil/seleção de utilizador ou detalhe fica desligado. */
+function useSyncGestureOff(off: boolean) {
+  useEffect(() => {
+    if (!off) return;
+    document.body.dataset.syncGestureOff = "1";
+    return () => { delete document.body.dataset.syncGestureOff; };
+  }, [off]);
+}
+
 const rec = (v: unknown): Rec => (v && typeof v === "object" ? (v as Rec) : {});
 const str = (v: unknown): string => (v == null ? "" : String(v));
 const num = (v: unknown): number | null => {
@@ -291,6 +301,7 @@ export function FriendsPanel({
   const [confirm, setConfirm] = useState<{ kind: "block" | "report"; person: Person } | null>(null);
   const [blocked, setBlocked] = useState<Person[]>([]);
   const [profileOf, setProfileOf] = useState<Person | null>(null);
+  useSyncGestureOff(Boolean(profileOf || confirm));
   useEnsureCommunity(myId);
 
   const load = useCallback(async () => {
@@ -720,6 +731,8 @@ export function MessagesPanel({
   const [peerProfiles, setPeerProfiles] = useState<Record<string, Person>>({});
   const [profileOf, setProfileOf] = useState<Person | null>(null);
   const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
+  // Dentro da conversa/perfil: 4 dedos nunca abre a sincronização.
+  useSyncGestureOff(Boolean(active || profileOf || menuFor));
   useEffect(() => {
     void listBlocked(myId)
       .then((rows) => setBlockedIds(new Set(rows.map(toPerson).filter(Boolean).map((p) => p!.id))))
@@ -1378,6 +1391,7 @@ export function RunsPanel({
   const [mealShared, setMealShared] = useState(false);
   const [myStatus, setMyStatus] = useState<Record<string, string>>({});
   const [invitedIds, setInvitedIds] = useState<Record<string, Set<string>>>({});
+  useSyncGestureOff(Boolean(openRun || showCreate));
   useEnsureCommunity(myId);
 
   useEffect(() => {

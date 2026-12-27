@@ -476,10 +476,12 @@ function AppLayout() {
   // Ícones (Zerox 2026-12-26, corrigido): borda BEM fininha sempre —
   // inativo 1.35, ativo só um toque mais (1.7), nunca grossa/rígida.
   // Muda já no clique (optimisticTab), sincronizado com a lente.
+  // Zerox: Mensagens à esquerda (onde estava o Mapa) e Mapa ao centro
+  // (onde estava Mensagens): Mensagens/Amigos/Mapa/Corridas/Voltar.
   const communityTabs = [
-    { value: "mapa", label: "Mapa", Icon: MapIcon },
-    { value: "amigos", label: "Amigos", Icon: Users },
     { value: "mensagens", label: "Mensagens", Icon: MessageCircle },
+    { value: "amigos", label: "Amigos", Icon: Users },
+    { value: "mapa", label: "Mapa", Icon: MapIcon },
     { value: "corridas", label: "Corridas", Icon: Footprints },
     { value: "voltar", label: "Voltar", Icon: House },
   ] as const;

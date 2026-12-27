@@ -911,7 +911,7 @@ export function ScannerPage() {
         </motion.div>
 
         {/* Camera/Results View Area */}
-        <motion.div {...rise(0.2)} ref={cameraBoxRef} className="relative min-h-[360px] w-full">
+        <motion.div {...rise(0.2)} ref={cameraBoxRef} className="relative mx-auto w-full max-w-[min(100%,54dvh)]">
           <div className="group relative aspect-square w-full overflow-hidden rounded-[38px] bg-black shadow-[0_24px_60px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(255,255,255,0.14)]">
             {/* Camera View */}
             <video

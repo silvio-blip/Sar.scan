@@ -146,11 +146,35 @@ export function MultiFoodModal({
       }}
       ariaLabel={t("scanner.recentScans")}
       closeLabel={t("common.close")}
-      panelClassName="max-w-md rounded-[28px]"
-      contentClassName="bg-white text-zinc-900 max-h-[92dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[28px] shadow-[0_28px_70px_rgba(0,0,0,0.28)]"
+      panelClassName="max-w-sm rounded-[32px]"
+      contentClassName="bg-white text-zinc-900 max-h-[min(88dvh,calc(100dvh-9rem))] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] shadow-[0_28px_70px_rgba(0,0,0,0.28)]"
     >
       {(requestClose) => (
         <div className="p-4 sm:p-5 space-y-4">
+          {/* Arrastar para baixo fecha (tamanho antigo responsivo, topo
+              sempre dentro da tela — nunca maior que o ecrã). */}
+          <div
+            aria-label="Arrastar para fechar"
+            className="-mt-1 mb-1 flex h-6 w-full cursor-grab touch-none items-center justify-center active:cursor-grabbing"
+            onPointerDown={(e) => {
+              const startY = e.clientY;
+              const move = (ev: PointerEvent) => {
+                if (ev.clientY - startY > 70) {
+                  window.removeEventListener("pointermove", move);
+                  window.removeEventListener("pointerup", up);
+                  requestClose();
+                }
+              };
+              const up = () => {
+                window.removeEventListener("pointermove", move);
+                window.removeEventListener("pointerup", up);
+              };
+              window.addEventListener("pointermove", move);
+              window.addEventListener("pointerup", up);
+            }}
+          >
+            <span className="h-1.5 w-12 rounded-full bg-black/20" />
+          </div>
           <div className="flex items-center justify-between pr-10">
             <h2 className="font-display text-lg sm:text-xl flex items-center gap-2">
               <span className="size-2 rounded-full bg-sage" /> {t("scanner.recentScans")}
