@@ -266,9 +266,9 @@ function EditarPerfil() {
           role="switch"
           aria-checked={biometric.on}
           aria-label="Desbloquear com biometria"
-          disabled={!biometric.native || !biometric.available || biometric.busy}
+          disabled={biometric.busy}
           onClick={() => void biometric.toggle()}
-          className={`relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-40 ${biometric.on ? "bg-[#22c55e]" : "bg-black/15"}`}
+          className={`relative h-8 w-14 shrink-0 rounded-full transition-colors ${biometric.busy ? "opacity-40" : ""} ${biometric.on ? "bg-[#22c55e]" : "bg-black/15"}`}
         >
           <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${biometric.on ? "left-7" : "left-1"}`} />
         </button>

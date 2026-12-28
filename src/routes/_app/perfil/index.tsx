@@ -213,7 +213,7 @@ export function PerfilPage() {
 
       {/* Segurança e conta */}
       <Section title={t("profile.sectionSecurity")}>
-        {biometric.native && biometric.available && (
+        {biometric.native && (
           <div className="flat-row relative flex min-w-0 items-center gap-4 overflow-visible px-5 py-4">
             <RowIcon Icon={Fingerprint} />
             <div className="flex-1 min-w-0 font-medium text-base text-black">

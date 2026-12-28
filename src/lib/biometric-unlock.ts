@@ -24,44 +24,88 @@ export async function confirmBiometricUnlock(): Promise<boolean> {
   return (await confirmWithDeviceCredential("Desbloquear Sar Scan")) === true;
 }
 
+/** Razão exata (código nativo) -> mensagem visível com o que fazer. */
+export function biometricReasonMessage(reason: string): string {
+  if (reason === "web") return "Só na aplicação instalada: abre a app do telemóvel para ativar.";
+  if (reason.startsWith("plugin-"))
+    return "A parte nativa da digital não está registada nesta instalação. Recompila e instala a app outra vez com o script atual.";
+  if (reason === "timeout" || reason === "timeout-nativo")
+    return "O pedido da digital não respondeu em 12 segundos. Toca outra vez; se repetir, recompila e instala a app.";
+  if (reason.startsWith("canAuthenticate=")) {
+    const code = reason.split("=")[1];
+    // 11 = sem digital/rosto registado; 12 = sem hardware; 1 = indisponível
+    if (code === "11" || code === "12")
+      return "Este telemóvel não tem digital/rosto registado nem PIN ativo. Ativa o bloqueio de ecrã (PIN/palavra-passe) e a digital nas definições do telemóvel, depois toca outra vez.";
+    return `A biometria está indisponível neste telemóvel (código ${code}). Verifica o bloqueio de ecrã nas definições e toca outra vez.`;
+  }
+  if (reason.startsWith("prompt-erro=")) {
+    const rest = reason.slice("prompt-erro=".length);
+    const code = rest.split(":")[0];
+    if (code === "10" || code === "13") return "Cancelaste o pedido da digital — o interruptor ficou como estava.";
+    if (code === "7" || code === "9")
+      return "Demasiadas tentativas da digital. Espera um pouco ou usa o PIN/palavra-passe do telemóvel.";
+    return `O sistema recusou o pedido da digital (${rest}). Toca outra vez.`;
+  }
+  if (reason === "sem-atividade") return "A janela da app não estava pronta. Toca outra vez.";
+  if (reason === "sem-bloqueio-ecra")
+    return "Este telemóvel não tem bloqueio de ecrã ativo. Ativa um PIN/palavra-passe nas definições e toca outra vez.";
+  if (reason.startsWith("excecao:"))
+    return `Erro ao pedir a digital: ${reason.slice("excecao:".length)}. Toca outra vez; se repetir, recompila e instala a app.`;
+  return "Não confirmado — o interruptor ficou como estava. Tenta outra vez.";
+}
+
 // Interruptor único de desbloqueio biométrico, reutilizado em Editar
 // Perfil e em Perfil → Segurança (mesma fonte de estado, sem duplicar).
 // Ligar E desligar confirmam com o prompt nativo na hora: ninguém
 // desliga a proteção de outra pessoa sem a digital/PIN dela.
 import { useCallback, useEffect, useState } from "react";
+import { isNativeApp as isNativeAppSync } from "./native-app";
 
 export function useBiometricUnlockToggle() {
-  const [native, setNative] = useState<boolean | null>(null);
+  // Deteção nativa SÍNCRONA e direta (native-app.ts): antes vinha de um
+  // import dinâmico de device-sync.ts e o estado ficava preso em
+  // "a verificar" (null) — interruptor desativado, sem erro, sem nada
+  // acontecer ao tocar (captura do Zerox, 2026-12-28).
+  const [native] = useState<boolean>(() => {
+    try { return isNativeAppSync(); } catch { return false; }
+  });
   const [available, setAvailable] = useState<boolean | null>(null);
-  const [on, setOn] = useState(false);
+  const [on, setOn] = useState(() => biometricUnlockEnabled());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!native) { setAvailable(false); return; }
     void (async () => {
-      const { isNativeApp, getNativeDeviceCapabilities } = await import("./device-sync");
-      if (!isNativeApp()) { setNative(false); setAvailable(false); return; }
-      setNative(true);
-      setOn(biometricUnlockEnabled());
-      const caps = await getNativeDeviceCapabilities();
-      setAvailable(caps?.biometricAvailable === true);
+      try {
+        const { getNativeDeviceCapabilities } = await import("./device-sync");
+        const caps = await getNativeDeviceCapabilities();
+        // null = não deu para confirmar: NÃO bloqueia o interruptor,
+        // tocar tenta o prompt na mesma e mostra a razão exata.
+        setAvailable(caps ? caps.biometricAvailable === true : null);
+      } catch { setAvailable(null); }
     })();
-  }, []);
+  }, [native]);
 
   const toggle = useCallback(async () => {
-    if (busy || !native || !available) return;
+    if (busy) return;
+    if (!native) { setMsg(biometricReasonMessage("web")); return; }
     setBusy(true);
     setMsg(null);
-    const ok = await confirmBiometricUnlock();
-    setBusy(false);
-    if (!ok) {
-      setMsg("Não confirmado — o interruptor ficou como estava. Tenta outra vez.");
-      return;
+    try {
+      const { confirmWithDeviceCredentialDetailed } = await import("./device-sync");
+      const r = await confirmWithDeviceCredentialDetailed("Desbloquear Sar Scan");
+      if (r.ok !== true) { setMsg(biometricReasonMessage(r.reason)); return; }
+      const next = !biometricUnlockEnabled();
+      setBiometricUnlock(next);
+      setOn(next);
+      setAvailable(true);
+    } catch (e) {
+      setMsg(biometricReasonMessage(`excecao:${e instanceof Error ? e.message : String(e)}`));
+    } finally {
+      setBusy(false);
     }
-    const next = !biometricUnlockEnabled();
-    setBiometricUnlock(next);
-    setOn(next);
-  }, [busy, native, available]);
+  }, [busy, native]);
 
   return { native, available, on, busy, msg, toggle };
 }

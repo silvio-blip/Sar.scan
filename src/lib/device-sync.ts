@@ -384,7 +384,7 @@ export async function nfcRead(onPayload: (payload: string) => void): Promise<voi
 
 /** Nativo (APK): digital/palavra-passe do sistema + NFC HCE/leitor. */
 type NativeSync = {
-  authenticate?: (o: object) => Promise<{ ok?: boolean }>;
+  authenticate?: (o: object) => Promise<{ ok?: boolean; reason?: string; code?: number }>;
   deviceCapabilities?: () => Promise<NativeDeviceCapabilities>;
   openNfcSettings?: () => Promise<unknown>;
   nfcArm?: (o: object) => Promise<unknown>;
@@ -407,30 +407,54 @@ export type NativeDeviceCapabilities = {
   nfcPresent?: boolean;
   nfcEnabled?: boolean;
   biometricAvailable?: boolean;
+  biometricStatus?: number;
 };
 export async function getNativeDeviceCapabilities(): Promise<NativeDeviceCapabilities | null> {
   const n = await nativeSync();
   if (!n?.deviceCapabilities) return null; // web ou APK antigo: sem aviso inventado
-  try { return await n.deviceCapabilities(); } catch { return null; }
+  try {
+    // Teto de 3s: uma promise nativa pendurada deixava o interruptor
+    // de biometria desativado para sempre, sem erro nenhum (2026-12-28).
+    return await Promise.race([
+      n.deviceCapabilities(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
+    ]);
+  } catch { return null; }
 }
 export async function openNfcSettingsNative(): Promise<boolean> {
   const n = await nativeSync();
   if (!n?.openNfcSettings) return false;
   try { await n.openNfcSettings(); return true; } catch { return false; }
 }
-export async function confirmWithDeviceCredential(title = "Sincronizar dispositivos"): Promise<boolean | null> {
+export type CredentialResult = { ok: boolean | null; reason: string };
+/** Como confirmWithDeviceCredential, mas com a razão EXATA da falha
+ * (nunca silêncio): web, plugin em falta, canAuthenticate, erro do
+ * prompt, timeout ou exceção — para a interface dizer o que fazer. */
+export async function confirmWithDeviceCredentialDetailed(
+  title = "Sincronizar dispositivos",
+): Promise<CredentialResult> {
   const n = await nativeSync();
-  if (!n) return null; // web: confirmação pelo código igual nos dois ecrãs
-  if (!n.authenticate) return false; // APK antigo sem digital: nunca passar em silêncio
+  if (!n) {
+    return isNativeApp()
+      ? { ok: false, reason: "plugin-nao-registado" }
+      : { ok: null, reason: "web" };
+  }
+  if (!n.authenticate) return { ok: false, reason: "plugin-sem-authenticate" };
   try {
-    // Teto de 12s: nunca ficar "A pedir a tua digital..." preso —
-    // devolve false, a mensagem muda e o botão repete na hora.
+    // Teto de 12s: nunca ficar "A pedir a tua digital..." preso.
     const r = await Promise.race([
       n.authenticate({ title }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 12_000)),
     ]);
-    return Boolean(r.ok);
-  } catch { return false; }
+    if (r.ok) return { ok: true, reason: "ok" };
+    return { ok: false, reason: r.reason ?? "recusado" };
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    return { ok: false, reason: m === "timeout" ? "timeout" : `excecao:${m}` };
+  }
+}
+export async function confirmWithDeviceCredential(title = "Sincronizar dispositivos"): Promise<boolean | null> {
+  return (await confirmWithDeviceCredentialDetailed(title)).ok;
 }
 let nfcArmed = false;
 export function isNfcArmed(): boolean { return nfcArmed; }

@@ -95,13 +95,14 @@ public class CallServicePlugin extends Plugin {
   private androidx.biometric.BiometricPrompt activePrompt;
   @PluginMethod public void authenticate(PluginCall call) {
     android.app.Activity activity = getActivity();
-    if (activity == null) { JSObject r = new JSObject(); r.put("ok", false); call.resolve(r); return; }
+    if (activity == null) { JSObject r = new JSObject(); r.put("ok", false); r.put("reason", "sem-atividade"); call.resolve(r); return; }
     // Resolve EXATAMENTE uma vez, sempre: sucesso, erro, exceção ou
     // timeout nativo de 45s. Nunca preso em "A pedir a tua digital...".
     java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
-    java.util.function.Consumer<Boolean> finish = ok -> {
+    // reason: razão EXATA devolvida ao JS — nunca falhar em silêncio.
+    java.util.function.BiConsumer<Boolean, String> finish = (ok, reason) -> {
       if (done.compareAndSet(false, true)) {
-        JSObject r = new JSObject(); r.put("ok", ok); call.resolve(r);
+        JSObject r = new JSObject(); r.put("ok", ok); r.put("reason", reason); call.resolve(r);
       }
     };
     activity.runOnUiThread(() -> {
@@ -111,13 +112,13 @@ public class CallServicePlugin extends Plugin {
           | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
         if (can != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
           android.util.Log.w("SarScan", "canAuthenticate=" + can);
-          finish.accept(false); return;
+          finish.accept(false, "canAuthenticate=" + can); return;
         }
         if (activePrompt != null) { try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {} }
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
           if (!done.get()) {
             if (activePrompt != null) { try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {} }
-            finish.accept(false);
+            finish.accept(false, "timeout-nativo");
           }
         }, 45000);
         androidx.biometric.BiometricPrompt prompt = new androidx.biometric.BiometricPrompt(
@@ -126,11 +127,11 @@ public class CallServicePlugin extends Plugin {
           new androidx.biometric.BiometricPrompt.AuthenticationCallback() {
             @Override public void onAuthenticationSucceeded(
                 @androidx.annotation.NonNull androidx.biometric.BiometricPrompt.AuthenticationResult result) {
-              finish.accept(true);
+              finish.accept(true, "ok");
             }
             @Override public void onAuthenticationError(int code, @androidx.annotation.NonNull CharSequence msg) {
               android.util.Log.w("SarScan", "BiometricPrompt erro " + code + ": " + msg);
-              finish.accept(false);
+              finish.accept(false, "prompt-erro=" + code + ": " + msg);
             }
           });
         androidx.biometric.BiometricPrompt.PromptInfo info =
@@ -151,7 +152,7 @@ public class CallServicePlugin extends Plugin {
           try { prompt.authenticate(info); }
           catch (Throwable e) {
             android.util.Log.w("SarScan", "BiometricPrompt falhou: " + e);
-            finish.accept(false);
+            finish.accept(false, "excecao:" + e);
           }
         });
       } catch (Throwable e) {
@@ -163,11 +164,11 @@ public class CallServicePlugin extends Plugin {
             ? km.createConfirmDeviceCredentialIntent(
                 call.getString("title", "Sincronizar dispositivos"),
                 "Confirma com a tua impressão digital ou palavra-passe") : null;
-          if (i == null) { finish.accept(false); return; }
+          if (i == null) { finish.accept(false, "sem-bloqueio-ecra"); return; }
           authCall = call;
           activity.startActivityForResult(i, 7711);
         } catch (Throwable e2) {
-          finish.accept(false);
+          finish.accept(false, "excecao:" + e2);
         }
       }
     });
@@ -177,6 +178,7 @@ public class CallServicePlugin extends Plugin {
     if (requestCode == 7711 && authCall != null) {
       JSObject r = new JSObject();
       r.put("ok", resultCode == android.app.Activity.RESULT_OK);
+      r.put("reason", resultCode == android.app.Activity.RESULT_OK ? "ok" : "prompt-erro=10: cancelado");
       authCall.resolve(r); authCall = null;
     }
   }
@@ -197,13 +199,15 @@ public class CallServicePlugin extends Plugin {
       r.put("nfcEnabled", false);
     }
     boolean biometric = false;
+    int biometricStatus = -1;
     try {
-      int can = androidx.biometric.BiometricManager.from(getContext()).canAuthenticate(
+      biometricStatus = androidx.biometric.BiometricManager.from(getContext()).canAuthenticate(
         androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
         | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
-      biometric = can == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS;
+      biometric = biometricStatus == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS;
     } catch (Throwable ignored) {}
     r.put("biometricAvailable", biometric);
+    r.put("biometricStatus", biometricStatus);
     call.resolve(r);
   }
   /** Abre as definições NFC do Android para o utilizador ligar. */
