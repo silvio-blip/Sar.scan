@@ -1,12 +1,12 @@
 // Sar scan PWA: rede primeiro (nunca servir app velha), cache só de apoio.
 // v8: apaga caches antigos (podiam ter HTML guardado como JS/CSS pelo rewrite
 // SPA, o que derrubava o arranque com erro de chunk + reload).
-const CACHE = "sar-scan-v9-offline";
+const CACHE = "sar-scan-v10-lima";
 const TILE_CACHE = "sar-map-tiles-v1";
 // SEM skipWaiting/clients.claim: o SW novo espera a app fechar e só
 // assume na abertura seguinte. Tomar controlo a meio do arranque era
 // o que fazia o código antigo recarregar a página do login ("crash").
-self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/manifest.webmanifest","/assets/icon-192.png","/assets/icon-512.png","/assets/icon-maskable-512.png","/assets/apple-touch-icon.png"]).catch(() => {}))); });
+self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/manifest.webmanifest?v=lima-v3","/assets/icon-192-lima-v3.png","/assets/icon-512-lima-v3.png","/assets/icon-maskable-512-lima-v3.png","/assets/apple-touch-icon-lima-v3.png"]).catch(() => {}))); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== TILE_CACHE).map((k) => caches.delete(k))))); });
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
@@ -22,6 +22,15 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  // Manifest/ícones versionados: rede sem cache HTTP antigo (era o
+  // ícone azul guardado no Android no mesmo URL), guarda cópia nova.
+  if (url.pathname === "/manifest.webmanifest" || /icon.*lima-v3|apple-touch-icon-lima-v3|favicon-lima-v3/.test(url.pathname)) {
+    e.respondWith(fetch(e.request, { cache: "no-store" }).then((r) => {
+      if (r.ok) { const c = r.clone(); caches.open(CACHE).then((cache) => cache.put(e.request, c)).catch(() => {}); }
+      return r;
+    }).catch(() => caches.match(e.request)));
+    return;
+  }
   if (e.request.mode === "navigate") {
     // Clones ANTES de qualquer cache.put: clonar depois de entregar o
     // corpo ao cache lançava "Response body is already used" a cada

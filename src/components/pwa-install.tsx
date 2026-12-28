@@ -52,15 +52,20 @@ export function PwaInstall() {
     const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone;
     if (standalone) { setHidden(true); return () => cleanupSw?.(); }
     // Sugestão de instalar SÓ computador/desktop (Zerox): nunca
-    // Android/mobile/iOS. Desktop = ponteiro fino + ecrã largo + UA
-    // sem mobile. Fora disso, nem ouvir o beforeinstallprompt.
+    // Android/mobile/iOS. O prompt nativo é suprimido no head
+    // (index.html) p/ Chrome nunca mostrar "Instalar aplicação"
+    // no telemóvel; desktop usa o evento guardado.
     const isDesktop = window.matchMedia("(pointer: fine)").matches
       && window.innerWidth >= 1024
       && !/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
     if (!isDesktop) { setHidden(true); return () => cleanupSw?.(); }
-    const onPrompt = (e: Event) => { e.preventDefault(); setDeferred(e as BIPEvent); };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    return () => { cleanupSw?.(); window.removeEventListener("beforeinstallprompt", onPrompt); };
+    const onPrompt = () => {
+      const bip = (window as unknown as { __sarBip?: BIPEvent }).__sarBip;
+      if (bip) setDeferred(bip);
+    };
+    onPrompt();
+    window.addEventListener("sar:bip", onPrompt);
+    return () => { cleanupSw?.(); window.removeEventListener("sar:bip", onPrompt); };
   }, []);
   if (hidden || (!deferred && !iosHint)) return null;
   const dismiss = () => { try { localStorage.setItem("sar-pwa-dismissed", String(Date.now())); } catch { /* ignore storage errors */ } setHidden(true); };

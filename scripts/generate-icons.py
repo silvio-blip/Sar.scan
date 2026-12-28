@@ -80,10 +80,10 @@ if __name__ == "__main__":
         gerar_icone_png(res/f"mipmap-{nome}/ic_launcher_round.png", round(48*f), 0.62, True, True)
     with tempfile.TemporaryDirectory() as td:
         td = Path(td); novos = {}
-        for chave, tam, esc in [("assets/icon-192.png",192,0.72),
-                                ("assets/icon-512.png",512,0.72),
-                                ("assets/icon-maskable-512.png",512,0.55),
-                                ("assets/apple-touch-icon.png",180,0.72)]:
+        for chave, tam, esc in [("assets/icon-192-lima-v3.png",192,0.72),
+                                ("assets/icon-512-lima-v3.png",512,0.72),
+                                ("assets/icon-maskable-512-lima-v3.png",512,0.55),
+                                ("assets/apple-touch-icon-lima-v3.png",180,0.72)]:
             gerar_icone_png(td/"i.png", tam, esc, True)
             novos[chave] = base64.b64encode((td/"i.png").read_bytes()).decode()
         # favicon.ico tambem em base64 (binario nao vai no envio Git texto)
@@ -96,11 +96,11 @@ if __name__ == "__main__":
         for tam, dados in entradas:
             cab += struct.pack("<BBBBHHII", tam % 256, tam % 256, 0, 0, 1, 32,
                                len(dados), offset); offset += len(dados); corpo += dados
-        novos["favicon.ico"] = base64.b64encode(cab + corpo).decode()
+        novos["favicon-lima-v3.ico"] = base64.b64encode(cab + corpo).decode()
         ba = R/"src/lib/brand-assets.ts"; txt = ba.read_text()
-        if '"favicon.ico":' not in txt:
-            txt = txt.replace('  "assets/apple-touch-icon.png":',
-                              '  "favicon.ico": "",\n  "assets/apple-touch-icon.png":', 1)
+        if '"favicon-lima-v3.ico":' not in txt:
+            txt = txt.replace('  "assets/apple-touch-icon-lima-v3.png":',
+                              '  "favicon-lima-v3.ico": "",\n  "assets/apple-touch-icon-lima-v3.png":', 1)
         for chave, b64 in novos.items():
             txt, n = re.subn(r'("'+re.escape(chave)+r'":\s*")[A-Za-z0-9+/=]*(")',
                              r'\g<1>'+b64+r'\g<2>', txt)

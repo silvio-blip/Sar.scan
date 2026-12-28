@@ -16,19 +16,19 @@
   ],
   "icons": [
     {
-      "src": "/assets/icon-192.png",
+      "src": "/assets/icon-192-lima-v3.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/icon-512.png",
+      "src": "/assets/icon-512-lima-v3.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/icon-maskable-512.png",
+      "src": "/assets/icon-maskable-512-lima-v3.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -46,7 +46,7 @@
       "url": "/scanner",
       "icons": [
         {
-          "src": "/assets/icon-192.png",
+          "src": "/assets/icon-192-lima-v3.png",
           "sizes": "192x192",
           "type": "image/png"
         }
@@ -57,7 +57,7 @@
       "url": "/chat",
       "icons": [
         {
-          "src": "/assets/icon-192.png",
+          "src": "/assets/icon-192-lima-v3.png",
           "sizes": "192x192",
           "type": "image/png"
         }

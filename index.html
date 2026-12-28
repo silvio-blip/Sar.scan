@@ -9,14 +9,25 @@
       content="Nutrição inteligente e escaneamento de alimentos com IA. Controle seu diário calórico de forma simples."
     />
     <meta name="theme-color" content="#000000" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // Instalar só desktop: suprimir prompt nativo Chrome desde o
+      // head (mobile nunca vê "Instalar aplicação"); desktop usa o
+      // evento guardado no banner próprio.
+      window.__sarBip = null;
+      window.addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        window.__sarBip = e;
+        window.dispatchEvent(new Event("sar:bip"));
+      });
+    </script>
+    <link rel="manifest" href="/manifest.webmanifest?v=lima-v3" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Sarscan" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/assets/icon-512.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon-lima-v3.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192-lima-v3.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/assets/icon-512-lima-v3.png" />
     <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
     <link rel="dns-prefetch" href="https://tiles.openfreemap.org" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -35,7 +46,7 @@
     </noscript>
     <!-- Planeta só nas páginas de auth: sem preload global a competir com a app interna. -->
     <link rel="icon" type="image/svg+xml" href="/assets/sar-logo.svg" />
-    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="shortcut icon" href="/favicon-lima-v3.ico" />
 
     <!-- Open Graph -->
     <meta property="og:title" content="Sar scan" />
