@@ -630,11 +630,16 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   useEffect(() => {
-    refreshDevices();
+    const isScannerRoute = () =>
+      typeof window !== "undefined" && /^\/(scanner|scan)(\/|$)/.test(window.location.pathname);
+    if (isScannerRoute()) void refreshDevices();
+    const onDeviceChange = () => {
+      if (isScannerRoute() || devicesListRef.current.length > 0) void refreshDevices();
+    };
     if (navigator.mediaDevices?.addEventListener) {
-      navigator.mediaDevices.addEventListener("devicechange", refreshDevices);
+      navigator.mediaDevices.addEventListener("devicechange", onDeviceChange);
       return () => {
-        navigator.mediaDevices.removeEventListener("devicechange", refreshDevices);
+        navigator.mediaDevices.removeEventListener("devicechange", onDeviceChange);
       };
     }
   }, [refreshDevices]);

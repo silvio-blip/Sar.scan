@@ -462,6 +462,11 @@ function AppLayoutInner() {
         await Promise.all([import("@/lib/community"), import("@/lib/native-call")]);
       if (cancelled) return;
       unsub = subscribeInbox(user.id, (msg) => {
+        if (!msg.mine && msg.seq > 0) {
+          void import("@/lib/community")
+            .then((c) => c.markConversationDelivered(user.id, msg.conversationId, msg.seq))
+            .catch(() => undefined);
+        }
         if (msg.mine || msg.replay || document.visibilityState === "visible") return;
         // Sincronização inicial traz mensagens antigas: só notificar recentes.
         if (Date.now() - new Date(msg.createdAt).getTime() > 2 * 60 * 1000) return;
@@ -475,16 +480,18 @@ function AppLayoutInner() {
           }).catch(() => undefined);
         })();
       });
-      const handleNative = (a: { type: string; conversationId?: string; text?: string; url?: string }) => {
+      const handleNative = (a: { type: string; conversationId?: string; text?: string; url?: string; seq?: string }) => {
         void (async () => {
           const community = await import("@/lib/community");
+          const hintSeq = a.seq && /^\d+$/.test(a.seq) ? Number(a.seq) : undefined;
           if (a.type === "reply" && a.conversationId && a.text) {
             try {
+              if (hintSeq) await community.markConversationRead(user.id, a.conversationId, hintSeq).catch(() => undefined);
               await community.replyToConversation(user.id, a.conversationId, a.text);
               toast.success(t("app.replySent"));
             } catch { toast.error(t("app.replyFailed")); }
           } else if (a.type === "markSeen" && a.conversationId) {
-            await community.markSeenByConversation(user.id, a.conversationId).catch(() => undefined);
+            await community.markSeenByConversation(user.id, a.conversationId, hintSeq).catch(() => undefined);
           } else if (a.type === "openUrl" && a.url?.startsWith("/")) {
             void navigate({ to: a.url as never }).catch(() => undefined); // sem reload: recarregar matava chamada a atender
           }

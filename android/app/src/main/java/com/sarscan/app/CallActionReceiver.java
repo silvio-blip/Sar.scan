@@ -69,10 +69,12 @@ public class CallActionReceiver extends BroadcastReceiver {
         a.put("type", "mute"); a.put("fromId", otherId);
       } else if (action.endsWith("MARK_SEEN")) {
         CallNotifications.cancelMessage(c, conversationId);
-        if (isUuid(myId) && isUuid(conversationId) && seq != null && seq.matches("^\\d+$"))
+        if (isUuid(myId) && isUuid(conversationId) && seq != null && seq.matches("^\\d+$")) {
+          long s = Long.parseLong(seq);
           NativeActionQueue.supabasePatch(c,
-            "conversation_members?conversation_id=eq." + conversationId + "&user_id=eq." + myId + "&last_read_seq=lt." + Long.parseLong(seq),
-            "{\"last_read_seq\":" + Long.parseLong(seq) + "}");
+            "conversation_members?conversation_id=eq." + conversationId + "&user_id=eq." + myId + "&or=(last_read_seq.is.null,last_read_seq.lt." + s + ")",
+            "{\"last_read_seq\":" + s + "}");
+        }
         a.put("type", "markSeen"); a.put("conversationId", conversationId); a.put("seq", seq);
       } else if (action.endsWith("REPLY")) {
         android.os.Bundle results = androidx.core.app.RemoteInput.getResultsFromIntent(i);
@@ -80,7 +82,14 @@ public class CallActionReceiver extends BroadcastReceiver {
         if (text == null || text.toString().trim().isEmpty()) return;
         String replyText = text.toString().trim();
         CallNotifications.appendSelfReply(c, conversationId, replyText);
+        if (isUuid(myId) && isUuid(conversationId) && seq != null && seq.matches("^\\d+$")) {
+          long s = Long.parseLong(seq);
+          NativeActionQueue.supabasePatch(c,
+            "conversation_members?conversation_id=eq." + conversationId + "&user_id=eq." + myId + "&or=(last_read_seq.is.null,last_read_seq.lt." + s + ")",
+            "{\"last_read_seq\":" + s + "}");
+        }
         a.put("type", "reply"); a.put("conversationId", conversationId); a.put("text", replyText);
+        if (seq != null && !seq.isEmpty()) a.put("seq", seq);
       } else return;
       NativeActionQueue.add(c, a);
     } catch (Exception ignored) {}

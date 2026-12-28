@@ -26,6 +26,7 @@ import {
   MessageCircle,
   Phone,
   Plus,
+  Reply,
   Salad,
   Search,
   Send,
@@ -51,12 +52,13 @@ import {
   deleteMessageEveryone,
   deleteMessageMine,
   ensureCommunityProfile,
-  getConversationReadStates,
+  getConversationReceiptStates,
   getOrCreateDirectConversation,
   getPeerPresence,
   getWallet,
   inviteToRun,
   joinRun,
+  markConversationDelivered,
   listBets,
   listBlocked,
   listFriends,
@@ -78,6 +80,7 @@ import {
   shareMeal,
   describeCommunityError,
   isSessionExpired,
+  subscribeConversationReceipts,
   subscribeInbox,
   subscribeTombstones,
   syncConversationMessages,
@@ -886,12 +889,193 @@ function stripReplyPrefix(text: string): string {
 }
 
 const CONV_KEY = "sar-community-convs-v1";
+const RECEIPT_CACHE_KEY = (id: string) => `sar_conv_receipts_v1:${id}`;
 function loadConvs(): Record<string, string> {
   try {
     return JSON.parse(localStorage.getItem(CONV_KEY) ?? "{}") as Record<string, string>;
   } catch {
     return {};
   }
+}
+function loadReceiptCache(convId: string): { delivered: Record<string, number>; read: Record<string, number> } {
+  try {
+    const raw = localStorage.getItem(RECEIPT_CACHE_KEY(convId));
+    if (!raw) return { delivered: {}, read: {} };
+    const parsed = JSON.parse(raw) as { delivered?: Record<string, number>; read?: Record<string, number> };
+    return {
+      delivered: parsed.delivered && typeof parsed.delivered === "object" ? parsed.delivered : {},
+      read: parsed.read && typeof parsed.read === "object" ? parsed.read : {},
+    };
+  } catch {
+    return { delivered: {}, read: {} };
+  }
+}
+function saveReceiptCache(
+  convId: string,
+  delivered: Record<string, number>,
+  read: Record<string, number>,
+): void {
+  try {
+    localStorage.setItem(RECEIPT_CACHE_KEY(convId), JSON.stringify({ delivered, read }));
+  } catch {
+    /* quota/indisponível */
+  }
+}
+
+/** Linha de mensagem com gesto fluido de arrastar para responder (DM e grupo). */
+function SwipeableMessageRow({
+  mine,
+  disabled,
+  onReply,
+  onTap,
+  onLongPressMenu,
+  children,
+}: {
+  mine: boolean;
+  disabled?: boolean;
+  onReply: () => void;
+  onTap: () => void;
+  onLongPressMenu: () => void;
+  children: React.ReactNode;
+}) {
+  const [dx, setDx] = useState(0);
+  const dxRef = useRef(0);
+  const [dragging, setDragging] = useState(false);
+  const startRef = useRef<{ x: number; y: number; locked: "h" | "v" | null; fired: boolean } | null>(null);
+  const didSwipeRef = useRef(false);
+  const THRESHOLD = 52;
+  const MAX_DRAG = 78;
+
+  const progress = Math.min(1, Math.abs(dx) / THRESHOLD);
+  const armed = Math.abs(dx) >= THRESHOLD;
+
+  const updateDx = (val: number) => {
+    dxRef.current = val;
+    setDx(val);
+  };
+
+  const handleMove = (clientX: number, clientY: number) => {
+    const st = startRef.current;
+    if (!st || disabled) return;
+    const rawDx = clientX - st.x;
+    const rawDy = clientY - st.y;
+    if (!st.locked) {
+      if (Math.abs(rawDx) < 8 && Math.abs(rawDy) < 8) return;
+      st.locked = Math.abs(rawDx) >= Math.abs(rawDy) ? "h" : "v";
+      if (st.locked === "v") return;
+      setDragging(true);
+    }
+    if (st.locked !== "h") return;
+    // Arrastar para dentro: msg recebida -> direita; msg própria -> esquerda.
+    const allowed = mine ? rawDx < 0 : rawDx > 0;
+    if (!allowed) {
+      updateDx(0);
+      return;
+    }
+    const abs = Math.abs(rawDx);
+    const damped = abs <= THRESHOLD ? abs : THRESHOLD + (abs - THRESHOLD) * 0.32;
+    const clamped = Math.min(MAX_DRAG, damped) * (mine ? -1 : 1);
+    updateDx(clamped);
+    if (abs >= 14) didSwipeRef.current = true;
+    if (!st.fired && abs >= THRESHOLD) {
+      st.fired = true;
+      try {
+        navigator.vibrate?.(14);
+      } catch {
+        /* sem vibração */
+      }
+    } else if (st.fired && abs < THRESHOLD - 8) {
+      st.fired = false;
+    }
+  };
+
+  const finish = () => {
+    const st = startRef.current;
+    startRef.current = null;
+    setDragging(false);
+    const shouldReply = Boolean(st && st.locked === "h" && Math.abs(dxRef.current) >= THRESHOLD - 4);
+    updateDx(0);
+    if (shouldReply) {
+      didSwipeRef.current = true;
+      onReply();
+      window.setTimeout(() => {
+        didSwipeRef.current = false;
+      }, 260);
+    } else if (didSwipeRef.current) {
+      window.setTimeout(() => {
+        didSwipeRef.current = false;
+      }, 180);
+    }
+  };
+
+  return (
+    <div
+      data-no-swipe="1"
+      className={`relative flex touch-pan-y select-none items-center ${mine ? "justify-end" : "justify-start"}`}
+      onTouchStart={(e) => {
+        if (disabled || e.touches.length !== 1) return;
+        const t0 = e.touches[0];
+        didSwipeRef.current = false;
+        startRef.current = { x: t0.clientX, y: t0.clientY, locked: null, fired: false };
+      }}
+      onTouchMove={(e) => {
+        if (e.touches.length !== 1) return;
+        handleMove(e.touches[0].clientX, e.touches[0].clientY);
+      }}
+      onTouchEnd={finish}
+      onTouchCancel={finish}
+      onMouseDown={(e) => {
+        if (disabled || e.button !== 0) return;
+        didSwipeRef.current = false;
+        startRef.current = { x: e.clientX, y: e.clientY, locked: null, fired: false };
+        const onWinMove = (ev: MouseEvent) => handleMove(ev.clientX, ev.clientY);
+        const onWinUp = () => {
+          window.removeEventListener("mousemove", onWinMove);
+          window.removeEventListener("mouseup", onWinUp);
+          finish();
+        };
+        window.addEventListener("mousemove", onWinMove);
+        window.addEventListener("mouseup", onWinUp);
+      }}
+    >
+      {!disabled && Math.abs(dx) > 4 && (
+        <span
+          aria-hidden="true"
+          style={{
+            opacity: Math.max(0.15, progress),
+            transform: `translateY(-50%) scale(${0.65 + progress * 0.4})`,
+          }}
+          className={`pointer-events-none absolute top-1/2 flex size-8 items-center justify-center rounded-full transition-colors duration-150 ${
+            mine ? "right-1" : "left-1"
+          } ${armed ? "bg-black text-[#aeff00] shadow-md" : "bg-black/[0.08] text-black/55"}`}
+        >
+          <Reply className="size-4" strokeWidth={2.2} />
+        </span>
+      )}
+      <div
+        style={{
+          transform: dx !== 0 ? `translate3d(${dx}px, 0, 0)` : undefined,
+          transition: dragging ? "none" : "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
+        className="flex max-w-[82%]"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            if (didSwipeRef.current) return;
+            onTap();
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            onLongPressMenu();
+          }}
+          className="w-full text-left"
+        >
+          {children}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function MessagesPanel({
@@ -937,7 +1121,7 @@ export function MessagesPanel({
   const [msgs, setMsgs] = useState<LocalMsg[]>([]);
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null);
-  const swipeRef = useRef<{ x: number; y: number; seq: number } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<{ detail: string; session: boolean } | null>(null);
   const [menuFor, setMenuFor] = useState<LocalMsg | null>(null);
@@ -945,6 +1129,7 @@ export function MessagesPanel({
   const [peerProfiles, setPeerProfiles] = useState<Record<string, Person>>({});
   const [peerPresence, setPeerPresence] = useState<PeerPresenceInfo | null>(null);
   const [readStates, setReadStates] = useState<Record<string, number>>({});
+  const [deliveredStates, setDeliveredStates] = useState<Record<string, number>>({});
   const [profileOf, setProfileOf] = useState<Person | null>(null);
   const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
   const [showArchived, setShowArchived] = useState(false);
@@ -1030,12 +1215,17 @@ export function MessagesPanel({
       setMsgs([]);
       setPeerPresence(null);
       setReadStates({});
+      setDeliveredStates({});
+      setReplyTo(null);
       setError(null);
       try {
         const cachedDirect = cachedConvs.find(
           (c) => c.kind === "direct" && c.memberIds.includes(p.id),
         );
         if (cachedDirect) {
+          const cachedRec = loadReceiptCache(cachedDirect.id);
+          setDeliveredStates(cachedRec.delivered);
+          setReadStates(cachedRec.read);
           setConvId(cachedDirect.id);
           void refreshMsgs(cachedDirect.id);
           if (cachedDirect.lastSeq > 0) void markRead(cachedDirect.id, cachedDirect.lastSeq);
@@ -1071,7 +1261,10 @@ export function MessagesPanel({
       setConvId(group.id);
       setMsgs([]);
       setPeerPresence(null);
-      setReadStates({});
+      const cachedRec = loadReceiptCache(group.id);
+      setDeliveredStates(cachedRec.delivered);
+      setReadStates(cachedRec.read);
+      setReplyTo(null);
       setError(null);
       await refreshMsgs(group.id);
       void syncConversationMessages(myId, group.id)
@@ -1109,44 +1302,97 @@ export function MessagesPanel({
     };
   }, [active, activeGroup, showOnlineStatus]);
 
-  // Atualiza confirmações de leitura ("Visto") na conversa aberta (privacidade recíproca).
+  // Atualiza confirmações de entrega e leitura ("Entregue"/"Visto") em tempo real
+  // via broadcast + postgres_changes + cache local (privacidade recíproca).
   useEffect(() => {
-    if (!convId || !showReadReceipts) {
+    if (!convId) {
       setReadStates({});
+      setDeliveredStates({});
       return;
     }
+    const cachedRec = loadReceiptCache(convId);
+    setDeliveredStates(cachedRec.delivered);
+    setReadStates(showReadReceipts ? cachedRec.read : {});
     let alive = true;
+    const mergeStates = (nextDelivered: Record<string, number>, nextRead: Record<string, number>) => {
+      if (!alive) return;
+      setDeliveredStates((prev) => {
+        const merged = { ...prev };
+        for (const [uid, s] of Object.entries(nextDelivered)) {
+          if (uid !== myId) merged[uid] = Math.max(merged[uid] ?? 0, s);
+        }
+        setReadStates((prevR) => {
+          const mergedR = showReadReceipts ? { ...prevR } : {};
+          if (showReadReceipts) {
+            for (const [uid, s] of Object.entries(nextRead)) {
+              if (uid !== myId) mergedR[uid] = Math.max(mergedR[uid] ?? 0, s);
+            }
+          }
+          saveReceiptCache(convId, merged, mergedR);
+          return mergedR;
+        });
+        return merged;
+      });
+    };
     const load = () => {
-      void getConversationReadStates(convId).then((map) => {
-        if (!alive) return;
-        setReadStates(map);
+      void getConversationReceiptStates(convId, myId).then((st) => {
+        mergeStates(st.delivered, st.read);
       });
     };
     load();
-    const timer = window.setInterval(load, 10_000);
-    // Vistos em tempo real: o outro marcar lido atualiza já os 2 tracinhos.
+    const timer = window.setInterval(load, 8_000);
+    // Broadcast instantâneo (<100ms): funciona mesmo sem publication na tabela.
+    const unsubBroadcast = subscribeConversationReceipts(convId, (p) => {
+      if (!alive || p.userId === myId) return;
+      if (p.kind === "delivered") {
+        mergeStates({ [p.userId]: p.seq }, {});
+      } else if (p.kind === "read") {
+        mergeStates({ [p.userId]: p.seq }, showReadReceipts ? { [p.userId]: p.seq } : {});
+        if (showReadReceipts) load();
+      }
+    });
+    // Fallback DB realtime se conversation_members estiver na publication.
     const ch = supabase
       .channel(`read-states-${convId}`)
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "conversation_members", filter: `conversation_id=eq.${convId}` }, load)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "conversation_members", filter: `conversation_id=eq.${convId}` },
+        load,
+      )
       .subscribe();
     return () => {
       alive = false;
       window.clearInterval(timer);
+      unsubBroadcast();
       void supabase.removeChannel(ch);
     };
-  }, [convId, showReadReceipts, msgs.length]);
+  }, [convId, myId, showReadReceipts]);
 
-  // Conversa aberta e visível: marcar lido até à maior seq REAL vista
-  // (lastSeq em cache podia estar atrasado e o visto nunca chegava).
-  const markedSeqRef = useRef(0);
+  // Conversa aberta e visível: marcar entregue/lido até à maior seq REAL vista.
+  // Reset ao mudar de conversa para evitar que uma conversa bloqueie outra!
+  const markedSeqRef = useRef<{ convId: string | null; seq: number }>({ convId: null, seq: 0 });
   useEffect(() => {
-    if (!convId || document.visibilityState !== "visible") return;
-    const maxSeq = msgs.reduce((m, x) => Math.max(m, x.seq || 0), 0);
-    if (maxSeq > 0 && maxSeq !== markedSeqRef.current) {
-      markedSeqRef.current = maxSeq;
-      void markRead(convId, maxSeq);
+    if (!convId) {
+      markedSeqRef.current = { convId: null, seq: 0 };
+      return;
     }
-  }, [convId, msgs, markRead]);
+    if (markedSeqRef.current.convId !== convId) {
+      markedSeqRef.current = { convId, seq: 0 };
+    }
+    const maxSeq = msgs.reduce((m, x) => Math.max(m, x.seq || 0), 0);
+    if (maxSeq <= 0) return;
+    const markVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (maxSeq > markedSeqRef.current.seq) {
+        markedSeqRef.current = { convId, seq: maxSeq };
+        void markConversationDelivered(myId, convId, maxSeq);
+        void markRead(convId, maxSeq);
+      }
+    };
+    markVisible();
+    document.addEventListener("visibilitychange", markVisible);
+    return () => document.removeEventListener("visibilitychange", markVisible);
+  }, [convId, myId, msgs, markRead]);
 
   useEffect(() => {
     if (openWith) {
@@ -1183,7 +1429,12 @@ export function MessagesPanel({
                   ? prev
                   : [...prev, m].sort((a, b) => a.ts - b.ts),
               );
-              if (!m.mine) void markRead(msg.conversationId, m.seq);
+              if (!m.mine) {
+                void markConversationDelivered(myId, msg.conversationId, m.seq);
+                if (document.visibilityState === "visible") {
+                  void markRead(msg.conversationId, m.seq);
+                }
+              }
             } else {
               void refreshMsgs(convRef.current);
             }
@@ -2051,7 +2302,11 @@ export function MessagesPanel({
               {t("communityExtra.pendingGroupBanner")}
             </div>
           )}
-          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pb-24 pt-1">
+          <div
+            className={`min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pt-1 transition-[padding] duration-200 ${
+              replyTo ? "pb-40" : "pb-24"
+            }`}
+          >
             {msgs.length === 0 && (
               <p className="py-10 text-center text-sm text-black/50">
                 {isGroupChat
@@ -2129,25 +2384,24 @@ export function MessagesPanel({
                   ? getDisplayName(m.senderId, senderPerson?.name || t("communityExtra.memberFallback"))
                   : null;
               const parsed = parseReply(m.text);
+              const hasQuote = Boolean(parsed.quote && !m.deleted);
+              const peerMaxRead = showReadReceipts
+                ? Math.max(0, ...Object.values(readStates))
+                : 0;
+              const peerMaxDelivered = Math.max(
+                peerMaxRead,
+                ...Object.values(deliveredStates),
+              );
+              const seen = showReadReceipts && m.seq > 0 && peerMaxRead >= m.seq;
+              const delivered = !seen && m.seq > 0 && peerMaxDelivered >= m.seq;
               return (
-                <div
+                <SwipeableMessageRow
                   key={m.seq}
-                  className={`flex ${m.mine ? "justify-end" : "justify-start"}`}
-                  onTouchStart={(e) => {
-                    const t0 = e.touches[0];
-                    swipeRef.current = { x: t0.clientX, y: t0.clientY, seq: m.seq };
-                  }}
-                  onTouchEnd={(e) => {
-                    const start = swipeRef.current;
-                    swipeRef.current = null;
-                    if (!start || start.seq !== m.seq || m.deleted) return;
-                    const t0 = e.changedTouches[0];
-                    const dx = t0.clientX - start.x;
-                    const dy = Math.abs(t0.clientY - start.y);
-                    if (dy > 40) return;
-                    // Outro: arrastar p/ esquerda. Própria: arrastar p/ direita.
-                    const triggered = m.mine ? dx > 56 : dx < -56;
-                    if (!triggered) return;
+                  mine={m.mine}
+                  disabled={m.deleted}
+                  onTap={() => setMenuFor(m)}
+                  onLongPressMenu={() => setMenuFor(m)}
+                  onReply={() => {
                     const author = m.mine
                       ? t("community.you")
                       : getDisplayName(m.senderId, senderPerson?.name || headerName);
@@ -2156,89 +2410,114 @@ export function MessagesPanel({
                       name: author,
                       text: stripReplyPrefix(m.text).slice(0, 140),
                     });
-                    try { navigator.vibrate?.(14); } catch { /* sem vibração */ }
+                    window.setTimeout(() => inputRef.current?.focus(), 60);
                   }}
                 >
-                  <button
-                    onClick={() => setMenuFor(m)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setMenuFor(m);
-                    }}
-                    className={`max-w-[80%] rounded-[22px] px-4 py-2.5 text-left text-[15px] leading-snug ${
+                  <div
+                    className={`rounded-[22px] text-left text-[15px] leading-snug ${
+                      hasQuote ? "p-[6px]" : "px-4 py-2.5"
+                    } ${
                       m.mine
-                        ? "rounded-br-md bg-black text-white"
-                        : "rounded-bl-md bg-black/[0.06] text-black"
+                        ? "rounded-br-[6px] bg-black text-white"
+                        : "rounded-bl-[6px] bg-black/[0.06] text-black"
                     } ${m.deleted ? "italic opacity-60" : ""}`}
                   >
                     {senderLabel && (
-                      <span className="mb-0.5 block text-[11px] font-bold text-[#2f4a00]">
+                      <span
+                        className={`block text-[11px] font-bold text-[#2f4a00] ${
+                          hasQuote ? "px-2.5 pb-1 pt-1" : "mb-0.5"
+                        }`}
+                      >
                         {senderLabel}
                       </span>
                     )}
-                    {parsed.quote && !m.deleted && (
-                      <span className={`mb-1.5 block rounded-xl border-l-[3px] px-2.5 py-1.5 text-[12px] leading-snug ${m.mine ? "border-[#aeff00] bg-white/12 text-white/85" : "border-[#2f4a00] bg-black/[0.05] text-black/70"}`}>
-                        <span className="block font-bold">{parsed.quote.name}</span>
-                        <span className="block truncate">{parsed.quote.text}</span>
-                      </span>
-                    )}
-                    {m.deleted ? (
-                      t("community.messageDeleted")
-                    ) : parseLocation(parsed.body) ? (
-                      <span className="block">
-                        <span className="flex items-center gap-1.5 font-bold">
-                          <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> {t("community.sharedLocation")}
-                        </span>
+                    {hasQuote && parsed.quote && (
+                      <div
+                        className={`mb-1.5 flex items-stretch gap-2.5 rounded-[16px] px-2.5 py-2 text-[12px] leading-snug ${
+                          m.mine
+                            ? "bg-white/[0.12] text-white/85"
+                            : "bg-black/[0.06] text-black/75"
+                        }`}
+                      >
                         <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenLocation?.(parseLocation(parsed.body)!, headerName);
-                          }}
-                          className={`mt-1 inline-block font-semibold underline ${
-                            m.mine ? "text-[#aeff00]" : "text-[#2f4a00]"
+                          aria-hidden="true"
+                          className={`w-[3px] shrink-0 rounded-full ${
+                            m.mine ? "bg-[#aeff00]" : "bg-[#2f4a00]"
                           }`}
-                        >
-                          {t("community.openInMapRoute")}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span
+                            className={`block truncate font-bold ${
+                              m.mine ? "text-[#aeff00]" : "text-[#2f4a00]"
+                            }`}
+                          >
+                            {parsed.quote.name}
+                          </span>
+                          <span className="block truncate">{parsed.quote.text}</span>
                         </span>
-                      </span>
-                    ) : (
-                      parsed.body
+                      </div>
                     )}
-                    <span
-                      className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${
-                        m.mine ? "text-white/55" : "text-black/40"
-                      }`}
-                    >
-                      <span>
-                        {new Date(m.ts).toLocaleTimeString(locale, {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                    <div className={hasQuote ? "px-2.5 pb-1.5 pt-0.5" : undefined}>
+                      {m.deleted ? (
+                        t("community.messageDeleted")
+                      ) : parseLocation(parsed.body) ? (
+                        <span className="block">
+                          <span className="flex items-center gap-1.5 font-bold">
+                            <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> {t("community.sharedLocation")}
+                          </span>
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenLocation?.(parseLocation(parsed.body)!, headerName);
+                            }}
+                            className={`mt-1 inline-block font-semibold underline ${
+                              m.mine ? "text-[#aeff00]" : "text-[#2f4a00]"
+                            }`}
+                          >
+                            {t("community.openInMapRoute")}
+                          </span>
+                        </span>
+                      ) : (
+                        parsed.body
+                      )}
+                      <span
+                        className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${
+                          m.mine ? "text-white/55" : "text-black/40"
+                        }`}
+                      >
+                        <span>
+                          {new Date(m.ts).toLocaleTimeString(locale, {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                        {m.mine && !m.deleted && (
+                          seen ? (
+                            <CheckCheck
+                              className="size-3.5 text-[#aeff00]"
+                              strokeWidth={2.3}
+                              aria-label={t("communityExtra.seen")}
+                            />
+                          ) : delivered ? (
+                            <CheckCheck
+                              className="size-3.5 text-white/65"
+                              strokeWidth={2}
+                              aria-label={t("communityExtra.delivered")}
+                            />
+                          ) : (
+                            <Check
+                              className="size-3.5 text-white/50"
+                              strokeWidth={2}
+                              aria-label={t("communityExtra.sent")}
+                            />
+                          )
+                        )}
                       </span>
-                      {m.mine && !m.deleted && m.seq > 0 && (() => {
-                        const peerMaxRead = showReadReceipts
-                          ? Math.max(0, ...Object.values(readStates))
-                          : 0;
-                        const seen = showReadReceipts && peerMaxRead >= m.seq;
-                        return seen ? (
-                          <CheckCheck
-                            className="size-3.5 text-[#aeff00]"
-                            strokeWidth={2.2}
-                            aria-label={t("communityExtra.seen")}
-                          />
-                        ) : (
-                          <Check
-                            className="size-3.5 text-white/55"
-                            strokeWidth={2}
-                            aria-label={t("communityExtra.sent")}
-                          />
-                        );
-                      })()}
-                    </span>
-                  </button>
-                </div>
+                    </div>
+                  </div>
+                </SwipeableMessageRow>
               );
             })}
             <div ref={bottomRef} />
@@ -2248,25 +2527,9 @@ export function MessagesPanel({
             data-glass-skip=""
             className="bottom-blur-veil pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-[112px] transform-gpu"
           />
-          {replyTo && (
-            <div className="absolute inset-x-4 bottom-[76px] z-10 flex items-center gap-2 rounded-2xl bg-white/95 px-3.5 py-2.5 ring-1 ring-black/[0.08]">
-              <span className="min-w-0 flex-1 border-l-[3px] border-[#2f4a00] pl-2.5">
-                <span className="block truncate text-[12px] font-bold text-black">{replyTo.name}</span>
-                <span className="block truncate text-[12px] text-black/60">{replyTo.text}</span>
-              </span>
-              <button
-                type="button"
-                aria-label={t("community.cancel")}
-                onClick={() => setReplyTo(null)}
-                className="pressable flex size-7 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-          )}
           <div
             style={{ paddingBottom: "0.35rem" }}
-            className="absolute inset-x-0 bottom-0 z-10 flex w-full items-center gap-2 px-4 pt-2"
+            className="absolute inset-x-0 bottom-0 z-10 flex w-full items-end gap-2 px-4 pt-2"
           >
             <button
               aria-label={t("community.shareMyLocation")}
@@ -2277,15 +2540,58 @@ export function MessagesPanel({
             >
               <MapPin className="size-5" strokeWidth={1.7} />
             </button>
-            <label className="flex flex-1 items-center rounded-full bg-white/95 px-4 py-3 ring-1 ring-black/[0.06]">
-              <input
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && void send()}
-                placeholder={t("community.msgPlaceholder")}
-                className="min-w-0 flex-1 bg-transparent text-black outline-none placeholder:text-black/40"
-              />
-            </label>
+            <div
+              className={`min-w-0 flex-1 bg-white/95 ring-1 ring-black/[0.08] transition-[border-radius,padding] duration-200 ${
+                replyTo
+                  ? "rounded-[24px] p-[6px] shadow-[0_10px_30px_rgba(0,0,0,0.08)]"
+                  : "rounded-full px-4 py-3"
+              }`}
+            >
+              <AnimatePresence initial={false}>
+                {replyTo && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+                    animate={{ opacity: 1, height: "auto", marginBottom: 6 }}
+                    exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <div className="flex items-stretch gap-2.5 rounded-[17px] bg-black/[0.05] px-3 py-2">
+                      <span
+                        aria-hidden="true"
+                        className="w-[3px] shrink-0 rounded-full bg-[#2f4a00]"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[12px] font-bold text-[#2f4a00]">
+                          {replyTo.name}
+                        </span>
+                        <span className="block truncate text-[12px] text-black/65">
+                          {replyTo.text}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={t("community.cancel")}
+                        onClick={() => setReplyTo(null)}
+                        className="pressable flex size-6 shrink-0 self-center items-center justify-center rounded-full bg-black/[0.08] text-black/75"
+                      >
+                        <X className="size-3.5" strokeWidth={2.2} />
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <label className={`flex w-full items-center ${replyTo ? "px-3 py-1.5" : ""}`}>
+                <input
+                  ref={inputRef}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && void send()}
+                  placeholder={t("community.msgPlaceholder")}
+                  className="min-w-0 flex-1 bg-transparent text-black outline-none placeholder:text-black/40"
+                />
+              </label>
+            </div>
             <button
               aria-label={t("community.send")}
               onClick={() => void send()}

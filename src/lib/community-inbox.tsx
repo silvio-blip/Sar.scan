@@ -682,7 +682,7 @@ export function useCommunityInbox() {
 /** Notificação flutuante no topo DENTRO da app com resposta rápida inline
  * sem sair da página onde o utilizador está. */
 export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
-  const { banner, dismissBanner, holdBanner } = useCommunityInbox();
+  const { banner, dismissBanner, holdBanner, markRead } = useCommunityInbox();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [reply, setReply] = useState("");
@@ -698,6 +698,7 @@ export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
     if (!text) return;
     setSending(true);
     try {
+      await markRead(banner.conversationId, banner.seq).catch(() => undefined);
       await replyToConversation(userId, banner.conversationId, text);
       toast.success(t("inboxBanner.repliedTo", { name: banner.senderName.split(" ")[0] }));
       setReply("");

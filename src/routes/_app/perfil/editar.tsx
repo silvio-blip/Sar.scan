@@ -1,18 +1,27 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { sweepSuccess } from "@/lib/sweep-success";
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { Label } from "@/components/ui/label";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ArrowLeft, Camera, Loader2 } from "lucide-react";
+import { ArrowLeft, Camera, Eye, EyeOff, Fingerprint, Loader2 } from "lucide-react";
+import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
+import { AvatarCropModal } from "@/components/avatar-crop-modal";
 import { toast } from "@/lib/toast";
-import { isInstalledApp, dataURLtoFile } from "@/lib/utils";
+import { isInstalledApp } from "@/lib/utils";
 import { useTranslation } from "@/lib/strings";
 import { getMyPrivacyPrefs, updateMyPrivacyPrefs } from "@/lib/community";
 import { useCommunityInbox } from "@/lib/community-inbox";
+import {
+  BIOMETRIC_LOCK_EVENT,
+  authenticateBiometric,
+  checkBiometricAvailable,
+  getBiometricLockState,
+  setBiometricLockEnabled,
+} from "@/lib/biometric-lock";
 
 export const Route = createFileRoute("/_app/perfil/editar")({ component: EditarPerfil });
 
@@ -27,8 +36,150 @@ function EditarPerfil() {
   const [publicProfile, setPublicProfile] = useState<boolean | null>(null);
   const [showOnlineStatus, setShowOnlineStatus] = useState(true);
   const [showReadReceipts, setShowReadReceipts] = useState(true);
+  const [bioEnabled, setBioEnabled] = useState(false);
+  const [bioBusy, setBioBusy] = useState(false);
+  const [showBioPassModal, setShowBioPassModal] = useState(false);
+  const [bioModalOrigin, setBioModalOrigin] = useState<GlassGrowOrigin>(null);
+  const [bioPassword, setBioPassword] = useState("");
+  const [bioShowPass, setBioShowPass] = useState(false);
+  const [bioError, setBioError] = useState<string | null>(null);
   const nomeDirtyRef = useRef(false);
   const avatarDirtyRef = useRef(false);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setBioEnabled(false);
+      return;
+    }
+    let cancelled = false;
+    void getBiometricLockState().then((st) => {
+      if (!cancelled) setBioEnabled(st.enabled && st.userId === user.id);
+    });
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ enabled?: boolean; userId?: string }>).detail;
+      setBioEnabled(!!detail?.enabled && detail?.userId === user.id);
+    };
+    window.addEventListener(BIOMETRIC_LOCK_EVENT, onChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(BIOMETRIC_LOCK_EVENT, onChanged);
+    };
+  }, [user?.id]);
+
+  const hasPasswordIdentity = useMemo(() => {
+    if (!user?.email) return false;
+    const providers = (user.app_metadata?.providers as string[] | undefined) ?? [];
+    return (
+      providers.includes("email") ||
+      Boolean(user.identities?.some((i) => i.provider === "email"))
+    );
+  }, [user]);
+
+  const activateBiometricAfterCheck = async () => {
+    if (!user?.id) return;
+    setBioBusy(true);
+    try {
+      const res = await authenticateBiometric({
+        title: "Ativar impressão digital",
+        subtitle: "Confirma a tua impressão digital para proteger o Sar Scan",
+      });
+      if (!res.success) {
+        if (!res.cancelled) {
+          toast.error(res.error || "Não foi possível confirmar a impressão digital.");
+        }
+        return;
+      }
+      const saved = await setBiometricLockEnabled(true, user.id);
+      if (saved) {
+        setBioEnabled(true);
+        toast.success("Bloqueio por impressão digital ativado.");
+      } else {
+        toast.error("Não foi possível guardar a configuração biométrica.");
+      }
+    } finally {
+      setBioBusy(false);
+    }
+  };
+
+  const handleToggleBiometric = async (next: boolean, originEl?: HTMLElement | null) => {
+    if (!user?.id || bioBusy) return;
+    if (!next) {
+      setBioBusy(true);
+      try {
+        const res = await authenticateBiometric({
+          title: "Desativar impressão digital",
+          subtitle: "Confirma a tua identidade para desativar o bloqueio",
+        });
+        if (!res.success) {
+          if (!res.cancelled) {
+            toast.error(res.error || "Não foi possível confirmar a tua identidade.");
+          }
+          return;
+        }
+        await setBiometricLockEnabled(false, "");
+        setBioEnabled(false);
+        toast.success("Bloqueio por impressão digital desativado.");
+      } finally {
+        setBioBusy(false);
+      }
+      return;
+    }
+
+    const avail = await checkBiometricAvailable();
+    if (!avail.available) {
+      const msg =
+        avail.reason === "web"
+          ? "Disponível apenas na aplicação Android."
+          : avail.reason === "none_enrolled"
+            ? "Adiciona uma impressão digital nas Definições do Android primeiro."
+            : avail.reason === "no_hardware"
+              ? "Este dispositivo não tem leitor de impressão digital."
+              : "Bloqueio por impressão digital indisponível neste dispositivo.";
+      toast.error(msg);
+      return;
+    }
+
+    if (hasPasswordIdentity) {
+      if (originEl) {
+        const r = originEl.getBoundingClientRect();
+        setBioModalOrigin({ left: r.left, top: r.top, width: r.width, height: r.height });
+      } else {
+        setBioModalOrigin(null);
+      }
+      setBioPassword("");
+      setBioShowPass(false);
+      setBioError(null);
+      setShowBioPassModal(true);
+      return;
+    }
+
+    await activateBiometricAfterCheck();
+  };
+
+  const handleConfirmBioPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user?.email || !bioPassword.trim() || bioBusy) return;
+    setBioBusy(true);
+    setBioError(null);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: bioPassword,
+      });
+      if (error) {
+        setBioError("Palavra-passe incorreta. Tenta novamente.");
+        return;
+      }
+      setShowBioPassModal(false);
+      setBioPassword("");
+      setBioBusy(false);
+      await activateBiometricAfterCheck();
+    } catch {
+      setBioError("Não foi possível validar a palavra-passe.");
+    } finally {
+      setBioBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!nomeDirtyRef.current && profile?.nome != null) setNome(profile.nome);
@@ -69,10 +220,51 @@ function EditarPerfil() {
   }, [user?.id]);
 
   const [uploading, setUploading] = useState(false);
+  const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const cropObjectUrlRef = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const initials = (nome || profile?.email || "U").slice(0, 2).toUpperCase();
 
-  const onPickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const closeCropModal = () => {
+    setCropSrc(null);
+    if (cropObjectUrlRef.current) {
+      URL.revokeObjectURL(cropObjectUrlRef.current);
+      cropObjectUrlRef.current = null;
+    }
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  useEffect(() => {
+    return () => {
+      if (cropObjectUrlRef.current) {
+        URL.revokeObjectURL(cropObjectUrlRef.current);
+        cropObjectUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const uploadCroppedAvatar = async (file: File) => {
+    if (!user) return;
+    setUploading(true);
+    try {
+      const path = `${user.id}/avatar-${Date.now()}.jpg`;
+      const { error } = await supabase.storage
+        .from("avatars")
+        .upload(path, file, { upsert: true, contentType: "image/jpeg" });
+      if (error) throw error;
+      const { data } = supabase.storage.from("avatars").getPublicUrl(path);
+      avatarDirtyRef.current = true;
+      setAvatarUrl(data.publicUrl);
+      closeCropModal();
+      toast.success("Foto ajustada e carregada");
+    } catch (e: any) {
+      toast.error(e?.message ?? "Erro ao enviar imagem");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const onPickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !user) return;
 
@@ -94,23 +286,17 @@ function EditarPerfil() {
 
     if (!hasValidExtension || !hasValidMime) {
       toast.error("Por favor, envie um arquivo de imagem válido (PNG, JPEG, WEBP).");
+      e.target.value = "";
       return;
     }
 
-    setUploading(true);
-    try {
-      const path = `${user.id}/avatar-${Date.now()}.${fileExt}`;
-      const { error } = await supabase.storage.from("avatars").upload(path, file, { upsert: true });
-      if (error) throw error;
-      const { data } = supabase.storage.from("avatars").getPublicUrl(path);
-      avatarDirtyRef.current = true;
-      setAvatarUrl(data.publicUrl);
-      toast.success("Foto carregada");
-    } catch (e: any) {
-      toast.error(e.message ?? "Erro ao enviar imagem");
-    } finally {
-      setUploading(false);
+    if (cropObjectUrlRef.current) {
+      URL.revokeObjectURL(cropObjectUrlRef.current);
+      cropObjectUrlRef.current = null;
     }
+    const objUrl = URL.createObjectURL(file);
+    cropObjectUrlRef.current = objUrl;
+    setCropSrc(objUrl);
   };
 
   const handleAvatarPick = async () => {
@@ -131,31 +317,18 @@ function EditarPerfil() {
         }
 
         const photo = await CapCamera.getPhoto({
-          quality: 85,
+          quality: 90,
           allowEditing: false,
           resultType: CameraResultType.DataUrl,
           source: CameraSource.Photos,
         });
 
         if (photo.dataUrl && user) {
-          setUploading(true);
-          try {
-            const file = await dataURLtoFile(photo.dataUrl, `avatar-${Date.now()}.jpg`);
-            const path = `${user.id}/avatar-${Date.now()}.jpg`;
-            const { error } = await supabase.storage
-              .from("avatars")
-              .upload(path, file, { upsert: true });
-            if (error) throw error;
-            const { data } = supabase.storage.from("avatars").getPublicUrl(path);
-            avatarDirtyRef.current = true;
-            setAvatarUrl(data.publicUrl);
-            toast.success("Foto carregada");
-          } catch (uploadErr) {
-            console.error("Capacitor avatar upload error:", uploadErr);
-            toast.error("Falha ao salvar avatar");
-          } finally {
-            setUploading(false);
+          if (cropObjectUrlRef.current) {
+            URL.revokeObjectURL(cropObjectUrlRef.current);
+            cropObjectUrlRef.current = null;
           }
+          setCropSrc(photo.dataUrl);
         }
       } catch (err: any) {
         console.error("Capacitor avatar picker error:", err);
@@ -441,6 +614,34 @@ function EditarPerfil() {
         </button>
       </div>
 
+      <div
+        id="bio-lock-row"
+        className="glass-card liquid-card flex items-center gap-4 p-5"
+      >
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/[0.08] text-primary">
+          <Fingerprint className="size-5" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-bold text-neutral-900">Impressão digital</p>
+          <p className="mt-0.5 text-sm leading-snug text-black/55">
+            {bioEnabled
+              ? "Ativo: pede impressão digital ao abrir a aplicação."
+              : "Protege o acesso ao Sar Scan com a tua impressão digital."}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={bioEnabled}
+          aria-label="Impressão digital"
+          disabled={bioBusy}
+          onClick={() => void handleToggleBiometric(!bioEnabled, document.getElementById("bio-lock-row"))}
+          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] disabled:opacity-40 ${bioEnabled ? "bg-[#aeff00]" : "bg-black/22"}`}
+        >
+          <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200 ease-out ${bioEnabled ? "translate-x-6" : "translate-x-0"}`} />
+        </button>
+      </div>
+
       <GlassButton
         material="tinted"
         size="lg"
@@ -452,6 +653,92 @@ function EditarPerfil() {
         {saving && <Loader2 className="size-4 animate-spin" />}
         {t("editProfile.save")}
       </GlassButton>
+
+      <GlassGrowModal
+        variant="info"
+        open={showBioPassModal}
+        onClose={() => {
+          if (bioBusy) return;
+          setShowBioPassModal(false);
+          setBioPassword("");
+          setBioError(null);
+        }}
+        origin={bioModalOrigin}
+        ariaLabel="Confirmar palavra-passe"
+        closeLabel={t("common.close")}
+        panelClassName="max-w-sm rounded-[28px]"
+        contentClassName="rounded-[28px] p-6"
+      >
+        {(requestClose) => (
+          <form onSubmit={(e) => void handleConfirmBioPassword(e)} className="space-y-4">
+            <div className="space-y-2.5 text-center">
+              <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-primary/[0.08] text-primary">
+                <Fingerprint className="size-6" />
+              </div>
+              <h2 className="ios-title text-black">Confirmar palavra-passe</h2>
+              <p className="text-sm text-black/55">
+                Introduz a palavra-passe da tua conta para ativar o desbloqueio por impressão digital.
+              </p>
+            </div>
+
+            <div className="relative">
+              <input
+                type={bioShowPass ? "text" : "password"}
+                value={bioPassword}
+                onChange={(e) => {
+                  setBioPassword(e.target.value);
+                  if (bioError) setBioError(null);
+                }}
+                autoComplete="current-password"
+                placeholder="Palavra-passe da conta"
+                className="w-full rounded-2xl bg-black/[0.05] px-4 py-3 pr-11 text-sm text-black outline-none ring-1 ring-black/10 focus:ring-black/30"
+              />
+              <button
+                type="button"
+                aria-label={bioShowPass ? "Esconder palavra-passe" : "Mostrar palavra-passe"}
+                onClick={() => setBioShowPass((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-black/45"
+              >
+                {bioShowPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+
+            {bioError && (
+              <p role="alert" className="text-center text-xs font-medium text-destructive">
+                {bioError}
+              </p>
+            )}
+
+            <div className="flex flex-row gap-3 pt-1">
+              <GlassButton
+                size="lg"
+                disabled={bioBusy}
+                className="flex-1 text-[15px] text-black"
+                onClick={requestClose}
+              >
+                Cancelar
+              </GlassButton>
+              <GlassButton
+                material="tinted"
+                size="lg"
+                disabled={bioBusy || !bioPassword.trim()}
+                className="flex-1 bg-black text-[15px] text-white"
+                type="submit"
+              >
+                {bioBusy ? <Loader2 className="size-4 animate-spin" /> : "Continuar"}
+              </GlassButton>
+            </div>
+          </form>
+        )}
+      </GlassGrowModal>
+
+      <AvatarCropModal
+        open={Boolean(cropSrc)}
+        imageSrc={cropSrc}
+        saving={uploading}
+        onCancel={closeCropModal}
+        onConfirm={uploadCroppedAvatar}
+      />
     </div>
   );
 }

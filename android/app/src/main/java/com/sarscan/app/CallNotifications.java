@@ -364,6 +364,7 @@ public class CallNotifications {
     Intent reply = new Intent(c, CallActionReceiver.class);
     reply.setAction("com.sarscan.app.REPLY");
     reply.putExtra("conversationId", conversationId);
+    if (lastSeq != null && !lastSeq.isEmpty()) reply.putExtra("seq", lastSeq);
     PendingIntent replyPi = PendingIntent.getBroadcast(c, messageId(conversationId) + 1, reply,
       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
     NotificationCompat.Action replyAction = new NotificationCompat.Action.Builder(

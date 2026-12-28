@@ -101,6 +101,16 @@ public class SarMessagingService extends MessagingService {
       if (prevTs > 0 && (now - prevTs) < ttlMs) return;
       pruneOldMessageKeys(dedupe, now);
       dedupe.edit().putLong(mk, now).apply();
+      if (convId != null && !convId.isEmpty() && seq != null && seq.matches("^\\d+$")) {
+        String myId = NativeActionQueue.get(this, "sb_user");
+        if (myId != null && myId.matches("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+            && convId.matches("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")) {
+          long s = Long.parseLong(seq);
+          NativeActionQueue.supabasePatch(this,
+            "conversation_members?conversation_id=eq." + convId + "&user_id=eq." + myId + "&or=(last_delivered_seq.is.null,last_delivered_seq.lt." + s + ")",
+            "{\"last_delivered_seq\":" + s + "}");
+        }
+      }
       if (isForeground()) { super.onMessageReceived(msg); return; }
       String sender = d.getOrDefault("callerName", "Nova mensagem");
       String groupTitle = d.get("groupTitle");

@@ -346,8 +346,6 @@ export function GlassToaster({ children, gather = true, offset = 16, title, labe
       ? toasterProp
       : undefined
   const moved = useFollow()
-  // The program of a toast's glass is ready before the first one arrives.
-  useEffect(() => announceGlass('frame', 'bend', 'pass'), [])
   // So is what the page leans in with.
   useEffect(() => (gather ? warmGather() : undefined), [gather])
   useOneStand(toaster ?? pageToaster, `${side} ${align}`)
@@ -357,6 +355,9 @@ export function GlassToaster({ children, gather = true, offset = 16, title, labe
   // How many toasts there are, those on their way out included, and how many of them are staying.
   const [count, setCount] = useState(0)
   const [staying, setStaying] = useState(0)
+  useEffect(() => {
+    if (count > 0) announceGlass('frame', 'bend', 'pass')
+  }, [count])
   const open = expanded || (listed && count > 1)
   // What the stack measured while it had a header to show (two toasts or more that stay): the
   // header of a list at the bottom stands on the list, and stays up there while the list goes.

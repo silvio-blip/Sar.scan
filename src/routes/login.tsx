@@ -144,7 +144,7 @@ function LoginPage() {
               initial={{ opacity: 0, scale: 0.7 }}
               animate={{ opacity: [0.45, 0.75, 0.45], scale: [0.95, 1.08, 0.95] }}
               transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
-              className="pointer-events-none absolute size-28 rounded-full bg-[#aeff00]/22 blur-[36px]"
+              className="pointer-events-none absolute size-36 rounded-full bg-[radial-gradient(circle,rgba(174,255,0,0.28)_0%,rgba(174,255,0,0.1)_42%,transparent_72%)]"
             />
             <motion.div
               initial={{ opacity: 0, y: 12, scale: 0.88 }}

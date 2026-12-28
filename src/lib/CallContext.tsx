@@ -150,12 +150,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [stopVibration]);
 
-  // Initialize sounds
+  // Cleanup sounds on unmount (created lazily only when a call rings on web).
   useEffect(() => {
-    ringingAudioRef.current = new Audio(RINGING_SOUND_URL);
-    ringingAudioRef.current.loop = true;
-    ringingAudioRef.current.volume = 0.6;
-
     return () => {
       ringingAudioRef.current?.pause();
       dialingAudioRef.current?.pause();
@@ -357,7 +353,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (plugin?.playRingtone || isInstalledApp()) {
       void plugin?.playRingtone?.().catch(() => undefined);
     } else {
-      ringingAudioRef.current?.play().catch(() => undefined);
+      if (!ringingAudioRef.current) {
+        const audio = new Audio(RINGING_SOUND_URL);
+        audio.loop = true;
+        audio.volume = 0.6;
+        ringingAudioRef.current = audio;
+      }
+      ringingAudioRef.current.play().catch(() => undefined);
     }
     startVibration();
   }, [startVibration]);

@@ -67,7 +67,11 @@ export function initPerfTier() {
     /* ignore */
   }
   apply(saved === "weak" || saved === "strong" ? saved : initialGuess());
-  measureFps();
+  const schedule = () => {
+    window.setTimeout(() => measureFps(), 1500);
+  };
+  if (document.readyState === "complete") schedule();
+  else window.addEventListener("load", schedule, { once: true });
 }
 
 // Mede FPS real durante ~1,2s de frames; se o aparelho não aguenta,

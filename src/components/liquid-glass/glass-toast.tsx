@@ -27,9 +27,18 @@ type LibToast = ToastLib['toast']
 let lib: ToastLib | null = null
 let loading: Promise<ToastLib | null> | null = null
 let queue: Promise<unknown> = Promise.resolve()
+let demanded = false
+const demandListeners = new Set<() => void>()
+
+function markDemanded() {
+  if (demanded) return
+  demanded = true
+  demandListeners.forEach((fn) => fn())
+}
 
 function load(): Promise<ToastLib | null> {
   if (lib) return Promise.resolve(lib)
+  markDemanded()
   loading ??= import('./glass-toast-lib')
     .then((m) => {
       lib = m
@@ -70,6 +79,7 @@ function call(method: string | null, args: unknown[]): unknown {
     }
   }
   if (lib) return invoke(lib)
+  if (method === 'dismiss') return undefined
   queue = queue
     .then(async () => {
       const m = await load()
@@ -111,17 +121,21 @@ export const toast: LibToast = Object.assign(base, {
     }
     let stop: (() => void) | null = null
     let cancelled = false
-    void load().then((m) => {
-      if (!m) return
-      if (cancelled) return
-      try {
-        stop = m.toast.subscribe(listener)
-      } catch {
-        stop = null
-      }
-    })
+    const attach = () => {
+      void load().then((m) => {
+        if (!m || cancelled) return
+        try {
+          stop = m.toast.subscribe(listener)
+        } catch {
+          stop = null
+        }
+      })
+    }
+    if (demanded) attach()
+    else demandListeners.add(attach)
     return () => {
       cancelled = true
+      demandListeners.delete(attach)
       try {
         stop?.()
       } catch {
@@ -149,11 +163,21 @@ export function GlassToaster(props: GlassToasterProps) {
   useEffect(() => {
     if (Lib) return
     let alive = true
-    void load().then((m) => {
-      if (alive && m) setLib(() => m.GlassToaster)
-    })
+    const activate = () => {
+      void load().then((m) => {
+        if (alive && m) setLib(() => m.GlassToaster)
+      })
+    }
+    if (demanded) {
+      activate()
+      return () => {
+        alive = false
+      }
+    }
+    demandListeners.add(activate)
     return () => {
       alive = false
+      demandListeners.delete(activate)
     }
   }, [Lib])
   if (!Lib) return null

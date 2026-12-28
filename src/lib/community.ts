@@ -37,6 +37,7 @@ import {
 import {
   getLocalMessage,
   listLocalConversations,
+  listLocalMessages,
   listLocalSafeZones,
   markLocalDeleted,
   saveLocalMessage,
@@ -1136,20 +1137,176 @@ export async function getPeerPresence(userIds: string[]): Promise<Record<string,
   return out;
 }
 
+export type ReceiptStates = {
+  delivered: Record<string, number>;
+  read: Record<string, number>;
+};
+
+export type ReceiptBroadcastPayload = {
+  userId: string;
+  kind: "delivered" | "read";
+  seq: number;
+};
+
+const activeReceiptChannels = new Map<string, RealtimeChannel>();
+
+function receiptChannelName(conversationId: string) {
+  return `sar-receipts:${conversationId}`;
+}
+
+export function broadcastConversationReceipt(
+  conversationId: string,
+  userId: string,
+  kind: "delivered" | "read",
+  seq: number,
+): void {
+  if (!conversationId || !userId || !Number.isFinite(seq) || seq <= 0) return;
+  const payload: ReceiptBroadcastPayload = { userId, kind, seq };
+  const existing = activeReceiptChannels.get(conversationId);
+  if (existing) {
+    void existing.send({ type: "broadcast", event: "receipt", payload }).catch(() => undefined);
+    return;
+  }
+  const ch = db.channel(receiptChannelName(conversationId));
+  ch.subscribe((status) => {
+    if (status === "SUBSCRIBED") {
+      void ch
+        .send({ type: "broadcast", event: "receipt", payload })
+        .catch(() => undefined)
+        .finally(() => {
+          window.setTimeout(() => {
+            if (activeReceiptChannels.get(conversationId) !== ch) {
+              void db.removeChannel(ch);
+            }
+          }, 800);
+        });
+    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+      void db.removeChannel(ch);
+    }
+  });
+}
+
+export function subscribeConversationReceipts(
+  conversationId: string,
+  onReceipt: (payload: ReceiptBroadcastPayload) => void,
+): () => void {
+  const ch = db.channel(receiptChannelName(conversationId));
+  activeReceiptChannels.set(conversationId, ch);
+  ch.on("broadcast", { event: "receipt" }, ({ payload }) => {
+    const p = payload as Partial<ReceiptBroadcastPayload> | undefined;
+    if (!p?.userId || (p.kind !== "delivered" && p.kind !== "read")) return;
+    const seq = Number(p.seq ?? 0);
+    if (!Number.isFinite(seq) || seq <= 0) return;
+    onReceipt({ userId: String(p.userId), kind: p.kind, seq });
+  }).subscribe();
+  return () => {
+    if (activeReceiptChannels.get(conversationId) === ch) {
+      activeReceiptChannels.delete(conversationId);
+    }
+    void db.removeChannel(ch);
+  };
+}
+
+export async function getConversationReceiptStates(
+  conversationId: string,
+  myId?: string,
+): Promise<ReceiptStates> {
+  const delivered: Record<string, number> = {};
+  const read: Record<string, number> = {};
+  if (!conversationId) return { delivered, read };
+
+  // 1) Tenta RPC completa (entregue + visto com privacidade recíproca).
+  const full = await db.rpc("get_conversation_delivery_states", {
+    p_conversation_id: conversationId,
+  });
+  if (!full.error && Array.isArray(full.data)) {
+    for (const row of full.data as Row[]) {
+      const uid = str(row.user_id);
+      if (!uid || (myId && uid === myId)) continue;
+      const rSeq = Number(row.last_read_seq ?? 0) || 0;
+      const dSeq = Math.max(rSeq, Number(row.last_delivered_seq ?? 0) || 0);
+      if (dSeq > 0) delivered[uid] = dSeq;
+      if (rSeq > 0) read[uid] = rSeq;
+    }
+    return { delivered, read };
+  }
+
+  // 2) Fallback: RPC antiga de leitura + leitura direta de conversation_members.
+  const [rpcRes, memRes] = await Promise.all([
+    db.rpc("get_conversation_read_states", { p_conversation_id: conversationId }),
+    db
+      .from("conversation_members")
+      .select("user_id,last_read_seq")
+      .eq("conversation_id", conversationId),
+  ]);
+
+  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+    for (const row of rpcRes.data as Row[]) {
+      const uid = str(row.user_id);
+      if (!uid || (myId && uid === myId)) continue;
+      const rSeq = Number(row.last_read_seq ?? 0) || 0;
+      if (rSeq > 0) {
+        read[uid] = rSeq;
+        delivered[uid] = Math.max(delivered[uid] ?? 0, rSeq);
+      }
+    }
+  } else if (!memRes.error && Array.isArray(memRes.data)) {
+    const memberRows = (memRes.data as Row[]).filter((r) => {
+      const uid = str(r.user_id);
+      return uid && (!myId || uid !== myId);
+    });
+    const uids = memberRows.map((r) => str(r.user_id)).filter(Boolean);
+    const allIds = myId ? [...new Set([myId, ...uids])] : uids;
+    const allowedMap = new Map<string, boolean>();
+    if (allIds.length > 0) {
+      const profRes = await db
+        .from("community_profiles")
+        .select("user_id,show_read_receipts")
+        .in("user_id", allIds);
+      if (!profRes.error && Array.isArray(profRes.data)) {
+        for (const p of profRes.data as Row[]) {
+          allowedMap.set(str(p.user_id), p.show_read_receipts !== false);
+        }
+      }
+    }
+    const myAllowed = myId ? allowedMap.get(myId) !== false : true;
+    for (const row of memberRows) {
+      const uid = str(row.user_id);
+      const rSeq = Number(row.last_read_seq ?? 0) || 0;
+      if (rSeq <= 0) continue;
+      delivered[uid] = Math.max(delivered[uid] ?? 0, rSeq);
+      if (myAllowed && allowedMap.get(uid) !== false) {
+        read[uid] = rSeq;
+      }
+    }
+  }
+
+  // Tenta também last_delivered_seq diretamente se a coluna já existir.
+  try {
+    const dRes = await db
+      .from("conversation_members")
+      .select("user_id,last_delivered_seq")
+      .eq("conversation_id", conversationId);
+    if (!dRes.error && Array.isArray(dRes.data)) {
+      for (const row of dRes.data as Row[]) {
+        const uid = str(row.user_id);
+        if (!uid || (myId && uid === myId)) continue;
+        const dSeq = Number(row.last_delivered_seq ?? 0) || 0;
+        if (dSeq > 0) delivered[uid] = Math.max(delivered[uid] ?? 0, dSeq);
+      }
+    }
+  } catch {
+    // Coluna opcional ainda não criada.
+  }
+
+  return { delivered, read };
+}
+
 export async function getConversationReadStates(
   conversationId: string,
 ): Promise<Record<string, number>> {
-  const { data, error } = await db.rpc("get_conversation_read_states", {
-    p_conversation_id: conversationId,
-  });
-  if (error || !Array.isArray(data)) return {};
-  const out: Record<string, number> = {};
-  for (const row of data as Row[]) {
-    const uid = str(row.user_id);
-    if (!uid) continue;
-    out[uid] = Number(row.last_read_seq ?? 0) || 0;
-  }
-  return out;
+  const { read } = await getConversationReceiptStates(conversationId);
+  return read;
 }
 
 export async function respondGroupInvite(
@@ -1412,20 +1569,71 @@ async function listMyConversationsInner(
   );
 }
 
+const deliveredCache = new Map<string, number>();
+
+export async function markConversationDelivered(
+  myId: string,
+  conversationId: string,
+  seq: number,
+): Promise<void> {
+  if (!myId || !conversationId || !Number.isFinite(seq) || seq <= 0) return;
+  const cacheKey = `${myId}:${conversationId}`;
+  const prev = deliveredCache.get(cacheKey) ?? 0;
+  if (seq <= prev) return;
+  deliveredCache.set(cacheKey, seq);
+  broadcastConversationReceipt(conversationId, myId, "delivered", seq);
+  try {
+    await db
+      .from("conversation_members")
+      .update({ last_delivered_seq: seq })
+      .eq("conversation_id", conversationId)
+      .eq("user_id", myId)
+      .or(`last_delivered_seq.is.null,last_delivered_seq.lt.${seq}`);
+  } catch {
+    // Coluna opcional ainda não aplicada; broadcast já entregou os 2 tracinhos em tempo real.
+  }
+}
+
 export async function markConversationRead(
   myId: string,
   conversationId: string,
   seq: number,
 ): Promise<void> {
   await setLocalUnread(conversationId, 0);
-  // Monotónico: outro dispositivo/notificação antiga nunca faz o
-  // last_read_seq andar para trás (lidas sincronizam entre dispositivos).
+  if (!Number.isFinite(seq) || seq <= 0) return;
+  // Se o caller mandou MAX_SAFE_INTEGER, resolver para o maior seq real conhecido.
+  let safeSeq = seq;
+  if (safeSeq > 1_000_000_000_000) {
+    const { data: conv } = await db
+      .from("conversations")
+      .select("last_seq")
+      .eq("id", conversationId)
+      .maybeSingle();
+    safeSeq = Number(conv?.last_seq ?? 0) || 0;
+    if (safeSeq <= 0) return;
+  }
+  broadcastConversationReceipt(conversationId, myId, "delivered", safeSeq);
+  broadcastConversationReceipt(conversationId, myId, "read", safeSeq);
+  deliveredCache.set(`${myId}:${conversationId}`, Math.max(deliveredCache.get(`${myId}:${conversationId}`) ?? 0, safeSeq));
+
+  // Monotónico e seguro contra NULL: outro dispositivo/notificação antiga nunca
+  // faz o last_read_seq andar para trás.
   const { error } = await db
     .from("conversation_members")
-    .update({ last_read_seq: seq })
+    .update({ last_read_seq: safeSeq })
     .eq("conversation_id", conversationId)
     .eq("user_id", myId)
-    .lt("last_read_seq", seq);
+    .or(`last_read_seq.is.null,last_read_seq.lt.${safeSeq}`);
+  try {
+    await db
+      .from("conversation_members")
+      .update({ last_delivered_seq: safeSeq })
+      .eq("conversation_id", conversationId)
+      .eq("user_id", myId)
+      .or(`last_delivered_seq.is.null,last_delivered_seq.lt.${safeSeq}`);
+  } catch {
+    // Coluna opcional.
+  }
   assertNoError(error, "Não foi possível marcar a conversa como lida.");
 }
 
@@ -2831,6 +3039,8 @@ export async function replyToConversation(
   conversationId: string,
   text: string,
 ): Promise<void> {
+  // Responder pela notificação ou banner também marca as mensagens recebidas como lidas.
+  await markSeenByConversation(myId, conversationId).catch(() => undefined);
   const { data } = await db
     .from("conversation_members")
     .select("user_id")
@@ -2840,17 +3050,28 @@ export async function replyToConversation(
   await sendMessage(myId, conversationId, memberIds, text);
 }
 
-/** Marcar como visto da notificação: lê o last_seq atual e marca lida. */
+/** Marcar como visto da notificação: lê o last_seq atual e as mensagens locais. */
 export async function markSeenByConversation(
   myId: string,
   conversationId: string,
+  hintSeq?: number,
 ): Promise<void> {
-  const { data } = await db
-    .from("conversations")
-    .select("last_seq")
-    .eq("id", conversationId)
-    .maybeSingle();
-  await markConversationRead(myId, conversationId, Number(data?.last_seq ?? 0));
+  const [{ data }, localRows] = await Promise.all([
+    db
+      .from("conversations")
+      .select("last_seq")
+      .eq("id", conversationId)
+      .maybeSingle(),
+    listLocalMessages(conversationId).catch(() => []),
+  ]);
+  const dbSeq = Number(data?.last_seq ?? 0) || 0;
+  const localSeq = (localRows ?? []).reduce((m, r) => Math.max(m, r.seq || 0), 0);
+  const targetSeq = Math.max(dbSeq, localSeq, hintSeq && Number.isFinite(hintSeq) ? hintSeq : 0);
+  if (targetSeq > 0) {
+    await markConversationRead(myId, conversationId, targetSeq);
+  } else {
+    await setLocalUnread(conversationId, 0);
+  }
 }
 
 // Wrappers com refresh de sessão (ver withSessionRetry).
