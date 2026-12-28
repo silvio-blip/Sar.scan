@@ -579,6 +579,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           schedule(15_000);
           return;
         }
+        // Outra aba pode ter rodado o token entretanto (PC com
+        // várias abas): adotar a sessão guardada em vez de deslogar.
+        const { data: again } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+        if (again.session?.user && again.session.access_token !== accessTokenRef.current) {
+          currentUidRef.current = again.session.user.id;
+          accessTokenRef.current = again.session.access_token;
+          refreshTokenRef.current = again.session.refresh_token ?? refreshTokenRef.current;
+          expiresAtRef.current = again.session.expires_at ?? expiresAtRef.current;
+          recoveryUntilRef.current = 0;
+          refreshAttemptsRef.current = 0;
+          setSession(again.session);
+          setUser(again.session.user);
+          void loadUserData(again.session.user.id, { force: true });
+          return;
+        }
         // Falha definitiva repetida: aí sim, sair.
         currentUidRef.current = null;
         accessTokenRef.current = null;
@@ -616,17 +631,70 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     arm();
     const onVisible = () => {
-      if (document.visibilityState === "visible") arm();
+      if (document.visibilityState !== "visible") return;
+      // Aba PC em segundo plano: timers estrangulados, token pode ter
+      // expirado com a aba parada e nada atualizava ao voltar.
+      // Refresh já + dados frescos, sem esperar pelo próximo ciclo.
+      if (currentUidRef.current && expiresAtRef.current
+          && expiresAtRef.current * 1000 <= Date.now() + 120_000
+          && Date.now() >= recoveryUntilRef.current) {
+        schedule(0);
+      } else {
+        arm();
+        if (currentUidRef.current) void loadUserData(currentUidRef.current);
+      }
     };
+    const onFocus = () => onVisible();
+    const onOnline = () => { if (currentUidRef.current) schedule(0); };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
     return () => {
       alive = false;
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
       if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
     };
     // Re-arma a cada sessão nova (login/refresh): expires_at muda.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.expires_at, session?.user?.id]);
+
+  // Sincronização entre abas (PC): login/logout/refresh noutra aba
+  // reflete aqui sem recarregar — antes a aba ficava com sessão velha,
+  // não atualizava e acabava deslogada com token rodado por outra aba.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key || !e.key.includes("-auth-token")) return;
+      void supabase.auth.getSession().then(({ data }) => {
+        const s = data.session;
+        if (s?.user) {
+          if (s.access_token === accessTokenRef.current) return;
+          const uidChanged = currentUidRef.current !== s.user.id;
+          currentUidRef.current = s.user.id;
+          accessTokenRef.current = s.access_token;
+          refreshTokenRef.current = s.refresh_token ?? refreshTokenRef.current;
+          expiresAtRef.current = s.expires_at ?? expiresAtRef.current;
+          recoveryUntilRef.current = 0;
+          refreshAttemptsRef.current = 0;
+          setSession(s);
+          setUser(s.user);
+          if (uidChanged) { setProfile(null); setProfileReadyUid(null); }
+          void loadUserData(s.user.id, { force: true });
+        } else if (currentUidRef.current && !refreshTokenRef.current) {
+          setSession(null); setUser(null); setProfile(null);
+          setProfileReadyUid(null); setSubscription(null); setIsAdmin(false);
+          currentUidRef.current = null; accessTokenRef.current = null;
+        }
+        // Sessão removida mas ainda temos refresh_token: pode ser
+        // rotação a meio noutra aba — o scheduler/recuperação decide,
+        // nunca deslogar por um storage event transitório.
+      }).catch(() => {});
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Retorno do login social no app instalado (deep link OAuth).
   // Web não precisa disto: o Supabase deteta a sessão no URL.

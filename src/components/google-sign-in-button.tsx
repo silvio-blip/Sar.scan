@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
   googleWebAvailable,
+  isDesktopBrowser,
   preloadGoogleSignIn,
+  renderGoogleDesktopButton,
+  signInGoogleDesktopFallback,
   signInGoogleWebPrompt,
   signInWithProvider,
 } from "@/lib/oauth";
@@ -41,7 +44,23 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
   iconOnly?: boolean; label: string; onError: (msg: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [desktopReady, setDesktopReady] = useState(false);
+  const desktopRef = useRef<HTMLDivElement>(null);
   const web = googleWebAvailable();
+  // PC real (não tamanho de ecrã): popup Google sobre a página.
+  // Android/iOS browser e APK: modal padrão atual, sem mudanças.
+  const desktop = web && !iconOnly && isDesktopBrowser();
+
+  useEffect(() => {
+    if (!desktop || !desktopRef.current) return;
+    let alive = true;
+    renderGoogleDesktopButton(desktopRef.current, onError)
+      .then(() => { if (alive) setDesktopReady(true); })
+      .catch(() => { if (alive) setDesktopReady(false); });
+    return () => { alive = false; };
+    // onError estável o suficiente; render 1x por montagem.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [desktop]);
 
   // GIS carregado antes do clique, para o prompt() FedCM sair ainda
   // dentro do gesto. Falha aqui não mostra erro: o clique tenta de
@@ -49,6 +68,26 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
   useEffect(() => {
     if (web) preloadGoogleSignIn().catch(() => {});
   }, [web]);
+
+  if (desktop) {
+    return (
+      <div className="relative flex h-[52px] w-full items-center justify-center">
+        <div ref={desktopRef} className={desktopReady ? "flex justify-center" : "hidden"} />
+        {!desktopReady && (
+          <button type="button" aria-label={label} disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try { await signInGoogleDesktopFallback(); }
+              catch (e: any) { onError(e?.message || "Não foi possível entrar com o Google."); }
+              finally { setBusy(false); }
+            }}
+            className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60">
+            {busy ? <Loader2 className="size-5 animate-spin" /> : (<><GoogleIcon />{label}</>)}
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <button type="button" aria-label={label} disabled={busy}

@@ -22,6 +22,21 @@ const GOOGLE_CLIENT_ID =
 
 export const googleWebAvailable = () => !isNativeApp() && !!GOOGLE_CLIENT_ID;
 
+/** Dispositivo REAL, nunca tamanho do ecrã (Zerox): PC = browser sem
+ *  Android/iOS no UA/plataforma; telemóvel/tablet Android/iOS mantém
+ *  o modal padrão atual; APK mantém o seletor nativo. */
+export function isDesktopBrowser(): boolean {
+  if (isNativeApp() || typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const uaData = (navigator as any).userAgentData;
+  if (uaData?.mobile === true) return false;
+  if (/Android|iPhone|iPod/i.test(ua)) return false;
+  if (/iPad/i.test(ua)) return false;
+  // iPadOS disfarçado de Mac: toque múltiplo + plataforma Mac.
+  if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return false;
+  return true;
+}
+
 type PromptNotification = {
   isNotDisplayed: () => boolean;
   isSkippedMoment: () => boolean;
@@ -36,6 +51,7 @@ declare global {
     google?: { accounts: { id: {
       initialize: (c: Record<string, unknown>) => void;
       prompt: (cb: (n: PromptNotification) => void) => void;
+      renderButton: (el: HTMLElement, c: Record<string, unknown>) => void;
       cancel: () => void;
     } } };
   }
@@ -163,4 +179,60 @@ async function signInOnce(_provider: SocialProvider): Promise<SocialSignInResult
   // aqui só APK, sem redirect de fallback — erro fica na página.
   if (isNativeApp()) return signInGoogleNative();
   throw new Error("Google indisponível nesta página.");
+}
+
+/** PC (browser desktop): botão oficial Google em modo popup — clicar
+ *  abre a janela do Google SOBRE a página para escolher a conta e
+ *  reconectar, sem sair da página nem mensagem de "impossível abrir".
+ *  O id_token volta no callback e entra no Supabase como no mobile. */
+export async function renderGoogleDesktopButton(
+  container: HTMLElement,
+  onError: (msg: string) => void,
+): Promise<void> {
+  await loadGis();
+  const gis = window.google?.accounts?.id;
+  if (!gis || !GOOGLE_CLIENT_ID) throw new Error("gis-unavailable");
+  const nonce = crypto.randomUUID().replace(/-/g, "");
+  const hashedNonce = await sha256Hex(nonce);
+  gis.initialize({
+    client_id: GOOGLE_CLIENT_ID,
+    nonce: hashedNonce,
+    auto_select: false,
+    cancel_on_tap_outside: true,
+    ux_mode: "popup",
+    itp_support: true,
+    callback: async (res: { credential?: string }) => {
+      try {
+        if (!res.credential) throw new Error("Não foi possível entrar com o Google. Tenta outra vez.");
+        await exchangeGoogleToken(res.credential, nonce);
+      } catch (e: any) {
+        onError(e?.message || "Não foi possível entrar com o Google. Tenta outra vez.");
+      }
+    },
+  });
+  container.innerHTML = "";
+  gis.renderButton(container, {
+    type: "standard",
+    theme: "outline",
+    size: "large",
+    shape: "pill",
+    text: "continue_with",
+    logo_alignment: "left",
+    locale: "pt",
+    width: Math.min(400, Math.max(240, container.clientWidth || 320)),
+  });
+}
+
+/** Fallback seguro PC só se o popup GIS nem carregar: OAuth Supabase
+ *  com seletor de conta, volta para /login e a sessão é trocada pelo
+ *  código PKCE já tratado no AuthProvider. Nunca é o caminho normal. */
+export async function signInGoogleDesktopFallback(): Promise<void> {
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: `${window.location.origin}/login`,
+      queryParams: { prompt: "select_account" },
+    },
+  });
+  if (error) throw error;
 }
