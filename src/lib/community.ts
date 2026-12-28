@@ -1418,11 +1418,14 @@ export async function markConversationRead(
   seq: number,
 ): Promise<void> {
   await setLocalUnread(conversationId, 0);
+  // Monotónico: outro dispositivo/notificação antiga nunca faz o
+  // last_read_seq andar para trás (lidas sincronizam entre dispositivos).
   const { error } = await db
     .from("conversation_members")
     .update({ last_read_seq: seq })
     .eq("conversation_id", conversationId)
-    .eq("user_id", myId);
+    .eq("user_id", myId)
+    .lt("last_read_seq", seq);
   assertNoError(error, "Não foi possível marcar a conversa como lida.");
 }
 
@@ -1609,6 +1612,7 @@ async function processDbMessage(
   onMessage: (message: LocalMessage) => void,
   seen: Set<string>,
   uiFirst = false,
+  replay = false,
 ): Promise<void> {
   const conversationId = String(row.conversation_id);
   const seq = Number(row.seq);
@@ -1625,6 +1629,7 @@ async function processDbMessage(
     createdAt: str(row.created_at) ?? new Date().toISOString(),
     mine: String(row.sender_id) === myId,
     deleted: false,
+    replay,
   };
   if (!message.text) return;
 
@@ -1640,7 +1645,7 @@ async function processDbMessage(
     if (persistedMessageKeys.size > 4000) persistedMessageKeys.clear();
     const existing = await getLocalMessage(conversationId, seq);
     if (existing && !existing.deleted) {
-      if (!uiFirst) onMessage(existing);
+      if (!uiFirst) onMessage({ ...existing, replay });
       return;
     }
     let saved: LocalMessage;
@@ -1652,12 +1657,12 @@ async function processDbMessage(
       throw e;
     }
     if (!saved.deleted) {
-      if (!message.mine) {
+      if (!message.mine && !replay) {
         const metas = await listLocalConversations();
         const meta = metas.find((m) => m.conversationId === conversationId);
         await setLocalUnread(conversationId, (meta?.unread ?? 0) + 1);
       }
-      if (!uiFirst) onMessage(saved);
+      if (!uiFirst) onMessage({ ...saved, replay });
     }
   } else if (!uiFirst) {
     const existing = await getLocalMessage(conversationId, seq);
@@ -1768,13 +1773,17 @@ export function subscribeInbox(
         .order("created_at", { ascending: false })
         .limit(limit);
       if (cancelled || error) return;
-      for (const row of ((data ?? []) as Row[]).reverse()) {
+      const rows = ((data ?? []) as Row[]).reverse();
+      for (let i = 0; i < rows.length; i++) {
         if (cancelled) return;
-        await processDbMessage(myId, row, onMessage, seen).catch(() => undefined);
+        // Pré-carregado = replay silencioso; ceder a thread a cada 20
+        // (2000 mensagens em série = ANR "não está a responder").
+        await processDbMessage(myId, rows[i], onMessage, seen, false, true).catch(() => undefined);
+        if (i % 20 === 19) await new Promise((r) => setTimeout(r, 0));
       }
     } finally { catchingUp = false; }
   };
-  void catchUp(2000);
+  void catchUp(300);
   const onWake = () => {
     if (document.visibilityState === "visible") void catchUp(200);
   };

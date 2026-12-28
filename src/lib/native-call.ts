@@ -20,6 +20,7 @@ export type NativeAction = {
   seq?: string;
   text?: string;
   url?: string;
+  id?: string;
 };
 
 type Plugin = {
@@ -54,6 +55,17 @@ export function nativeCallPlugin(): Plugin | null {
 
 let listenerReady = false;
 const handlers = new Set<(a: NativeAction) => void>();
+const seenActionIds = new Set<string>();
+function dispatch(a: NativeAction) {
+  // Broadcast imediato + fila persistida trazem a MESMA ação (mesmo id):
+  // processar uma vez só — duplicar Atender/Recusar matava a chamada.
+  if (a.id) {
+    if (seenActionIds.has(a.id)) return;
+    seenActionIds.add(a.id);
+    if (seenActionIds.size > 200) seenActionIds.clear();
+  }
+  handlers.forEach((h) => h(a));
+}
 
 export function onNativeAction(handler: (a: NativeAction) => void): () => void {
   handlers.add(handler);
@@ -62,7 +74,7 @@ export function onNativeAction(handler: (a: NativeAction) => void): () => void {
     listenerReady = true;
     void plugin
       .addListener("nativeAction", (d) => {
-        if (d?.action) handlers.forEach((h) => h(d.action as NativeAction));
+        if (d?.action) dispatch(d.action as NativeAction);
       })
       .catch(() => undefined);
   }

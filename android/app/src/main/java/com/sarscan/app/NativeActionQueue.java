@@ -9,6 +9,7 @@ public class NativeActionQueue {
   public static synchronized void add(Context c, JSONObject a) {
     try {
       SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+      if (!a.has("id")) a.put("id", java.util.UUID.randomUUID().toString());
       JSONArray arr = new JSONArray(p.getString("queue", "[]"));
       arr.put(a);
       p.edit().putString("queue", arr.toString()).apply();

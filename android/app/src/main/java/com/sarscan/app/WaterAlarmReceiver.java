@@ -5,6 +5,15 @@ import android.os.PowerManager;
 public class WaterAlarmReceiver extends BroadcastReceiver {
   @Override public void onReceive(Context c, Intent i) {
     String action = i == null ? null : i.getAction();
+    if ("com.sarscan.app.WATER_STOP".equals(action)
+        || "com.sarscan.app.WATER_SNOOZE".equals(action)) {
+      if (action.endsWith("SNOOZE")) WaterAlarms.snooze(c, 10);
+      CallNotifications.cancelWaterAlarm(c);
+      Intent stop = new Intent("com.sarscan.app.WATER_ALARM_STOP");
+      stop.setPackage(c.getPackageName());
+      c.sendBroadcast(stop);
+      return;
+    }
     if (Intent.ACTION_BOOT_COMPLETED.equals(action)
         || "android.intent.action.QUICKBOOT_POWERON".equals(action)
         || Intent.ACTION_TIME_CHANGED.equals(action)

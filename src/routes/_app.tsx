@@ -462,7 +462,7 @@ function AppLayoutInner() {
         await Promise.all([import("@/lib/community"), import("@/lib/native-call")]);
       if (cancelled) return;
       unsub = subscribeInbox(user.id, (msg) => {
-        if (msg.mine || document.visibilityState === "visible") return;
+        if (msg.mine || msg.replay || document.visibilityState === "visible") return;
         // Sincronização inicial traz mensagens antigas: só notificar recentes.
         if (Date.now() - new Date(msg.createdAt).getTime() > 2 * 60 * 1000) return;
         void (async () => {

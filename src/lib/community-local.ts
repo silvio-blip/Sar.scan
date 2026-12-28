@@ -18,6 +18,8 @@ export type LocalMessage = {
   mine: boolean;
   deleted: boolean;
   deletedForEveryone?: boolean;
+  /** Catch-up/sincronização: nunca notificar nem contar não-lida outra vez. */
+  replay?: boolean;
 };
 
 export type LocalConversationMeta = {

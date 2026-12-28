@@ -14,6 +14,7 @@ public class WaterAlarmActivity extends Activity {
   private MediaPlayer player;
   private Vibrator vibrator;
   private boolean stopped;
+  private BroadcastReceiver stopReceiver;
 
   @Override protected void onCreate(Bundle saved) {
     super.onCreate(saved);
@@ -81,6 +82,14 @@ public class WaterAlarmActivity extends Activity {
     root.addView(snooze, lp);
 
     setContentView(root);
+    stopReceiver = new BroadcastReceiver() {
+      @Override public void onReceive(Context c, Intent i) { finishAlarm(false); }
+    };
+    try {
+      IntentFilter f = new IntentFilter("com.sarscan.app.WATER_ALARM_STOP");
+      if (Build.VERSION.SDK_INT >= 33) registerReceiver(stopReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+      else registerReceiver(stopReceiver, f);
+    } catch (Throwable ignored) {}
     startSoundAndVibration();
   }
 
@@ -134,5 +143,8 @@ public class WaterAlarmActivity extends Activity {
     catch (Throwable ignored) {}
     try { if (vibrator != null) vibrator.cancel(); } catch (Throwable ignored) {}
   }
-  @Override protected void onDestroy() { stopSound(); super.onDestroy(); }
+  @Override protected void onDestroy() {
+    if (stopReceiver != null) { try { unregisterReceiver(stopReceiver); } catch (Throwable ignored) {} }
+    stopSound(); super.onDestroy();
+  }
 }

@@ -366,7 +366,15 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const normalizedId = otherId.includes("_") ? otherId.split("_")[0] : otherId;
 
       const currentStatus = statusRef.current;
-      if (["idle", "ended", "rejected", "missed", "busy"].includes(currentStatus.type)) return;
+      if (["ended", "rejected", "missed", "busy"].includes(currentStatus.type)) return;
+      if (currentStatus.type === "idle") {
+        // Recusar/desligar da notificação com JS ainda idle: sinalizar
+        // na mesma e limpar BD, sem criar estado terminal que bloqueie
+        // a próxima chamada (listener nunca morre).
+        if (!skipSignal && normalizedId) signalCallEndRef.current(normalizedId, signalType === "REJECTED" ? "REJECTED" : "ENDED");
+        void nativeCallPlugin()?.stop?.().catch(() => undefined);
+        return;
+      }
 
       const finalDuration = durationRef.current;
 
@@ -815,7 +823,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const otherId = isCaller ? data.receiver_id : data.caller_id;
         fetchOtherUserProfileRef.current(otherId);
 
-        if (data.status === "ringing") {
+        const ageMs = Date.now() - new Date(data.created_at || 0).getTime();
+        if (data.status === "ringing" && ageMs > 90_000) {
+          await supabase.from("active_calls").delete().eq("id", data.id);
+        } else if (data.status === "ringing") {
           if (isCaller) {
             setStatus({ type: "calling" });
             startDialingToneRef.current();
@@ -860,7 +871,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           if (payload.eventType === "INSERT") {
             const newRow = payload.new;
-            if (newRow.receiver_id === user.id && currentStatus.type === "idle") {
+            if (newRow.receiver_id === user.id && !["calling","ringing","connected"].includes(currentStatus.type)) {
               callerIdRef.current = newRow.caller_id;
               fetchOtherUserProfileRef.current(newRow.caller_id);
               setOtherUser((cur) => cur ?? { id: newRow.caller_id, nome: null, avatar_url: null });
@@ -936,7 +947,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (type === "REJECTED" || type === "ENDED" || type === "BUSY") {
           handleCallEndRef.current(from, true, type); // true = skip sending signal back
         } else if (type === "CALL_REQUEST") {
-          if (statusRef.current.type !== "idle" && statusRef.current.type !== "ringing") {
+          if (["calling","connected"].includes(statusRef.current.type)) {
             // Já em chamada: quem liga vê "em outra chamada" já.
             // A notificação push continua a aparecer normalmente.
             sendCallSignal(from, "BUSY");
@@ -1052,11 +1063,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       newPeer.on("call", (incoming) => {
         console.log("Incoming PeerJS call from:", incoming.peer);
 
-        if (
-          statusRef.current.type !== "idle" &&
-          statusRef.current.type !== "ringing" &&
-          statusRef.current.type !== "calling"
-        ) {
+        if (["connected"].includes(statusRef.current.type)) {
           const busyId = incoming.peer.includes("_") ? incoming.peer.split("_")[0] : incoming.peer;
           sendCallSignal(busyId, "BUSY");
           incoming.close();
@@ -1240,7 +1247,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Full-screen/ecrã bloqueado: mostrar ecrã de chamada já, sem
         // navegar/recarregar. Atender fica no card (pendingAnswer não).
         const targetId = a.fromId || callerIdRef.current || "";
-        if (targetId && statusRef.current.type === "idle") {
+        if (targetId && !["calling","connected"].includes(statusRef.current.type)) {
           callerIdRef.current = targetId;
           void fetchOtherUserProfileRef.current(targetId);
           setOtherUser((cur) => (cur?.id === targetId ? cur : { id: targetId, nome: cur?.nome ?? null, avatar_url: cur?.avatar_url ?? null }));
@@ -1260,7 +1267,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         incomingHiddenRef.current = false;
         setIncomingHidden(false);
         const targetId = a.fromId || callerIdRef.current || otherUserRef.current?.id || "";
-        if (targetId && (statusRef.current.type === "idle" || statusRef.current.type === "ringing")) {
+        if (targetId && !["calling","connected"].includes(statusRef.current.type)) {
           callerIdRef.current = targetId;
           void fetchOtherUserProfileRef.current(targetId);
           setOtherUser((cur) => (cur?.id === targetId ? cur : { id: targetId, nome: cur?.nome ?? null, avatar_url: cur?.avatar_url ?? null }));

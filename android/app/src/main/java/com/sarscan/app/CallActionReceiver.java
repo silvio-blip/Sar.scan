@@ -14,6 +14,14 @@ public class CallActionReceiver extends BroadcastReceiver {
     String otherId = i.getStringExtra("otherId");
     String conversationId = i.getStringExtra("conversationId");
     String seq = i.getStringExtra("seq");
+    if (action.endsWith("WATER_STOP") || action.endsWith("WATER_SNOOZE")) {
+      if (action.endsWith("WATER_SNOOZE")) WaterAlarms.snooze(c, 10);
+      CallNotifications.cancelWaterAlarm(c);
+      Intent stop = new Intent("com.sarscan.app.WATER_ALARM_STOP");
+      stop.setPackage(c.getPackageName());
+      c.sendBroadcast(stop);
+      return;
+    }
     String myId = NativeActionQueue.get(c, "sb_user");
     try {
       JSONObject a = new JSONObject();
@@ -42,7 +50,7 @@ public class CallActionReceiver extends BroadcastReceiver {
         CallNotifications.cancelMessage(c, conversationId);
         if (isUuid(myId) && isUuid(conversationId) && seq != null && seq.matches("^\\d+$"))
           NativeActionQueue.supabasePatch(c,
-            "conversation_members?conversation_id=eq." + conversationId + "&user_id=eq." + myId,
+            "conversation_members?conversation_id=eq." + conversationId + "&user_id=eq." + myId + "&last_read_seq=lt." + Long.parseLong(seq),
             "{\"last_read_seq\":" + Long.parseLong(seq) + "}");
         a.put("type", "markSeen"); a.put("conversationId", conversationId); a.put("seq", seq);
       } else return;

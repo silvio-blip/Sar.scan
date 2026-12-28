@@ -172,8 +172,9 @@ public class MainActivity extends BridgeActivity {
                         km.requestDismissKeyguard(this, null);
                     }
                 } catch (Throwable ignored) {}
-                CallForegroundService.stop(this);
-                CallNotifications.cancelIncoming(this);
+                // NÃO parar o toque aqui: se o JS ainda não arrancou,
+                // parar matava a chamada antes de atender. O JS pára
+                // ao processar "answer" (ack real).
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 a.put("type", "answer");
                 a.put("fromId", intent.getStringExtra("fromId"));

@@ -353,6 +353,10 @@ public class CallNotifications {
       .setOngoing(true).setAutoCancel(false)
       .setContentIntent(activity(c, ID_WATER_ALARM, open))
       .setFullScreenIntent(activity(c, ID_WATER_ALARM + 1, open), true)
+      .addAction(0, "Parar", broadcast(c, ID_WATER_ALARM + 2,
+        "com.sarscan.app.WATER_STOP", null, null, null, null))
+      .addAction(0, "Adiar 10 min", broadcast(c, ID_WATER_ALARM + 3,
+        "com.sarscan.app.WATER_SNOOZE", null, null, null, null))
       .build();
     NotificationManagerCompat.from(c).notify(ID_WATER_ALARM, n);
   }

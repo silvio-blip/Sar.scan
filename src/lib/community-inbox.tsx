@@ -410,7 +410,7 @@ export function CommunityInboxProvider({
           lastSeq: Math.max(cur.lastSeq, msg.seq),
           lastMessageAt: msg.createdAt,
           lastMessagePreview: msg.deleted ? t("inboxBanner.deleted") : msg.text,
-          unread: msg.mine || isViewing ? 0 : (cur.unread || 0) + 1,
+          unread: msg.mine || isViewing ? 0 : msg.replay ? (cur.unread || 0) : (cur.unread || 0) + 1,
         };
         const list = [next, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
         writeJson(cacheKey(userId), {
@@ -424,7 +424,7 @@ export function CommunityInboxProvider({
         return list;
       });
 
-      if (msg.mine || isViewing || !isRecent || msg.deleted) return;
+      if (msg.mine || msg.replay || isViewing || !isRecent || msg.deleted) return;
       if (document.visibilityState !== "visible") return;
 
       void (async () => {
@@ -500,6 +500,23 @@ export function CommunityInboxProvider({
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  // Lidas noutro dispositivo: last_read_seq realtime limpa não-lidas aqui.
+  useEffect(() => {
+    if (!userId) return;
+    const ch = supabase.channel(`read-sync-${userId}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "conversation_members", filter: `user_id=eq.${userId}` },
+        (payload) => {
+          const row = payload.new as { conversation_id?: string; last_read_seq?: number };
+          if (!row.conversation_id) return;
+          setConversations((prev) => prev.map((c) =>
+            c.id === row.conversation_id && Number(row.last_read_seq ?? 0) >= c.lastSeq
+              ? { ...c, unread: 0 } : c));
+          void import("./community-local").then((m) => m.setLocalUnread(row.conversation_id!, 0)).catch(() => undefined);
+        })
+      .subscribe();
+    return () => { void supabase.removeChannel(ch); };
   }, [userId]);
 
   const archivedIds = useMemo(() => new Set(archivedList), [archivedList]);

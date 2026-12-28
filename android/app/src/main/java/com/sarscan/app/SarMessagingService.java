@@ -30,7 +30,12 @@ public class SarMessagingService extends MessagingService {
   private void handleMessage(@NonNull RemoteMessage msg) {
     Map<String, String> d = msg.getData();
     String kind = d.get("kind");
+    android.content.SharedPreferences dedupe = getSharedPreferences("sar_push_dedupe", Context.MODE_PRIVATE);
     if ("call".equals(kind)) {
+      String ck = "call:" + d.getOrDefault("fromUserId", "");
+      long now = System.currentTimeMillis();
+      if (now - dedupe.getLong(ck, 0) < 4000) return; // FCM duplicado
+      dedupe.edit().putLong(ck, now).apply();
       if (isForeground()) { super.onMessageReceived(msg); return; }
       String caller = d.getOrDefault("callerName", "Sar Scan");
       try {
@@ -43,6 +48,7 @@ public class SarMessagingService extends MessagingService {
       return;
     }
     if ("call-ended".equals(kind)) {
+      dedupe.edit().remove("call:" + d.getOrDefault("fromUserId", "")).apply();
       CallForegroundService.stop(this);
       CallNotifications.cancelIncoming(this);
       if (!isForeground()) CallNotifications.showEnded(this, d.get("callerName"), d.get("fromUserId"), d.get("callerAvatar"));
@@ -54,6 +60,9 @@ public class SarMessagingService extends MessagingService {
       return;
     }
     if ("message".equals(kind)) {
+      String mk = "msg:" + d.getOrDefault("conversationId", "") + ":" + d.getOrDefault("seq", "");
+      if (dedupe.getBoolean(mk, false)) return; // replay push: uma vez só
+      dedupe.edit().putBoolean(mk, true).apply();
       if (isForeground()) { super.onMessageReceived(msg); return; }
       String sender = d.getOrDefault("callerName", "Nova mensagem");
       String text = d.get("body");

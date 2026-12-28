@@ -163,8 +163,13 @@ export async function syncWaterReminders(c: WaterConfig, opts?: { requestExact?:
         let perm = await LocalNotifications.checkPermissions();
         if (perm.display !== "granted") perm = await LocalNotifications.requestPermissions();
         const r = await plugin?.scheduleWaterAlarms?.({ active: true, times: c.times.join(","), mode: "alarm" });
-        await setNativeFlag(true, c.times);
-        return r?.scheduled !== false && perm.display === "granted";
+        if (r?.scheduled && perm.display === "granted") {
+          await setNativeFlag(true, c.times);
+          return true;
+        }
+        // Alarme não agendado/permissão negada: NÃO suprimir FCM nem
+        // ficar sem nada — cai para notificação local abaixo.
+        await setNativeFlag(false, []);
       }
       await plugin?.scheduleWaterAlarms?.({ active: false, times: c.times.join(","), mode: c.mode }).catch(() => undefined);
     } catch { /* APK antigo sem alarme: cai para notificação abaixo */ }
