@@ -401,7 +401,7 @@ function EditarPerfil() {
 
       <div className="glass-card liquid-card flex items-center gap-4 p-5">
         <div className="min-w-0 flex-1">
-          <p className="font-bold text-neutral-900">Mostrar estado online</p>
+          <p className="font-bold text-neutral-900">Estado online</p>
           <p className="mt-0.5 text-sm leading-snug text-black/55">
             {showOnlineStatus
               ? "Os teus contactos veem quando estás online ou visto por último."
@@ -412,7 +412,7 @@ function EditarPerfil() {
           type="button"
           role="switch"
           aria-checked={showOnlineStatus}
-          aria-label="Mostrar estado online"
+          aria-label="Estado online"
           onClick={() => setShowOnlineStatus((v) => !v)}
           className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] ${showOnlineStatus ? "bg-[#aeff00]" : "bg-black/22"}`}
         >
@@ -422,7 +422,7 @@ function EditarPerfil() {
 
       <div className="glass-card liquid-card flex items-center gap-4 p-5">
         <div className="min-w-0 flex-1">
-          <p className="font-bold text-neutral-900">Confirmações de leitura (Visto)</p>
+          <p className="font-bold text-neutral-900">Visto</p>
           <p className="mt-0.5 text-sm leading-snug text-black/55">
             {showReadReceipts
               ? "Mostra o visto duplo verde quando as mensagens são lidas."
@@ -433,7 +433,7 @@ function EditarPerfil() {
           type="button"
           role="switch"
           aria-checked={showReadReceipts}
-          aria-label="Confirmações de leitura"
+          aria-label="Visto"
           onClick={() => setShowReadReceipts((v) => !v)}
           className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] ${showReadReceipts ? "bg-[#aeff00]" : "bg-black/22"}`}
         >
