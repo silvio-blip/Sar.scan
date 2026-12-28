@@ -442,11 +442,11 @@ export async function confirmWithDeviceCredentialDetailed(
   }
   if (!n.authenticate) return { ok: false, reason: "plugin-sem-authenticate" };
   try {
-    // Teto de 30s (alinhado ao nativo de 35s): evita cortar o prompt
-    // enquanto o utilizador ainda digita o PIN, mas não deixa o botão preso.
+    // Teto de 32s (acima do nativo de 30s): recebe a razão exata do nativo
+    // se expirar, sem deixar o botão preso indefinidamente.
     const r = await Promise.race([
       n.authenticate({ title }),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 30_000)),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 32_000)),
     ]);
     if (r?.ok === true) return { ok: true, reason: "ok" };
     return { ok: false, reason: r?.reason ?? "recusado" };

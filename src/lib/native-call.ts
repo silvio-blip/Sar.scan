@@ -32,6 +32,7 @@ type Plugin = {
   isFirebaseReady?: () => Promise<{ ready?: boolean }>;
   hasCameraPermission?: () => Promise<{ granted?: boolean }>;
   requestCameraOnly?: () => Promise<{ granted?: boolean }>;
+  requestStartupPermissions?: () => Promise<{ done?: boolean; camera?: boolean; mic?: boolean }>;
   consumePendingActions?: () => Promise<{ actions?: string }>;
   addListener?: (event: string, cb: (d: { action?: NativeAction }) => void) => Promise<unknown>;
 };
@@ -88,8 +89,12 @@ export async function ensureNativeCallPermissions(video: boolean): Promise<{ mic
   const plugin = nativeCallPlugin();
   if (!plugin?.requestCallPermissions) return null;
   try {
-    const r = await plugin.requestCallPermissions({ video });
-    return { mic: !!r?.mic, camera: !!r?.camera };
+    const r = await Promise.race([
+      plugin.requestCallPermissions({ video }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+    ]);
+    if (!r) return null;
+    return { mic: !!r.mic, camera: !!r.camera };
   } catch {
     // Plugin indisponível/rejeitou (APK antigo): NÃO dizer "microfone
     // bloqueado" — a permissão pode estar ativa nas definições.

@@ -63,7 +63,7 @@ export function biometricReasonMessage(reason: string): string {
 // Perfil e em Perfil → Segurança (mesma fonte de estado, sem duplicar).
 // Ligar E desligar confirmam com o prompt nativo na hora: ninguém
 // desliga a proteção de outra pessoa sem a digital/PIN dela.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isNativeApp as isNativeAppSync } from "./native-app";
 import { toast } from "./toast";
 
@@ -79,6 +79,7 @@ export function useBiometricUnlockToggle() {
   const [on, setOn] = useState(() => biometricUnlockEnabled());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const lastBusyToastRef = useRef(0);
 
   useEffect(() => {
     if (!native) { setAvailable(false); return; }
@@ -116,7 +117,11 @@ export function useBiometricUnlockToggle() {
 
   const toggle = useCallback(async () => {
     if (busy) {
-      toast.info("Já estamos a aguardar a confirmação da digital ou palavra-passe.");
+      const now = Date.now();
+      if (now - lastBusyToastRef.current > 2500) {
+        lastBusyToastRef.current = now;
+        toast.info("Já estamos a aguardar a confirmação da digital ou palavra-passe.");
+      }
       return;
     }
     if (!native) {

@@ -436,6 +436,7 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // crescia sem limite e cada arranque martelava o hardware.
         const MAX_ATTEMPTS = 6;
         let notReadableWaits = 0;
+        let notAllowedRetries = 0;
         for (let i = 0; i < Math.min(constraintsToTry.length, MAX_ATTEMPTS); i++) {
           const constraints = constraintsToTry[i];
           try {
@@ -461,9 +462,18 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           } catch (err) {
             lastError = err;
             const name = (err as Error)?.name;
-            // Negada/sem permissão: nenhuma constraint resolve — pára já
-            // em vez de repetir o pedido por cada alternativa.
-            if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError") break;
+            if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError") {
+              // Logo após conceder a permissão no diálogo Android, o WebView
+              // pode devolver NotAllowed transitório durante 200-800ms.
+              if (permissionGrantedRef.current === true && notAllowedRetries < 3) {
+                notAllowedRetries += 1;
+                addLog(`Permissão acabada de conceder, a repetir arranque (${notAllowedRetries}/3)...`);
+                await new Promise((r) => setTimeout(r, 250 * notAllowedRetries));
+                i -= 1;
+                continue;
+              }
+              break;
+            }
             if (name === "NotReadableError" || name === "AbortError") {
               // Hardware ocupado/a libertar: espera com backoff e no
               // máximo 2 esperas por arranque; depois desiste (o travão

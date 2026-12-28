@@ -84,17 +84,64 @@ public class CallServicePlugin extends Plugin {
    * nativa já concedida ("microfone sem acesso"). */
   @PluginMethod public void requestCallPermissions(PluginCall call) {
     boolean video = Boolean.TRUE.equals(call.getBoolean("video", false));
-    String[] aliases = video ? new String[]{"mic", "camera"} : new String[]{"mic"};
-    boolean missing = false;
-    for (String a : aliases) if (getPermissionState(a) != PermissionState.GRANTED) missing = true;
-    if (!missing) { resolvePerms(call); return; }
-    requestPermissionForAliases(aliases, call, "callPerms");
+    boolean micGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+      getContext(), Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    boolean camGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+      getContext(), Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    if (micGranted && (!video || camGranted)) {
+      resolvePerms(call);
+      return;
+    }
+    java.util.List<String> list = new java.util.ArrayList<>();
+    if (!micGranted) list.add("mic");
+    if (video && !camGranted) list.add("camera");
+    requestPermissionForAliases(list.toArray(new String[0]), call, "callPerms");
   }
   @PermissionCallback private void callPerms(PluginCall call) { resolvePerms(call); }
   private void resolvePerms(PluginCall call) {
+    boolean micGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+      getContext(), Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    boolean camGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+      getContext(), Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     JSObject ret = new JSObject();
-    ret.put("mic", getPermissionState("mic") == PermissionState.GRANTED);
-    ret.put("camera", getPermissionState("camera") == PermissionState.GRANTED);
+    ret.put("mic", micGranted);
+    ret.put("camera", camGranted);
+    call.resolve(ret);
+  }
+  /** Pede permissões essenciais no arranque (câmara, microfone, notificações, localização). */
+  @PluginMethod public void requestStartupPermissions(PluginCall call) {
+    java.util.List<String> list = new java.util.ArrayList<>();
+    if (androidx.core.content.ContextCompat.checkSelfPermission(
+        getContext(), Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      list.add("camera");
+    }
+    if (androidx.core.content.ContextCompat.checkSelfPermission(
+        getContext(), Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      list.add("mic");
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
+        getContext(), Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      list.add("notif");
+    }
+    if (androidx.core.content.ContextCompat.checkSelfPermission(
+        getContext(), Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      list.add("loc");
+    }
+    if (list.isEmpty()) {
+      JSObject ret = new JSObject();
+      ret.put("done", true);
+      call.resolve(ret);
+      return;
+    }
+    requestPermissionForAliases(list.toArray(new String[0]), call, "startupPerms");
+  }
+  @PermissionCallback private void startupPerms(PluginCall call) {
+    JSObject ret = new JSObject();
+    ret.put("done", true);
+    ret.put("camera", androidx.core.content.ContextCompat.checkSelfPermission(
+      getContext(), Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED);
+    ret.put("mic", androidx.core.content.ContextCompat.checkSelfPermission(
+      getContext(), Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED);
     call.resolve(ret);
   }
   @PluginMethod public void start(PluginCall call) {
@@ -143,16 +190,20 @@ public class CallServicePlugin extends Plugin {
    * por isso usa fallback automático para o ecrã de bloqueio do sistema. */
   private androidx.biometric.BiometricPrompt activePrompt;
   private int checkBiometricCanAuthenticate(Context ctx) {
+    androidx.biometric.BiometricManager bm = androidx.biometric.BiometricManager.from(ctx);
     if (android.os.Build.VERSION.SDK_INT >= 30) {
-      return androidx.biometric.BiometricManager.from(ctx).canAuthenticate(
+      int strong = bm.canAuthenticate(
+        androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+        | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+      if (strong == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) return strong;
+      return bm.canAuthenticate(
         androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
         | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
     }
-    return androidx.biometric.BiometricManager.from(ctx).canAuthenticate(
+    return bm.canAuthenticate(
       androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK);
   }
   private void launchKeyguardFallback(
-      android.app.Activity activity,
       PluginCall call,
       java.util.function.BiConsumer<Boolean, String> finish,
       String title) {
@@ -165,26 +216,35 @@ public class CallServicePlugin extends Plugin {
             "Confirma com a tua impressão digital ou palavra-passe") : null;
       if (i == null) { finish.accept(false, "sem-bloqueio-ecra"); return; }
       authCall = call;
-      activity.startActivityForResult(i, 7711);
+      startActivityForResult(call, i, "keyguardResult");
     } catch (Throwable e2) {
       finish.accept(false, "excecao:" + e2);
     }
+  }
+  @ActivityCallback private void keyguardResult(PluginCall call, androidx.activity.result.ActivityResult result) {
+    authCall = null;
+    if (authDone != null && !authDone.compareAndSet(false, true)) return;
+    boolean ok = result != null && result.getResultCode() == android.app.Activity.RESULT_OK;
+    JSObject r = new JSObject();
+    r.put("ok", ok);
+    r.put("reason", ok ? "ok" : "prompt-erro=10: cancelado");
+    if (call != null) call.resolve(r);
   }
   @PluginMethod public void authenticate(PluginCall call) {
     android.app.Activity activity = getActivity();
     if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
       JSObject r = new JSObject(); r.put("ok", false); r.put("reason", "sem-atividade"); call.resolve(r); return;
     }
-    String title = call.getString("title", "Sincronizar dispositivos");
+    String title = call.getString("title", "Desbloquear Sar Scan");
     String subtitle = call.getString("subtitle", "Confirma com a tua impressão digital ou palavra-passe");
     // Resolve EXATAMENTE uma vez, sempre: sucesso, erro, exceção ou
-    // timeout nativo de 45s. Nunca preso em "A pedir a tua digital...".
+    // timeout nativo de 30s. Nunca preso em "A abrir pedido...".
     java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
     authDone = done;
-    // reason: razão EXATA devolvida ao JS — nunca falhar em silêncio.
     java.util.function.BiConsumer<Boolean, String> finish = (ok, reason) -> {
       if (done.compareAndSet(false, true)) {
         if (authCall == call) authCall = null;
+        activePrompt = null;
         JSObject r = new JSObject(); r.put("ok", ok); r.put("reason", reason); call.resolve(r);
       }
     };
@@ -197,21 +257,47 @@ public class CallServicePlugin extends Plugin {
           }
           finish.accept(false, "timeout-nativo");
         }
-      }, 35000);
+      }, 30000);
       try {
+        if (activity.isFinishing() || activity.isDestroyed()) {
+          finish.accept(false, "sem-atividade"); return;
+        }
         android.app.KeyguardManager km = (android.app.KeyguardManager)
           getContext().getSystemService(Context.KEYGUARD_SERVICE);
         boolean deviceSecure = km != null && km.isDeviceSecure();
-        int can = checkBiometricCanAuthenticate(activity);
-        if (can != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
-          android.util.Log.w("SarScan", "canAuthenticate=" + can + " secure=" + deviceSecure);
-          // Fallback: se o telemóvel tem PIN/padrão/palavra-passe ativo,
-          // abre o ecrã nativo do Keyguard em vez de recusar logo.
+        androidx.biometric.BiometricManager bm = androidx.biometric.BiometricManager.from(activity);
+        int strongCan = -1;
+        int weakCan = -1;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+          strongCan = bm.canAuthenticate(
+            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+            | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+          weakCan = bm.canAuthenticate(
+            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+            | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+        } else {
+          weakCan = bm.canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK);
+        }
+        boolean canStrong = android.os.Build.VERSION.SDK_INT >= 30
+          && strongCan == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS;
+        boolean canWeak = weakCan == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS;
+        if (!canStrong && !canWeak) {
+          android.util.Log.w("SarScan", "canAuthenticate strong=" + strongCan + " weak=" + weakCan + " secure=" + deviceSecure);
           if (deviceSecure) {
-            launchKeyguardFallback(activity, call, finish, title);
+            launchKeyguardFallback(call, finish, title);
             return;
           }
-          finish.accept(false, "canAuthenticate=" + can); return;
+          finish.accept(false, "canAuthenticate=" + weakCan);
+          return;
+        }
+        if (!(activity instanceof androidx.fragment.app.FragmentActivity)
+            || ((androidx.fragment.app.FragmentActivity) activity).getSupportFragmentManager().isStateSaved()) {
+          if (deviceSecure) {
+            launchKeyguardFallback(call, finish, title);
+            return;
+          }
+          finish.accept(false, "sem-atividade");
+          return;
         }
         if (activePrompt != null) {
           try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {}
@@ -223,11 +309,9 @@ public class CallServicePlugin extends Plugin {
           new androidx.biometric.BiometricPrompt.AuthenticationCallback() {
             @Override public void onAuthenticationSucceeded(
                 @androidx.annotation.NonNull androidx.biometric.BiometricPrompt.AuthenticationResult result) {
-              activePrompt = null;
               finish.accept(true, "ok");
             }
             @Override public void onAuthenticationError(int code, @androidx.annotation.NonNull CharSequence msg) {
-              activePrompt = null;
               String text = msg == null ? "" : msg.toString();
               android.util.Log.w("SarScan", "BiometricPrompt erro " + code + ": " + text);
               finish.accept(false, "prompt-erro=" + code + ": " + text);
@@ -238,31 +322,28 @@ public class CallServicePlugin extends Plugin {
             .setTitle(title)
             .setSubtitle(subtitle);
         if (android.os.Build.VERSION.SDK_INT >= 30) {
-          builder.setAllowedAuthenticators(
-            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
-            | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+          int allowed = canStrong
+            ? (androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+              | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            : (androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+              | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+          builder.setAllowedAuthenticators(allowed);
         } else {
-          // API < 30: setDeviceCredentialAllowed evita Unsupported/IllegalArgumentException
-          // no biometric:1.1.0 e mantém fallback para PIN/palavra-passe.
           builder.setDeviceCredentialAllowed(true);
         }
         androidx.biometric.BiometricPrompt.PromptInfo info = builder.build();
         activePrompt = prompt;
-        activity.getWindow().getDecorView().post(() -> {
-          if (done.get()) return;
-          if (activity.isFinishing() || activity.isDestroyed()) {
-            finish.accept(false, "sem-atividade"); return;
-          }
-          try { prompt.authenticate(info); }
-          catch (Throwable e) {
-            android.util.Log.w("SarScan", "BiometricPrompt falhou: " + e);
-            if (deviceSecure) launchKeyguardFallback(activity, call, finish, title);
-            else finish.accept(false, "excecao:" + e);
-          }
-        });
+        try {
+          prompt.authenticate(info);
+        } catch (Throwable e) {
+          activePrompt = null;
+          android.util.Log.w("SarScan", "BiometricPrompt falhou: " + e);
+          if (deviceSecure) launchKeyguardFallback(call, finish, title);
+          else finish.accept(false, "excecao:" + e);
+        }
       } catch (Throwable e) {
         android.util.Log.w("SarScan", "authenticate fallback: " + e);
-        launchKeyguardFallback(activity, call, finish, title);
+        launchKeyguardFallback(call, finish, title);
       }
     });
   }

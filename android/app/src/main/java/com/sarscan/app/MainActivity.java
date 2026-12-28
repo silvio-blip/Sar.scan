@@ -2,10 +2,15 @@ package com.sarscan.app;
 
 import android.Manifest;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.webkit.PermissionRequest;
+import androidx.core.app.ActivityCompat;
 import androidx.core.app.RemoteInput;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
@@ -51,7 +56,10 @@ public class MainActivity extends BridgeActivity {
                                     }
                                 }
                                 if (!granted.isEmpty()) {
-                                    request.grant(granted.toArray(new String[0]));
+                                    final String[] toGrant = granted.toArray(new String[0]);
+                                    runOnUiThread(() -> {
+                                        try { request.grant(toGrant); } catch (Throwable ignored) {}
+                                    });
                                     return;
                                 }
                             }
@@ -62,6 +70,49 @@ public class MainActivity extends BridgeActivity {
             } catch (Throwable ignored) {}
         }
         handleNativeIntent(getIntent());
+        maybeRequestStartupPermissions();
+    }
+
+    /** Pede logo na primeira abertura (já no ecrã de login) as permissões
+     * essenciais para a câmara, chamadas e notificações abrirem sem demora. */
+    private void maybeRequestStartupPermissions() {
+        try {
+            SharedPreferences prefs = getSharedPreferences("sar_perms", MODE_PRIVATE);
+            if (prefs.getBoolean("startup_asked_v1", false)) return;
+            List<String> missing = new ArrayList<>();
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                    != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.CAMERA);
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.RECORD_AUDIO);
+            }
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+                    != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+                    != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+            }
+            prefs.edit().putBoolean("startup_asked_v1", true).apply();
+            if (!missing.isEmpty()) {
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    try {
+                        if (!isFinishing() && !isDestroyed()) {
+                            ActivityCompat.requestPermissions(
+                                MainActivity.this, missing.toArray(new String[0]), 9001);
+                        }
+                    } catch (Throwable ignored) {}
+                }, 400);
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Override public void onResume() {

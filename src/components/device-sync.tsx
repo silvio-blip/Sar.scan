@@ -166,15 +166,34 @@ function SyncSheet({
     try {
       // APK: permissão nativa ANTES do getUserMedia (senão o WebView
       // recusa com "sem acesso" mesmo com permissão dada).
+      let osCamGranted = false;
       if (isNativeApp()) {
-        const { Camera } = await import("@capacitor/camera");
-        let check = await Camera.checkPermissions();
-        if (check?.camera !== "granted") {
-          check = await Camera.requestPermissions({ permissions: ["camera"] });
+        const { nativeCallPlugin } = await import("@/lib/native-call");
+        const nativePlugin = nativeCallPlugin();
+        const directCheck = await nativePlugin?.hasCameraPermission?.().catch(() => null);
+        if (directCheck?.granted) {
+          osCamGranted = true;
+        } else if (nativePlugin?.requestCameraOnly) {
+          const req = await nativePlugin.requestCameraOnly().catch(() => null);
+          if (typeof req?.granted === "boolean") {
+            osCamGranted = req.granted;
+            if (!req.granted) {
+              setNfcMsg("Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números.");
+              return;
+            }
+          }
         }
-        if (check?.camera !== "granted") {
-          setNfcMsg("Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números.");
-          return;
+        if (!osCamGranted) {
+          const { Camera } = await import("@capacitor/camera");
+          let check = await Camera.checkPermissions();
+          if (check?.camera !== "granted") {
+            check = await Camera.requestPermissions({ permissions: ["camera"] });
+          }
+          if (check?.camera !== "granted") {
+            setNfcMsg("Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números.");
+            return;
+          }
+          osCamGranted = true;
         }
       }
       // UMA só stream na app: parar a câmara do scanner e qualquer
@@ -196,18 +215,62 @@ function SyncSheet({
           new Promise<never>((_, reject) =>
             setTimeout(() => reject(Object.assign(new Error("timeout"), { name: "TimeoutError" })), 8000)),
         ]);
-      let stream: MediaStream;
-      try {
-        stream = await openCam({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 1280 } },
-        });
-      } catch (e1) {
-        const name = (e1 as Error)?.name;
-        if (name === "NotAllowedError" || name === "SecurityError") throw e1;
-        // Retry real com o pedido mais simples possível.
-        await new Promise((r) => setTimeout(r, 400));
-        stream = await openCam({ video: true });
+      const labelSide = (label: string): "environment" | "user" | null => {
+        const l = label.toLowerCase();
+        if (/back|rear|environment|traseira|facing back/.test(l)) return "environment";
+        if (/front|user|frontal|selfie|facing front/.test(l)) return "user";
+        return null;
+      };
+      const videoDevices = await navigator.mediaDevices
+        .enumerateDevices?.()
+        .then((list) => list.filter((d) => d.kind === "videoinput"))
+        .catch(() => [] as MediaDeviceInfo[]) ?? [];
+      const rearDevices = videoDevices.filter((d) => d.deviceId && labelSide(d.label) === "environment");
+      const candidates: MediaStreamConstraints[] = [
+        { video: { facingMode: { exact: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+        ...rearDevices.map((d) => ({
+          video: { deviceId: { exact: d.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        })),
+        { video: { facingMode: { exact: "environment" } } },
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+        { video: { facingMode: { ideal: "environment" } } },
+        { video: true },
+      ];
+      let stream: MediaStream | null = null;
+      let lastErr: unknown = null;
+      let notAllowedRetries = 0;
+      for (let i = 0; i < candidates.length; i++) {
+        try {
+          const candidate = await openCam(candidates[i]);
+          const track = candidate.getVideoTracks()[0];
+          const s = track?.getSettings?.() ?? {};
+          const actual =
+            s.facingMode === "environment" || s.facingMode === "user"
+              ? s.facingMode
+              : labelSide(track?.label ?? "");
+          if (actual === "user" && i < candidates.length - 1) {
+            candidate.getTracks().forEach((t) => t.stop());
+            await new Promise((r) => setTimeout(r, 200));
+            continue;
+          }
+          stream = candidate;
+          break;
+        } catch (err) {
+          lastErr = err;
+          const name = (err as Error)?.name;
+          if (name === "NotAllowedError" || name === "SecurityError") {
+            if (osCamGranted && notAllowedRetries < 2) {
+              notAllowedRetries += 1;
+              await new Promise((r) => setTimeout(r, 300 * notAllowedRetries));
+              i -= 1;
+              continue;
+            }
+            throw err;
+          }
+          await new Promise((r) => setTimeout(r, 200));
+        }
       }
+      if (!stream) throw lastErr || new Error("camera-unavailable");
       const video = videoRef.current;
       if (!video) { stream.getTracks().forEach((t) => t.stop()); return; }
       video.srcObject = stream;

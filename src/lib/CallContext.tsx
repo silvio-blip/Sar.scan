@@ -511,8 +511,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const constraints = attempt === 0
         ? { audio: { echoCancellation: true, noiseSuppression: true } }
         : { audio: true };
-      try { return await navigator.mediaDevices.getUserMedia(constraints as MediaStreamConstraints); }
-      catch (e) {
+      try {
+        return await Promise.race([
+          navigator.mediaDevices.getUserMedia(constraints as MediaStreamConstraints),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(Object.assign(new Error("timeout"), { name: "TimeoutError" })), 7_000)),
+        ]);
+      } catch (e) {
         lastErr = e;
         const denied = (e as Error)?.name === "NotAllowedError" || (e as Error)?.name === "SecurityError";
         if (denied && attempt >= 2) break;
@@ -553,7 +558,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const startCall = useCallback(
     async (targetId: string, opts?: { video?: boolean; name?: string | null; avatarUrl?: string | null }) => {
-      if (!user?.id || targetId === user.id) return;
+      if (!user?.id) {
+        toast.error("Inicia sessão novamente para fazer chamadas.");
+        return;
+      }
+      if (targetId === user.id) return;
       if (["calling", "ringing", "connected"].includes(statusRef.current.type)) {
         toast.info("Já estás numa chamada.");
         return;

@@ -1174,10 +1174,11 @@ export function MessagesPanel({
           </span>
         </button>
         <button
+          type="button"
           aria-label={`Ligar a ${active.name}`}
           title={`Ligar a ${active.name}`}
           onClick={() => onCall(active, false)}
-          className="pressable relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-black text-[#4ade80]"
+          className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#4ade80]"
         >
           <Phone className="size-5" strokeWidth={1.6} />
         </button>
@@ -1217,8 +1218,8 @@ export function MessagesPanel({
                           {" · "}{new Date(m.ts).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
                         </span>
                       </span>
-                      <button aria-label="Ligar outra vez" onClick={() => onCall(active, false)}
-                        className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-black text-[#4ade80]">
+                      <button type="button" aria-label="Ligar outra vez" onClick={() => onCall(active, false)}
+                        className="pressable flex size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#4ade80]">
                         {log.video ? <Video className="size-4" strokeWidth={1.8} /> : <Phone className="size-4" strokeWidth={1.8} />}
                       </button>
                     </div>
