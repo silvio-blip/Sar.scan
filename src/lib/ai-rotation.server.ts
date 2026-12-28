@@ -77,6 +77,7 @@ async function openAiCompatibleVision(opts: {
   model: string;
   params: VisionCallParams;
   extraHeaders?: Record<string, string>;
+  timeoutMs?: number;
 }): Promise<string> {
   const { params } = opts;
   const messages: unknown[] = [];
@@ -98,7 +99,7 @@ async function openAiCompatibleVision(opts: {
   });
 
   const res = await fetch(opts.url, {
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -138,6 +139,7 @@ const providers: Provider[] = [
     call: async (params) =>
       openAiCompatibleVision({
         url: "https://api.mistral.ai/v1/chat/completions",
+        timeoutMs: 12000,
         apiKey: (await getAiKey("MISTRAL_API_KEY"))!,
         model: (await getAiKey("MISTRAL_VISION_MODEL")) || "mistral-small-latest",
         params,
@@ -156,6 +158,7 @@ const providers: Provider[] = [
         url: `https://api.cloudflare.com/client/v4/accounts/${await getAiKey(
           "CLOUDFLARE_ACCOUNT_ID",
         )}/ai/v1/chat/completions`,
+        timeoutMs: 12000,
         apiKey: (await getAiKey("CLOUDFLARE_API_TOKEN"))!,
         model:
           (await getAiKey("CLOUDFLARE_VISION_MODEL")) ||
@@ -171,6 +174,7 @@ const providers: Provider[] = [
     call: async (params) =>
       openAiCompatibleVision({
         url: "https://openrouter.ai/api/v1/chat/completions",
+        timeoutMs: 15000,
         apiKey: (await getAiKey("OPENROUTER_API_KEY"))!,
         model:
           (await getAiKey("OPENROUTER_VISION_MODEL")) || "google/gemma-3-27b-it:free",
@@ -183,7 +187,8 @@ const providers: Provider[] = [
     model: async () => "gemini (rotação interna)",
     configured: async () => !!(await getAiKey("GEMINI_API_KEY")),
     call: async (params) => {
-      const { response } = await generateContentWithOptimalModel({
+      const { response } = await Promise.race([
+        generateContentWithOptimalModel({
         contents: [
           ...(params.history ?? [])
             .filter((h) => h.content)
@@ -202,7 +207,11 @@ const providers: Provider[] = [
         systemInstruction: params.systemInstruction,
         responseMimeType: params.json === false ? undefined : "application/json",
         maxOutputTokens: params.maxTokens ?? 1024,
-      });
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("gemini timeout 15s")), 15000),
+        ),
+      ]);
       const text = response.text ?? "";
       if (!text) throw new Error("Resposta vazia do Gemini.");
       return text;
@@ -228,6 +237,7 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
   }
 
   const errors: string[] = [];
+  const available: Provider[] = [];
   for (const provider of providers) {
     if (!(await provider.configured())) continue;
     const until = cooldownUntil.get(provider.name) ?? 0;
@@ -235,6 +245,10 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
       errors.push(`${provider.name}: em cooldown`);
       continue;
     }
+    available.push(provider);
+  }
+
+  const attempt = async (provider: Provider) => {
     try {
       const text = await provider.call(params);
       const modelName = await provider.model();
@@ -259,9 +273,26 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
         cooldownUntil.set(provider.name, Date.now() + 60 * 1000);
       }
       console.warn(`[AI Rotation] ${provider.name} falhou, próximo fornecedor:`, msg);
+      throw err;
+    }
+  };
+
+  if (available.length) {
+    // Scan (JSON): hedge — se um fornecedor demorar >7s, arranca o próximo
+    // em paralelo e ganha o primeiro a responder. Chat com imagem: sequencial.
+    const hedgeMs = params.json === false ? 0 : 7000;
+    const attempts = available.map(
+      (provider, i) =>
+        new Promise<VisionCallResult>((resolve, reject) => {
+          setTimeout(() => attempt(provider).then(resolve, reject), i * hedgeMs);
+        }),
+    );
+    try {
+      return await Promise.any(attempts);
+    } catch {
+      // todos falharam: cai para o erro agregado abaixo
     }
   }
-
   throw new Error(
     errors.length
       ? `Todos os fornecedores de IA falharam (${errors.join(" | ")}). Tente novamente em alguns instantes.`

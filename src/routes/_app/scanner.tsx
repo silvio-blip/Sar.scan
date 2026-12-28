@@ -512,9 +512,9 @@ export function ScannerPage() {
     setScanning(true);
     try {
       const dataUrl = await optimizeImageForUpload(rawUrl, {
-        maxWidth: 1024,
-        maxHeight: 1024,
-        quality: 0.75,
+        maxWidth: 768,
+        maxHeight: 768,
+        quality: 0.68,
       });
       setScanPhoto(dataUrl);
 

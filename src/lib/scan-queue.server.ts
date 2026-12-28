@@ -234,10 +234,10 @@ O formato deve ser exatamente:
     }
   ],
   "calibrado_por_mao": boolean,
-  "feedback_meta": "string breve, direta e encorajadora em português (PT) explicando ao utilizador como este alimento impacta a sua meta específica (perder gordura, manter ou ganhar massa), balanço calórico/nutricional e uma recomendação prática."
+  "feedback_meta": "1 frase curta em PT: impacto na meta + 1 recomendação prática."
 }`;
 
-    const { text: textoIA, provider: modelUsed } = await visionJsonCall({ prompt: promptText, mimeType, data: base64Data, maxTokens: 1024 });
+    const { text: textoIA, provider: modelUsed } = await visionJsonCall({ prompt: promptText, mimeType, data: base64Data, maxTokens: 512 });
 
     console.log(`[Queue executeFoodScan] Sucesso com modelo ${modelUsed}`);
     let textoFinal = textoIA || "";
