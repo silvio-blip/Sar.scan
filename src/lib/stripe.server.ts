@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
 import { authenticateToken } from "./auth.server.js";
-import { getServerSecret } from "./server-secrets.server.js";
+import { getPrivateAiSecret } from "./server-secrets.server.js";
 import { PACKS, packById, type PackId } from "./packs.js";
 import {
   assertCanBuyPack,
@@ -21,20 +21,18 @@ let _cached: {
   publishableKey: string;
 } | null = null;
 
-async function secretAny(names: string[]): Promise<string> {
-  for (const name of names) {
-    const value = await getServerSecret(name);
-    if (value) return value;
-  }
-  return "";
-}
+// Conta Stripe Sar Scan (dashboard área restrita). As chaves na BD
+// têm de pertencer a ESTA conta; chaves de outra conta fazem as
+// tentativas desaparecer deste dashboard (causa provada 2026-12-28:
+// BD tinha pk/sk_test_51ObLb7… ≠ Sar Scan acct_1RXl7gHPfjs0HNOo).
+const SAR_SCAN_STRIPE_KEY_FRAGMENT = "51RXl7gHPfjs0HNOo";
 
 async function loadKeys() {
   const [secret, webhookSecret, publishableKey] = await Promise.all([
-    secretAny(["stripe_secret_key", "STRIPE_SECRET_KEY"]),
-    secretAny(["stripe_webhook_secret", "STRIPE_WEBHOOK_SECRET"]),
-    secretAny(["stripe_publishable_key", "STRIPE_PUBLISHABLE_KEY"]),
-  ]);
+    getPrivateAiSecret("stripe_secret_key"),
+    getPrivateAiSecret("stripe_webhook_secret"),
+    getPrivateAiSecret("stripe_publishable_key"),
+  ]).then((v) => v.map((x) => x ?? ""));
   if (!secret) {
     throw new Error(
       "Stripe não configurada: falta stripe_secret_key na BD privada Supabase (private.ai_provider_keys).",
@@ -48,8 +46,14 @@ async function loadKeys() {
     : "";
   // Modo teste/live tem de coincidir nas duas chaves, senão a Stripe
   // rejeita a confirmação no browser.
-  const secretMode = secret.startsWith("sk_live_") ? "live" : secret.startsWith("sk_test_") ? "test" : "";
+  const secretMode = /^(sk|rk)_live_/.test(secret) ? "live" : /^(sk|rk)_test_/.test(secret) ? "test" : "";
   const pubMode = validPublishableKey.startsWith("pk_live_") ? "live" : validPublishableKey.startsWith("pk_test_") ? "test" : "";
+  if (!secret.includes(SAR_SCAN_STRIPE_KEY_FRAGMENT) ||
+      (validPublishableKey && !validPublishableKey.includes(SAR_SCAN_STRIPE_KEY_FRAGMENT))) {
+    throw new Error(
+      "Chaves Stripe da BD privada são de outra conta, não da Sar Scan. Atualiza stripe_secret_key e stripe_publishable_key em private.ai_provider_keys com as chaves da conta Sar Scan (mesmo modo teste/live).",
+    );
+  }
   if (secretMode && pubMode && secretMode !== pubMode) {
     throw new Error("Chaves Stripe em modos diferentes (teste/live) na BD privada. Corrige para as duas no mesmo modo.");
   }

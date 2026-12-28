@@ -198,7 +198,7 @@ function erroPT(e: any): string {
   if (/payment_intent_payment_attempt_expired|expired/i.test(msg)) return "O pedido expirou. Tenta outra vez.";
   if (/card.*declin|declined/i.test(msg)) return "Cartão recusado. Verifica os dados ou usa outro cartão.";
   if (/incomplete|invalid.*card|incorrect/i.test(msg)) return "Dados do cartão incompletos ou inválidos.";
-  if (/[à-ÿ]|Pagamento|Cartão|método|número|Preenche|Escreve|Falta|indisponível|cancelado/i.test(msg)) return msg;
+  if (/[à-ÿ]|Pagamento|Cartão|método|número|Preenche|Escreve|Falta|indisponível|cancelado|Chaves Stripe|BD privada/i.test(msg)) return msg;
   return "Falha na tentativa de pagamento. Tenta outra vez.";
 }
 

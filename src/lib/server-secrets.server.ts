@@ -32,3 +32,13 @@ export async function getServerSecret(name: string): Promise<string | null> {
   const v = secrets[name]?.trim();
   return v && v !== "undefined" && v !== "null" ? v : null;
 }
+
+/** Stripe: lê EXCLUSIVAMENTE private.ai_provider_keys, sem fallback
+ * para private.server_secrets/env/Vercel/código. */
+export async function getPrivateAiSecret(name: string): Promise<string | null> {
+  const { data, error } = await (supabaseAdmin as any).rpc("get_ai_provider_keys");
+  if (error) throw new Error(`Falha a ler ${name} da BD privada: ${error.message || error}`);
+  const row = ((data ?? []) as Array<{ key: string; value: string }>).find((r) => r.key === name);
+  const v = row?.value?.trim();
+  return v && v !== "undefined" && v !== "null" ? v : null;
+}
