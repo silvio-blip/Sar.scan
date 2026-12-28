@@ -32,6 +32,10 @@ public class WaterAlarms {
   }
 
   public static void scheduleAll(Context c) {
+    scheduleAll(c, false);
+  }
+
+  public static void scheduleAll(Context c, boolean fromFire) {
     SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     boolean active = p.getBoolean("alarm_active", false);
     String mode = p.getString("mode", "notification");
@@ -44,9 +48,10 @@ public class WaterAlarms {
     if (!active || !"alarm".equals(mode) || csv == null || csv.isEmpty()) return;
     String[] times = csv.split(",");
     int idx = 0;
+    long minAheadMs = fromFire ? 60_000L : 0L;
     for (String t : times) {
       if (idx >= MAX) break;
-      long at = nextOccurrence(t.trim());
+      long at = nextOccurrence(t.trim(), minAheadMs);
       if (at <= 0) continue;
       scheduleOne(c, am, REQ_BASE + idx, at, t.trim());
       idx++;
@@ -54,6 +59,10 @@ public class WaterAlarms {
   }
 
   static long nextOccurrence(String hhmm) {
+    return nextOccurrence(hhmm, 0L);
+  }
+
+  static long nextOccurrence(String hhmm, long minAheadMs) {
     try {
       String[] parts = hhmm.split(":");
       Calendar cal = Calendar.getInstance();
@@ -61,7 +70,9 @@ public class WaterAlarms {
       cal.set(Calendar.MINUTE, Integer.parseInt(parts[1]));
       cal.set(Calendar.SECOND, 0);
       cal.set(Calendar.MILLISECOND, 0);
-      if (cal.getTimeInMillis() <= System.currentTimeMillis()) cal.add(Calendar.DAY_OF_YEAR, 1);
+      if (cal.getTimeInMillis() <= System.currentTimeMillis() + minAheadMs) {
+        cal.add(Calendar.DAY_OF_YEAR, 1);
+      }
       return cal.getTimeInMillis();
     } catch (Throwable e) { return -1; }
   }
@@ -101,9 +112,10 @@ public class WaterAlarms {
     scheduleOne(c, am, REQ_SNOOZE, System.currentTimeMillis() + minutes * 60_000L, "snooze");
   }
 
-  /** Dispara já (hora chegou ou FCM sem local): notificação full-screen
-   * + Activity de alarme por cima do bloqueio. */
+  /** Dispara já (hora chegou ou FCM sem local): começa som+vibração via
+   * WaterAlarmPlayer imediatamente + notificação full-screen + Activity. */
   public static void fire(Context c, String slot) {
+    WaterAlarmPlayer.start(c);
     CallNotifications.showWaterAlarm(c, slot);
     try {
       Intent i = new Intent(c, WaterAlarmActivity.class);
@@ -111,6 +123,6 @@ public class WaterAlarms {
         | Intent.FLAG_ACTIVITY_SINGLE_TOP);
       if (slot != null) i.putExtra("slot", slot);
       c.startActivity(i);
-    } catch (Throwable ignored) { /* full-screen intent da notificação cobre */ }
+    } catch (Throwable ignored) { /* WaterAlarmPlayer + full-screen intent cobrem */ }
   }
 }

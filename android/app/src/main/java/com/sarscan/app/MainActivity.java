@@ -162,6 +162,8 @@ public class MainActivity extends BridgeActivity {
                 a.put("callerName", intent.getStringExtra("callerName"));
                 a.put("callerAvatar", intent.getStringExtra("callerAvatar"));
                 a.put("video", intent.getBooleanExtra("video", false));
+                String callId = intent.getStringExtra("callId");
+                if (callId != null && !callId.isEmpty()) a.put("callId", callId);
             } else if ("answer".equals(action)) {
                 // Atender por cima do bloqueio: mostrar já, pedir dispensa
                 // do keyguard (sem PIN continua por cima; com PIN o SO pede).
@@ -184,6 +186,8 @@ public class MainActivity extends BridgeActivity {
                 a.put("callerName", intent.getStringExtra("callerName"));
                 a.put("callerAvatar", intent.getStringExtra("callerAvatar"));
                 a.put("video", intent.getBooleanExtra("video", false));
+                String callId = intent.getStringExtra("callId");
+                if (callId != null && !callId.isEmpty()) a.put("callId", callId);
             } else if ("reply".equals(action)) {
                 Bundle results = RemoteInput.getResultsFromIntent(intent);
                 CharSequence text = results != null ? results.getCharSequence("reply_text") : null;

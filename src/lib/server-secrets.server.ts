@@ -4,12 +4,13 @@
 // é onde FIREBASE_SERVICE_ACCOUNT_JSON/CRON_SECRET são guardados) e,
 // como fallback, private.server_secrets (get_server_secrets).
 // Nunca env/Vercel, nunca cliente.
-import { supabaseAdmin } from "../integrations/supabase/client.server.js";
+import { supabaseAdmin, hasServiceRoleKey } from "../integrations/supabase/client.server.js";
 
 let cache: { secrets: Record<string, string>; at: number } | null = null;
 const TTL_MS = 60 * 1000;
 
 async function loadSecrets(): Promise<Record<string, string>> {
+  if (!hasServiceRoleKey()) return {};
   if (cache && Date.now() - cache.at < TTL_MS) return cache.secrets;
   const secrets: Record<string, string> = {};
   for (const rpc of ["get_ai_provider_keys", "get_server_secrets"]) {
@@ -29,7 +30,7 @@ async function loadSecrets(): Promise<Record<string, string>> {
 
 export async function getServerSecret(name: string): Promise<string | null> {
   const secrets = await loadSecrets();
-  const v = secrets[name]?.trim();
+  const v = (secrets[name] ?? process.env[name])?.trim();
   return v && v !== "undefined" && v !== "null" ? v : null;
 }
 

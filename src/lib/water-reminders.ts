@@ -157,18 +157,24 @@ export async function syncWaterReminders(c: WaterConfig, opts?: { requestExact?:
       const plugin = nativeCallPlugin();
       if (c.mode === "alarm" && c.active && c.times.length > 0) {
         if (opts?.requestExact) {
-          await plugin?.ensureWaterAlarmPermissions?.({ request: true }).catch(() => undefined);
-          await plugin?.ensureFullScreenIntent?.().catch(() => undefined);
+          // Abre uma permissão de cada vez (exact alarm OU full-screen),
+          // evitando empilhar duas janelas de Definições em cima uma da outra.
+          const perms = await plugin?.ensureWaterAlarmPermissions?.({ request: true }).catch(() => null);
+          if (perms?.exactAlarm !== false && perms?.fullScreen === false) {
+            await plugin?.ensureFullScreenIntent?.().catch(() => undefined);
+          }
         }
-        let perm = await LocalNotifications.checkPermissions();
-        if (perm.display !== "granted") perm = await LocalNotifications.requestPermissions();
         const r = await plugin?.scheduleWaterAlarms?.({ active: true, times: c.times.join(","), mode: "alarm" });
-        if (r?.scheduled && perm.display === "granted") {
+        if (r?.scheduled) {
+          // Em modo Alarme, não cancelar o alarme nem cair para notificação
+          // local só porque a permissão de LocalNotifications ainda não deu granted.
+          void LocalNotifications.checkPermissions().then((perm) => {
+            if (perm.display !== "granted") void LocalNotifications.requestPermissions().catch(() => undefined);
+          }).catch(() => undefined);
           await setNativeFlag(true, c.times);
           return true;
         }
-        // Alarme não agendado/permissão negada: NÃO suprimir FCM nem
-        // ficar sem nada — cai para notificação local abaixo.
+        // Só se o plugin nativo não conseguir agendar é que cai para notificação.
         await setNativeFlag(false, []);
       }
       await plugin?.scheduleWaterAlarms?.({ active: false, times: c.times.join(","), mode: c.mode }).catch(() => undefined);

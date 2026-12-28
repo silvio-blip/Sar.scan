@@ -54,10 +54,14 @@ public class CallNotifications {
       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
   }
   private static PendingIntent broadcast(Context c, int code, String action, String k1, String v1, String k2, String v2) {
+    return broadcast(c, code, action, k1, v1, k2, v2, null, null);
+  }
+  private static PendingIntent broadcast(Context c, int code, String action, String k1, String v1, String k2, String v2, String k3, String v3) {
     Intent i = new Intent(c, CallActionReceiver.class);
     i.setAction(action);
     if (k1 != null) i.putExtra(k1, v1);
     if (k2 != null) i.putExtra(k2, v2);
+    if (k3 != null && v3 != null) i.putExtra(k3, v3);
     return PendingIntent.getBroadcast(c, code, i,
       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
   }
@@ -127,9 +131,12 @@ public class CallNotifications {
     return pb.build();
   }
   public static Notification buildIncoming(Context c, String caller, String fromId, boolean video, String avatarUrl) {
-    return buildIncoming(c, caller, fromId, video, getCachedAvatar(avatarUrl), false, avatarUrl);
+    return buildIncoming(c, caller, fromId, video, getCachedAvatar(avatarUrl), false, avatarUrl, null);
   }
-  private static Notification buildIncoming(Context c, String caller, String fromId, boolean video, Bitmap avatar, boolean onlyAlertOnce, String avatarUrl) {
+  public static Notification buildIncoming(Context c, String caller, String fromId, boolean video, String avatarUrl, String callId) {
+    return buildIncoming(c, caller, fromId, video, getCachedAvatar(avatarUrl), false, avatarUrl, callId);
+  }
+  private static Notification buildIncoming(Context c, String caller, String fromId, boolean video, Bitmap avatar, boolean onlyAlertOnce, String avatarUrl, String callId) {
     channels(c);
     // Página de atendimento (Zerox): o full-screen intent abre a
     // página inteira já com foto+nome, sem esperar pelo perfil JS.
@@ -139,12 +146,14 @@ public class CallNotifications {
     open.putExtra("callerName", caller);
     open.putExtra("video", video);
     open.putExtra("callerAvatar", avatarUrl);
+    if (callId != null && !callId.isEmpty()) open.putExtra("callId", callId);
     Intent answer = new Intent(c, MainActivity.class);
     answer.putExtra("sar_action", "answer"); answer.putExtra("fromId", fromId);
     answer.putExtra("callerName", caller); answer.putExtra("video", video);
     answer.putExtra("callerAvatar", avatarUrl);
+    if (callId != null && !callId.isEmpty()) answer.putExtra("callId", callId);
     PendingIntent answerPi = activity(c, 11, answer);
-    PendingIntent declinePi = broadcast(c, 12, "com.sarscan.app.DECLINE", "fromId", fromId, null, null);
+    PendingIntent declinePi = broadcast(c, 12, "com.sarscan.app.DECLINE", "fromId", fromId, "callId", callId);
     String title = caller + " está a ligar-te";
     NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_CALL)
       .setSmallIcon(android.R.drawable.sym_call_incoming)
@@ -166,22 +175,28 @@ public class CallNotifications {
     return b.build();
   }
   public static void showIncoming(Context c, String caller, String fromId, boolean video, String avatarUrl) {
+    showIncoming(c, caller, fromId, video, avatarUrl, null);
+  }
+  public static void showIncoming(Context c, String caller, String fromId, boolean video, String avatarUrl, String callId) {
     channels(c);
     Context appCtx = c.getApplicationContext();
     int gen = CALL_GEN.incrementAndGet();
-    NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, getCachedAvatar(avatarUrl), false, avatarUrl));
+    NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, getCachedAvatar(avatarUrl), false, avatarUrl, callId));
     fetchAvatarAsync(avatarUrl, () -> {
       if (CALL_GEN.get() != gen) return;
       Bitmap bmp = getCachedAvatar(avatarUrl);
       if (bmp != null) {
-        NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, bmp, true, avatarUrl));
+        NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, bmp, true, avatarUrl, callId));
       }
     });
   }
   public static Notification buildOngoing(Context c, String title, boolean muted, String otherId, String avatarUrl) {
-    return buildOngoing(c, title, muted, otherId, getCachedAvatar(avatarUrl));
+    return buildOngoing(c, title, muted, otherId, getCachedAvatar(avatarUrl), null);
   }
-  private static Notification buildOngoing(Context c, String title, boolean muted, String otherId, Bitmap avatar) {
+  public static Notification buildOngoing(Context c, String title, boolean muted, String otherId, String avatarUrl, String callId) {
+    return buildOngoing(c, title, muted, otherId, getCachedAvatar(avatarUrl), callId);
+  }
+  private static Notification buildOngoing(Context c, String title, boolean muted, String otherId, Bitmap avatar, String callId) {
     channels(c);
     Intent open = new Intent(c, MainActivity.class);
     open.putExtra("sar_action", "open_call");
@@ -198,18 +213,21 @@ public class CallNotifications {
       .addAction(0, muted ? "Desmutar" : "Mutar",
         broadcast(c, 21, "com.sarscan.app.MUTE", "otherId", otherId, null, null))
       .addAction(0, "Desligar",
-        broadcast(c, 22, "com.sarscan.app.END", "otherId", otherId, null, null));
+        broadcast(c, 22, "com.sarscan.app.END", "otherId", otherId, "callId", callId));
     if (avatar != null) b.setLargeIcon(avatar);
     return b.build();
   }
   public static void refreshIncomingAvatarAsync(Context c, String caller, String fromId, boolean video, String avatarUrl) {
+    refreshIncomingAvatarAsync(c, caller, fromId, video, avatarUrl, null);
+  }
+  public static void refreshIncomingAvatarAsync(Context c, String caller, String fromId, boolean video, String avatarUrl, String callId) {
     Context appCtx = c.getApplicationContext();
     int gen = CALL_GEN.incrementAndGet();
     fetchAvatarAsync(avatarUrl, () -> {
       if (CALL_GEN.get() != gen) return;
       Bitmap bmp = getCachedAvatar(avatarUrl);
       if (bmp != null) {
-        NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, bmp, true, avatarUrl));
+        NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, bmp, true, avatarUrl, callId));
       }
     });
   }

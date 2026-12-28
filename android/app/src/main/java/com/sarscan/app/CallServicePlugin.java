@@ -157,7 +157,8 @@ public class CallServicePlugin extends Plugin {
     CallForegroundService.start(getContext(),
       call.getString("title", "Chamada Sar Scan"), call.getString("fromId"),
       ringing, Boolean.TRUE.equals(call.getBoolean("video", false)),
-      Boolean.TRUE.equals(call.getBoolean("muted", false)), call.getString("avatar"));
+      Boolean.TRUE.equals(call.getBoolean("muted", false)), call.getString("avatar"),
+      call.getString("callId"));
     call.resolve();
   }
   @PluginMethod public void playRingtone(PluginCall call) {
@@ -189,7 +190,8 @@ public class CallServicePlugin extends Plugin {
   }
   @PluginMethod public void setSession(PluginCall call) {
     NativeActionQueue.putSession(getContext(), call.getString("url"),
-      call.getString("anonKey"), call.getString("accessToken"), call.getString("userId"));
+      call.getString("anonKey"), call.getString("accessToken"), call.getString("userId"),
+      call.getString("refreshToken"), call.getString("apiBase"));
     call.resolve();
   }
   @PluginMethod public void setWaterLocalScheduled(PluginCall call) {
@@ -204,11 +206,11 @@ public class CallServicePlugin extends Plugin {
    * Agenda/cancela alarmes nativos e guarda preferência p/ boot/FCM. */
   @PluginMethod public void scheduleWaterAlarms(PluginCall call) {
     Boolean active = call.getBoolean("active", false);
+    String mode = call.getString("mode", "notification");
     WaterAlarms.saveAndSchedule(getContext(), active != null && active,
-      call.getString("times", ""), call.getString("mode", "notification"));
+      call.getString("times", ""), mode);
     JSObject ret = new JSObject();
-    ret.put("scheduled", active != null && active
-      && "alarm".equals(call.getString("mode", "notification")));
+    ret.put("scheduled", active != null && active && "alarm".equals(mode));
     call.resolve(ret);
   }
   @PluginMethod public void testWaterAlarm(PluginCall call) {
@@ -260,8 +262,11 @@ public class CallServicePlugin extends Plugin {
     call.resolve();
   }
   @PluginMethod public void consumePendingActions(PluginCall call) {
+    boolean keepCallActions = Boolean.TRUE.equals(call.getBoolean("keepCallActions", false));
     JSObject ret = new JSObject();
-    ret.put("actions", NativeActionQueue.consume(getContext()));
+    ret.put("actions", keepCallActions
+      ? NativeActionQueue.consumeNonCallActions(getContext())
+      : NativeActionQueue.consume(getContext()));
     call.resolve(ret);
   }
   @Override protected void handleOnDestroy() {

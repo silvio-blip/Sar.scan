@@ -16,6 +16,8 @@ import { isNativeApp } from "./native-app";
 export type NativeAction = {
   type: "incoming" | "answer" | "decline" | "end" | "mute" | "callEnded" | "reply" | "markSeen" | "openUrl";
   fromId?: string;
+  callId?: string;
+  ts?: number;
   callerName?: string;
   callerAvatar?: string;
   video?: boolean;
@@ -45,7 +47,7 @@ type Plugin = {
   hasCameraPermission?: () => Promise<{ granted?: boolean }>;
   requestCameraOnly?: () => Promise<{ granted?: boolean }>;
   requestStartupPermissions?: () => Promise<{ done?: boolean; camera?: boolean; mic?: boolean }>;
-  consumePendingActions?: () => Promise<{ actions?: string }>;
+  consumePendingActions?: (o?: { keepCallActions?: boolean }) => Promise<{ actions?: string }>;
   addListener?: (event: string, cb: (d: { action?: NativeAction }) => void) => Promise<unknown>;
 };
 
@@ -85,22 +87,20 @@ export function onNativeAction(handler: (a: NativeAction) => void): () => void {
 }
 
 /** Ações enfileiradas com a app fechada (atender/responder/visto...).
- * Consumir UMA vez e partilhar o resultado: CallContext e _app chamam
- * os dois — quem consumisse primeiro apagava a fila e o outro perdia
- * as ações dele (atender/responder desapareciam). */
+ * Chamadas ficam preservadas no nativo até o CallContext ter user.id
+ * pronto (evita consumir e deitar fora "answer" durante o arranque). */
 let consumePromise: Promise<NativeAction[]> | null = null;
 let consumeSettled = true;
+let consumeNonCallPromise: Promise<NativeAction[]> | null = null;
+let consumeNonCallSettled = true;
+
 export function consumeNativeActions(force = false): Promise<NativeAction[]> {
-  // force só depois de a leitura anterior terminar: CallContext e _app
-  // chamam os dois ao ficar visível — resetar a meio criava 2 leituras
-  // nativas e quem lia a fila primeiro apagava-a, o outro perdia as
-  // ações dele (Atender desaparecia/crash ao abrir).
   if (force && consumeSettled) consumePromise = null;
   if (!consumePromise) {
     consumeSettled = false;
     consumePromise = (async () => {
       try {
-        const r = await nativeCallPlugin()?.consumePendingActions?.();
+        const r = await nativeCallPlugin()?.consumePendingActions?.({ keepCallActions: false });
         const arr = JSON.parse(r?.actions || "[]");
         return Array.isArray(arr) ? arr : [];
       } catch {
@@ -111,6 +111,25 @@ export function consumeNativeActions(force = false): Promise<NativeAction[]> {
     })();
   }
   return consumePromise;
+}
+
+export function consumeNonCallNativeActions(force = false): Promise<NativeAction[]> {
+  if (force && consumeNonCallSettled) consumeNonCallPromise = null;
+  if (!consumeNonCallPromise) {
+    consumeNonCallSettled = false;
+    consumeNonCallPromise = (async () => {
+      try {
+        const r = await nativeCallPlugin()?.consumePendingActions?.({ keepCallActions: true });
+        const arr = JSON.parse(r?.actions || "[]");
+        return Array.isArray(arr) ? arr : [];
+      } catch {
+        return [];
+      } finally {
+        consumeNonCallSettled = true;
+      }
+    })();
+  }
+  return consumeNonCallPromise;
 }
 
 /** APK: pedir permissão NATIVA (microfone + câmara se vídeo) ANTES do

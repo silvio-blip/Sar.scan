@@ -458,7 +458,7 @@ function AppLayoutInner() {
     let unsub: (() => void) | undefined;
     let cancelled = false;
     void (async () => {
-      const [{ subscribeInbox, listPeopleByIds }, { nativeCallPlugin, onNativeAction, consumeNativeActions }] =
+      const [{ subscribeInbox, listPeopleByIds }, { nativeCallPlugin, onNativeAction, consumeNonCallNativeActions }] =
         await Promise.all([import("@/lib/community"), import("@/lib/native-call")]);
       if (cancelled) return;
       unsub = subscribeInbox(user.id, (msg) => {
@@ -491,7 +491,7 @@ function AppLayoutInner() {
         })();
       };
       const off = onNativeAction(handleNative as never);
-      const consume = (force = false) => void consumeNativeActions(force).then((actions) =>
+      const consume = (force = false) => void consumeNonCallNativeActions(force).then((actions) =>
         actions.filter((a) => ["reply", "markSeen", "openUrl"].includes(a.type)).forEach(handleNative));
       consume();
       const onVisible = () => { if (document.visibilityState === "visible") consume(true); };

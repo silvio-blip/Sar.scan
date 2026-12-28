@@ -75,6 +75,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const localStreamRef = useRef<MediaStream | null>(null);
   const otherUserRef = useRef<UserProfile | null>(null);
   const callerIdRef = useRef<string | null>(null);
+  const activeTargetIdRef = useRef<string | null>(null);
+  const activeCallIdRef = useRef<string | null>(null);
+  const cleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingNativeActionsRef = useRef<NativeAction[]>([]);
+  const sendChannelsRef = useRef<Map<string, { channel: ReturnType<typeof supabase.channel>; ready: boolean; timer: ReturnType<typeof setTimeout> | null }>>(new Map());
   const pendingAnswerRef = useRef(false);
   const [pendingAnswer, setPendingAnswer] = useState(false);
   const peerReadyRef = useRef(false);
@@ -142,14 +148,25 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const resetCall = useCallback(async () => {
+  const resetCall = useCallback(async (opts?: { skipDbDelete?: boolean }) => {
     console.log("resetCall executed");
+    if (cleanupTimerRef.current) {
+      clearTimeout(cleanupTimerRef.current);
+      cleanupTimerRef.current = null;
+    }
+    if (endBannerTimerRef.current) {
+      clearTimeout(endBannerTimerRef.current);
+      endBannerTimerRef.current = null;
+    }
     // Stop all media and close connections
     activeCallRef.current?.close();
     incomingCallRef.current?.close();
+    activeCallRef.current = null;
+    incomingCallRef.current = null;
 
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
     }
 
     ringingAudioRef.current?.pause();
@@ -167,15 +184,19 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       activeNotificationRef.current = null;
     }
 
-    // UI fecha JÁ; limpar a BD em segundo plano (antes o await prendia
-    // o banner "Chamada terminada" se o delete demorasse/falhasse).
-    if (user?.id) {
-      void supabase
-        .from("active_calls")
-        .delete()
-        .or(`caller_id.eq.${user.id},receiver_id.eq.${user.id}`)
-        .then(() => undefined, () => undefined);
+    if (!opts?.skipDbDelete && user?.id) {
+      const targetId = activeTargetIdRef.current || otherUserRef.current?.id;
+      const q = supabase.from("active_calls").delete();
+      const filtered = targetId
+        ? q.or(`and(caller_id.eq.${user.id},receiver_id.eq.${targetId}),and(caller_id.eq.${targetId},receiver_id.eq.${user.id})`)
+        : q.or(`caller_id.eq.${user.id},receiver_id.eq.${user.id}`);
+      void filtered.then(() => undefined, () => undefined);
     }
+    pendingAnswerRef.current = false;
+    setPendingAnswer(false);
+    activeTargetIdRef.current = null;
+    activeCallIdRef.current = null;
+    callerIdRef.current = null;
     statusRef.current = { type: "idle" };
     incomingHiddenRef.current = false;
     setIncomingHidden(false);
@@ -198,27 +219,63 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (
       targetId: string,
       type: "REJECTED" | "ENDED" | "BUSY" | "CALL_REQUEST" | "CALL_RESPONSE",
-      additionalPayload: any = {},
+      additionalPayload: Record<string, unknown> = {},
     ) => {
-      if (!user?.id) return;
-      console.log(`Sending signal ${type} to ${targetId}`, additionalPayload);
-      const channel = supabase.channel(`call_signals_${targetId}`);
-      try {
-        await channel.subscribe(async (status) => {
-          if (status === "SUBSCRIBED") {
-            await channel.send({
-              type: "broadcast",
-              event: "call-signal",
-              payload: { type, from: user.id, ...additionalPayload },
-            });
-            // Don't remove immediately to ensure broadcast delivery
-            setTimeout(() => {
-              supabase.removeChannel(channel);
-            }, 1000);
+      if (!user?.id || !targetId) return;
+      // Evita que o removeChannel() de um sinal anterior destrua o canal
+      // enquanto outro sinal (ex.: retry após recusa) está a ser enviado.
+      const topic = `call_signals_${targetId}`;
+      const payload = { type, from: user.id, ...additionalPayload };
+      console.log(`Sending signal ${type} to ${targetId}`, payload);
+      const map = sendChannelsRef.current;
+      let entry = map.get(topic);
+      if (entry?.timer) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      const scheduleCleanup = (e: NonNullable<typeof entry>) => {
+        if (e.timer) clearTimeout(e.timer);
+        e.timer = setTimeout(() => {
+          if (map.get(topic) === e) {
+            map.delete(topic);
+            void supabase.removeChannel(e.channel);
           }
-        });
+        }, 5000);
+      };
+      try {
+        if (!entry) {
+          const channel = supabase.channel(topic);
+          entry = { channel, ready: false, timer: null };
+          map.set(topic, entry);
+          const created = entry;
+          await new Promise<void>((resolve) => {
+            let done = false;
+            const finish = () => { if (!done) { done = true; resolve(); } };
+            const t = setTimeout(finish, 3000);
+            created.channel.subscribe((st) => {
+              if (st === "SUBSCRIBED") {
+                created.ready = true;
+                clearTimeout(t);
+                finish();
+              } else if (st === "CHANNEL_ERROR" || st === "TIMED_OUT" || st === "CLOSED") {
+                created.ready = false;
+                clearTimeout(t);
+                finish();
+              }
+            });
+          });
+        }
+        if (entry.ready) {
+          await entry.channel.send({
+            type: "broadcast",
+            event: "call-signal",
+            payload,
+          });
+        }
+        scheduleCleanup(entry);
       } catch (err) {
         console.error("Error sending call signal:", err);
+        if (entry) scheduleCleanup(entry);
       }
     },
     [user?.id],
@@ -228,40 +285,42 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // active_calls (status ended/rejected). O DELETE realtime só traz a PK
   // (replica identity), por isso o outro lado nunca identificava o fim.
   const signalCallEnd = useCallback(
-    (targetId: string, reason: "ENDED" | "REJECTED") => {
+    (targetId: string, reason: "ENDED" | "REJECTED", callId?: string | null) => {
       if (!user?.id || !targetId) return;
-      sendCallSignal(targetId, reason);
-      // Cancelar enquanto toca: push data-only pára o toque/vibração no
-      // outro telemóvel e mostra "Chamada terminada" (app fechada).
-      // SEMPRE (tocar, em chamada, erro, botão, recusa): o outro
-      // telemóvel pára já de tocar/vibrar e vê "Chamada terminada".
-      {
-        void apiAuthHeaders().then((headers) =>
-          fetch(getApiUrl("/api/community/notify"), {
-            method: "POST",
-            headers: { "Content-Type": "application/json", ...headers },
-            body: JSON.stringify({
-              targetUserId: targetId,
-              kind: "call-ended",
-              url: `/comunidade?seccao=mensagens&pessoa=${user.id}`,
-            }),
+      const cid = callId ?? activeCallIdRef.current ?? "";
+      void sendCallSignal(targetId, reason, cid ? { callId: cid } : {});
+      // Push data-only pára o toque/vibração no outro telemóvel (app fechada).
+      void apiAuthHeaders().then((headers) =>
+        fetch(getApiUrl("/api/community/notify"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify({
+            targetUserId: targetId,
+            kind: "call-ended",
+            ...(cid ? { callId: cid } : {}),
+            url: `/comunidade?seccao=mensagens&pessoa=${user.id}`,
           }),
-        ).catch(() => undefined);
-      }
+        }),
+      ).catch(() => undefined);
       const status = reason === "REJECTED" ? "rejected" : "ended";
+      const matchPair = `and(caller_id.eq.${user.id},receiver_id.eq.${targetId}),and(caller_id.eq.${targetId},receiver_id.eq.${user.id})`;
       void (supabase as any)
         .from("active_calls")
         .update({ status, end_reason: status, ended_at: new Date().toISOString() })
-        .or(
-          `and(caller_id.eq.${user.id},receiver_id.eq.${targetId}),and(caller_id.eq.${targetId},receiver_id.eq.${user.id})`,
-        )
+        .or(matchPair)
         .then(() => {
-          // Apagar só depois do UPDATE propagar para o outro dispositivo.
-          setTimeout(() => {
+          // Cancelado automaticamente se uma nova chamada começar entretanto.
+          if (cleanupTimerRef.current) clearTimeout(cleanupTimerRef.current);
+          const endedCid = cid;
+          cleanupTimerRef.current = setTimeout(() => {
+            cleanupTimerRef.current = null;
+            if (activeCallIdRef.current && endedCid && activeCallIdRef.current !== endedCid) return;
+            if (["calling", "ringing", "connected"].includes(statusRef.current.type)) return;
             void supabase
               .from("active_calls")
               .delete()
-              .or(`caller_id.eq.${user.id},receiver_id.eq.${user.id}`)
+              .or(matchPair)
+              .in("status", ["ended", "rejected"])
               .then(() => undefined, () => undefined);
           }, 1500);
         }, () => undefined);
@@ -361,18 +420,21 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const handleCallEnd = useCallback(
-    (otherId: string, skipSignal = false, signalType?: "REJECTED" | "ENDED" | "BUSY") => {
+    (otherId: string, skipSignal = false, signalType?: "REJECTED" | "ENDED" | "BUSY", incomingCallId?: string | null) => {
       // Normalize otherId in case it's a PeerJS ID with random suffix
       const normalizedId = otherId.includes("_") ? otherId.split("_")[0] : otherId;
+
+      // Ignora sinal atrasado de uma chamada anterior se já há uma nova chamada ativa.
+      if (incomingCallId && activeCallIdRef.current && incomingCallId !== activeCallIdRef.current) {
+        return;
+      }
 
       const currentStatus = statusRef.current;
       if (["ended", "rejected", "missed", "busy"].includes(currentStatus.type)) return;
       if (currentStatus.type === "idle") {
-        // Recusar/desligar da notificação com JS ainda idle: sinalizar
-        // na mesma e limpar BD, sem criar estado terminal que bloqueie
-        // a próxima chamada (listener nunca morre).
-        if (!skipSignal && normalizedId) signalCallEndRef.current(normalizedId, signalType === "REJECTED" ? "REJECTED" : "ENDED");
-        void nativeCallPlugin()?.stop?.().catch(() => undefined);
+        if (!skipSignal && normalizedId) {
+          signalCallEndRef.current(normalizedId, signalType === "REJECTED" ? "REJECTED" : "ENDED", incomingCallId ?? activeCallIdRef.current);
+        }
         return;
       }
 
@@ -400,10 +462,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Close PeerJS connections immediately
       activeCallRef.current?.close();
       incomingCallRef.current?.close();
+      activeCallRef.current = null;
+      incomingCallRef.current = null;
 
       ringingAudioRef.current?.pause();
       void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
       dialingAudioRef.current?.pause();
+      stopDialingToneRef.current?.();
       stopVibration();
 
       // Sinalizar o outro telemóvel SEMPRE (broadcast + UPDATE BD):
@@ -414,6 +479,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           currentStatus.type === "ringing" || (finalDuration === 0 && currentStatus.type !== "calling")
             ? "REJECTED"
             : "ENDED",
+          activeCallIdRef.current,
         );
       }
       ringingAudioRef.current?.pause();
@@ -586,16 +652,42 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         toast.info("Já estás numa chamada.");
         return;
       }
+      // Limpa qualquer temporizador/ligação antiga antes de iniciar a nova
+      // (evita que um delete atrasado apague a nova linha de active_calls).
+      if (cleanupTimerRef.current) {
+        clearTimeout(cleanupTimerRef.current);
+        cleanupTimerRef.current = null;
+      }
+      if (endBannerTimerRef.current) {
+        clearTimeout(endBannerTimerRef.current);
+        endBannerTimerRef.current = null;
+      }
+      activeCallRef.current?.close();
+      incomingCallRef.current?.close();
+      activeCallRef.current = null;
+      incomingCallRef.current = null;
+      pendingAnswerRef.current = false;
+      setPendingAnswer(false);
+      setActiveCall(null);
+      setIncomingCall(null);
+      setRemoteStream(null);
+      setCallDuration(0);
+
       // Estado terminal (ended/rejected/busy/missed) NUNCA atrasa a
       // próxima chamada: sem cooldown nenhum, dispara já.
       if (statusRef.current.type !== "idle") {
         statusRef.current = { type: "idle" };
         setStatus({ type: "idle" });
       }
+      const newCallId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      activeCallIdRef.current = newCallId;
+      activeTargetIdRef.current = targetId;
       // Identidade real já no clique (foto+nome de quem se está a ligar),
       // sem esperar pela query — nunca "? / Atleta Sar Scan" genérico.
       if (opts?.name || opts?.avatarUrl) {
         setOtherUser({ id: targetId, nome: opts.name ?? null, avatar_url: opts.avatarUrl ?? null });
+      } else {
+        setOtherUser((cur) => (cur?.id === targetId ? cur : { id: targetId, nome: null, avatar_url: null }));
       }
       callerIdRef.current = user.id;
       try {
@@ -610,14 +702,17 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         statusRef.current = { type: "calling" };
         setStatus({ type: "calling" });
         startDialingTone();
-        // Tudo ao mesmo tempo, sem esperas em série: registo realtime
-        // (app aberta = direto dentro da app), broadcast PeerJS e push
-        // (app fechada/morta = push acorda). Nenhum limite/cooldown.
-        void (supabase as any)
+        // Remove registos antigos entre este par antes de inserir a nova
+        // chamada (evita múltiplas linhas que quebram .maybeSingle() no restore).
+        void supabase
           .from("active_calls")
-          .insert({ caller_id: user.id, receiver_id: targetId, status: "ringing" })
-          .then(() => {}, () => {});
-        sendCallSignal(targetId, "CALL_REQUEST", { video: false });
+          .delete()
+          .or(`and(caller_id.eq.${user.id},receiver_id.eq.${targetId}),and(caller_id.eq.${targetId},receiver_id.eq.${user.id})`)
+          .then(
+            () => (supabase as any).from("active_calls").insert({ caller_id: user.id, receiver_id: targetId, status: "ringing" }),
+            () => (supabase as any).from("active_calls").insert({ caller_id: user.id, receiver_id: targetId, status: "ringing" }),
+          );
+        void sendCallSignal(targetId, "CALL_REQUEST", { video: false, callId: newCallId });
         // Push FCM prioridade alta: acorda o telemóvel com a app fechada
         // (credencial Firebase só na BD privada, lida no servidor).
         const notifyRes = await fetch(getApiUrl("/api/community/notify"), {
@@ -626,23 +721,27 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           body: JSON.stringify({
             targetUserId: targetId,
             kind: "call",
+            callId: newCallId,
             video: false,
             url: `/comunidade?seccao=mensagens&pessoa=${user.id}`,
           }),
         }).catch(() => null);
         const notifyBody = await notifyRes?.json().catch(() => null) as { busy?: boolean } | null;
-        if (notifyBody?.busy && statusRef.current.type === "calling") {
+        if (notifyBody?.busy && statusRef.current.type === "calling" && activeCallIdRef.current === newCallId) {
           // Destinatário já em chamada: notificação apareceu na mesma
           // (servidor enviou), aqui vê-se logo "em outra chamada".
-          handleCallEndRef.current(targetId, false, "BUSY");
+          handleCallEndRef.current(targetId, false, "BUSY", newCallId);
         }
       } catch (e) {
+        activeTargetIdRef.current = null;
+        activeCallIdRef.current = null;
         if ((e as Error)?.message === "mic-denied") {
           toast.error("Sem acesso ao microfone. Permite o microfone para ligar.");
           setShowVoicePermissionDialog(true);
         } else {
           toast.error("Não consegui abrir o microfone agora. Tenta ligar outra vez.");
         }
+        statusRef.current = { type: "idle" };
         setStatus({ type: "idle" });
       }
     },
@@ -668,7 +767,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => { respondPeerIdRef.current = respondPeerId; }, [respondPeerId]);
 
   const answerCall = useCallback(async () => {
-    const otherId = otherUserRef.current?.id || callerIdRef.current || "";
+    const otherId = activeTargetIdRef.current || otherUserRef.current?.id || callerIdRef.current || "";
     if (!incomingCallRef.current) {
       // Atender sem PeerJS ainda (notificação com app fechada): NÃO
       // enviar CALL_REQUEST (quem liga lia isso como "ocupado" e
@@ -805,6 +904,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     startCall,
     showNotification,
     answerCall,
+    rejectCall,
+    endCall,
   ]);
 
   // Restore active calls on mount or when user changes
@@ -812,28 +913,38 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!user?.id) return;
 
     const restoreCall = async () => {
-      const { data, error } = await supabase
+      const { data: rows } = await supabase
         .from("active_calls")
         .select("*")
         .or(`caller_id.eq.${user.id},receiver_id.eq.${user.id}`)
-        .maybeSingle();
+        .order("created_at", { ascending: false })
+        .limit(5);
+
+      if (!rows || rows.length === 0) return;
+      const [data, ...olderRows] = rows;
+      // Limpar linhas antigas duplicadas para nunca bloquear novas chamadas.
+      for (const old of olderRows) {
+        void supabase.from("active_calls").delete().eq("id", old.id).then(() => undefined, () => undefined);
+      }
 
       if (data) {
         const isCaller = data.caller_id === user.id;
         const otherId = isCaller ? data.receiver_id : data.caller_id;
-        fetchOtherUserProfileRef.current(otherId);
-
         const ageMs = Date.now() - new Date(data.created_at || 0).getTime();
         if (data.status === "ringing" && ageMs > 90_000) {
           await supabase.from("active_calls").delete().eq("id", data.id);
         } else if (data.status === "ringing") {
+          activeTargetIdRef.current = otherId;
+          fetchOtherUserProfileRef.current(otherId);
+          setOtherUser((cur) => cur ?? { id: otherId, nome: null, avatar_url: null });
           if (isCaller) {
+            statusRef.current = { type: "calling" };
             setStatus({ type: "calling" });
             startDialingToneRef.current();
           } else {
             callerIdRef.current = otherId;
-            setStatus({ type: "ringing" });
             statusRef.current = { type: "ringing" };
+            setStatus({ type: "ringing" });
             startRingingRef.current();
             // App estava fechada: o CALL_REQUEST perdeu-se. Responder
             // já com o PeerId p/ quem liga criar o PeerJS (atender
@@ -843,14 +954,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } else if (data.status === "ended" || data.status === "rejected") {
           await supabase.from("active_calls").delete().eq("id", data.id);
         } else if (data.status === "connected") {
-          // If was connected, we show "ended" because PeerJS connection is lost
+          statusRef.current = { type: "idle" };
           setStatus({ type: "idle" });
           await supabase.from("active_calls").delete().eq("id", data.id);
         }
       }
     };
 
-    restoreCall();
+    void restoreCall();
   }, [user?.id]);
 
   // Listen for active_calls database changes to synchronize call statuses in real-time across devices
@@ -873,8 +984,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const newRow = payload.new;
             if (newRow.receiver_id === user.id && !["calling","ringing","connected"].includes(currentStatus.type)) {
               callerIdRef.current = newRow.caller_id;
+              activeTargetIdRef.current = newRow.caller_id;
               fetchOtherUserProfileRef.current(newRow.caller_id);
               setOtherUser((cur) => cur ?? { id: newRow.caller_id, nome: null, avatar_url: null });
+              statusRef.current = { type: "ringing" };
               setStatus({ type: "ringing" });
               startRingingRef.current();
               showNotificationRef.current(newRow.caller_id);
@@ -904,12 +1017,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 activeNotificationRef.current.close();
                 activeNotificationRef.current = null;
               }
+              statusRef.current = { type: "idle" };
               setStatus({ type: "idle" });
               setIncomingCall(null);
             }
           } else if (payload.eventType === "DELETE") {
             const oldRow = payload.old;
-            const targetId = otherUserRef.current?.id;
+            const targetId = activeTargetIdRef.current || otherUserRef.current?.id;
             if (
               targetId &&
               ((oldRow.caller_id === user.id && oldRow.receiver_id === targetId) ||
@@ -937,40 +1051,52 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     channel
       .on("broadcast", { event: "call-signal" }, ({ payload }) => {
         console.log("Received call signal:", payload);
-        const { type, from, peerId: senderPeerId, video: signalVideo } = payload;
+        const { type, from, peerId: senderPeerId, video: signalVideo, callId: signalCallId } = payload;
         if (type === "CALL_REQUEST") {
-          callerIdRef.current = from;
-          setCallVideo(!!signalVideo);
-          callVideoRef.current = !!signalVideo;
-        }
-        // If we receive a rejection or end signal, clean up
-        if (type === "REJECTED" || type === "ENDED" || type === "BUSY") {
-          handleCallEndRef.current(from, true, type); // true = skip sending signal back
-        } else if (type === "CALL_REQUEST") {
           if (["calling","connected"].includes(statusRef.current.type)) {
-            // Já em chamada: quem liga vê "em outra chamada" já.
-            // A notificação push continua a aparecer normalmente.
-            sendCallSignal(from, "BUSY");
+            sendCallSignal(from, "BUSY", signalCallId ? { callId: signalCallId } : {});
             return;
           }
+          if (cleanupTimerRef.current) {
+            clearTimeout(cleanupTimerRef.current);
+            cleanupTimerRef.current = null;
+          }
+          if (endBannerTimerRef.current) {
+            clearTimeout(endBannerTimerRef.current);
+            endBannerTimerRef.current = null;
+          }
+          callerIdRef.current = from;
+          activeTargetIdRef.current = from;
+          if (signalCallId) activeCallIdRef.current = String(signalCallId);
+          setCallVideo(!!signalVideo);
+          callVideoRef.current = !!signalVideo;
           fetchOtherUserProfileRef.current(from);
           setOtherUser((cur) => (cur?.id === from ? cur : { id: from, nome: cur?.nome ?? null, avatar_url: cur?.avatar_url ?? null }));
+          statusRef.current = { type: "ringing" };
           setStatus({ type: "ringing" });
           startRingingRef.current();
           // Responder com o nosso PeerId assim que o PeerJS estiver aberto.
           const respond = (tries = 0) => {
             if (peerReadyRef.current && peerIdRef.current) {
-              sendCallSignal(from, "CALL_RESPONSE", { peerId: peerIdRef.current });
+              void sendCallSignal(from, "CALL_RESPONSE", {
+                peerId: peerIdRef.current,
+                ...(signalCallId ? { callId: String(signalCallId) } : {}),
+              });
             } else if (tries < 30) {
               setTimeout(() => respond(tries + 1), 400);
             }
           };
           respond();
+        } else if (type === "REJECTED" || type === "ENDED" || type === "BUSY") {
+          handleCallEndRef.current(from, true, type, signalCallId ? String(signalCallId) : null);
         } else if (type === "CALL_RESPONSE") {
-          // Caller receives target's Peer ID and initiates the call
+          // Caller receives target's Peer ID and initiates the call.
+          // Usa activeTargetIdRef (imediato) para não descartar resposta
+          // enquanto o perfil do outro utilizador ainda carrega.
+          const expectedTarget = activeTargetIdRef.current || otherUserRef.current?.id;
           if (
             statusRef.current.type === "calling" &&
-            from === otherUserRef.current?.id &&
+            from === expectedTarget &&
             senderPeerId
           ) {
             console.log("Received CALL_RESPONSE with peerId:", senderPeerId);
@@ -984,6 +1110,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
               call.on("stream", (remote) => {
                 dialingAudioRef.current?.pause();
+                stopDialingToneRef.current?.();
+                statusRef.current = { type: "connected" };
                 setStatus({ type: "connected" });
                 setRemoteStream(remote);
                 if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
@@ -1008,7 +1136,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user?.id]);
+  }, [user?.id, sendCallSignal]);
 
   // Initialize Peer - Strictly dependent on user.id to prevent recreation during calls
   useEffect(() => {
@@ -1168,8 +1296,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Banner final (terminada/recusada/não atendida) auto-fecha sempre.
   useEffect(() => {
     if (!["ended", "rejected", "missed", "busy"].includes(status.type)) return;
-    const id = setTimeout(() => resetCall(), 3000);
-    return () => clearTimeout(id);
+    const id = setTimeout(() => void resetCall(), 3000);
+    endBannerTimerRef.current = id;
+    return () => {
+      clearTimeout(id);
+      if (endBannerTimerRef.current === id) endBannerTimerRef.current = null;
+    };
   }, [status.type, resetCall]);
 
   // Calling timeout
@@ -1242,13 +1374,20 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Botões da notificação nativa Android (Atender/Recusar/Mutar/Desligar)
   // + ações enfileiradas com a app fechada ao abrir.
   useEffect(() => {
-    const handle = (a: NativeAction) => {
+    const CALL_ACTION_TTL_MS = 90_000;
+    const processAction = (a: NativeAction) => {
+      if (a.ts && ["incoming", "answer", "decline", "end", "callEnded"].includes(a.type)) {
+        if (Date.now() - a.ts > CALL_ACTION_TTL_MS) return;
+      }
       if (a.type === "incoming") {
         // Full-screen/ecrã bloqueado: mostrar ecrã de chamada já, sem
         // navegar/recarregar. Cai na página de atendimento inteira.
         const targetId = a.fromId || callerIdRef.current || "";
         if (targetId && !["calling","connected"].includes(statusRef.current.type)) {
+          if (cleanupTimerRef.current) { clearTimeout(cleanupTimerRef.current); cleanupTimerRef.current = null; }
           callerIdRef.current = targetId;
+          activeTargetIdRef.current = targetId;
+          if (a.callId) activeCallIdRef.current = a.callId;
           void fetchOtherUserProfileRef.current(targetId);
           setOtherUser((cur) => (cur?.id === targetId && cur.nome ? cur : { id: targetId, nome: a.callerName || cur?.nome || null, avatar_url: a.callerAvatar || cur?.avatar_url || null }));
           if (typeof a.video === "boolean") { setCallVideo(a.video); callVideoRef.current = a.video; }
@@ -1267,9 +1406,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setMinimized(false);
         incomingHiddenRef.current = false;
         setIncomingHidden(false);
-        const targetId = a.fromId || callerIdRef.current || otherUserRef.current?.id || "";
+        const targetId = a.fromId || callerIdRef.current || activeTargetIdRef.current || otherUserRef.current?.id || "";
         if (targetId && !["calling","connected"].includes(statusRef.current.type)) {
+          if (cleanupTimerRef.current) { clearTimeout(cleanupTimerRef.current); cleanupTimerRef.current = null; }
           callerIdRef.current = targetId;
+          activeTargetIdRef.current = targetId;
+          if (a.callId) activeCallIdRef.current = a.callId;
           void fetchOtherUserProfileRef.current(targetId);
           setOtherUser((cur) => (cur?.id === targetId && cur.nome ? cur : { id: targetId, nome: a.callerName || cur?.nome || null, avatar_url: a.callerAvatar || cur?.avatar_url || null }));
           if (typeof a.video === "boolean") { setCallVideo(a.video); callVideoRef.current = a.video; }
@@ -1288,45 +1430,62 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 void answerCallRef.current();
                 return;
               }
-              if (retries++ < 10) {
+              if (retries++ < 12) {
                 respondPeerIdRef.current(targetId);
-                setTimeout(retryHandshake, 3000);
+                setTimeout(retryHandshake, 2500);
               }
             };
-            setTimeout(retryHandshake, 3000);
+            setTimeout(retryHandshake, 2000);
           }
         }
       } else if (a.type === "decline" || a.type === "end") {
+        if (a.callId && activeCallIdRef.current && a.callId !== activeCallIdRef.current) return;
         void nativeCallPlugin()?.stop?.().catch(() => undefined);
         if (["ringing", "calling", "connected"].includes(statusRef.current.type)) {
           if (a.type === "decline") rejectCallRef.current(); else endCallRef.current();
         } else if (a.fromId) {
-          // JS ainda idle (app fechada): sinalizar na mesma JÁ quem
-          // liga para parar de tocar/vibrar.
-          signalCallEndRef.current(a.fromId, a.type === "decline" ? "REJECTED" : "ENDED");
+          signalCallEndRef.current(a.fromId, a.type === "decline" ? "REJECTED" : "ENDED", a.callId ?? null);
         }
-      }
-      else if (a.type === "mute") {
+      } else if (a.type === "mute") {
         setMuted((cur) => {
           const next = !cur;
           localStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = !next; });
           return next;
         });
       } else if (a.type === "callEnded") {
+        if (a.callId && activeCallIdRef.current && a.callId !== activeCallIdRef.current) return;
         void nativeCallPlugin()?.stop?.().catch(() => undefined);
-        if (["ringing", "calling", "connected"].includes(statusRef.current.type) && a.fromId)
-          handleCallEndRef.current(a.fromId, true, "ENDED");
+        if (["ringing", "calling", "connected"].includes(statusRef.current.type) && a.fromId) {
+          handleCallEndRef.current(a.fromId, true, "ENDED", a.callId ?? null);
+        }
       }
     };
+    const handle = (a: NativeAction) => {
+      if (!["incoming", "answer", "decline", "end", "mute", "callEnded"].includes(a.type)) return;
+      // Arranque a frio: esperar por user?.id antes de enviar CALL_RESPONSE,
+      // senão sendCallSignal descartava o atendimento em silêncio.
+      if (!user?.id) {
+        pendingNativeActionsRef.current.push(a);
+        return;
+      }
+      processAction(a);
+    };
     const off = onNativeAction(handle);
-    const consume = (force = false) => void consumeNativeActions(force).then((actions) =>
-      actions.filter((a) => ["incoming", "answer", "decline", "end", "mute", "callEnded"].includes(a.type)).forEach(handle));
-    consume();
-    const onVisible = () => { if (document.visibilityState === "visible") consume(true); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => { off(); document.removeEventListener("visibilitychange", onVisible); };
+    if (user?.id) {
+      if (pendingNativeActionsRef.current.length > 0) {
+        const buffered = pendingNativeActionsRef.current.splice(0);
+        buffered.forEach(processAction);
+      }
+      const consume = (force = false) => void consumeNativeActions(force).then((actions) =>
+        actions.filter((a) => ["incoming", "answer", "decline", "end", "mute", "callEnded"].includes(a.type)).forEach(processAction));
+      consume(true);
+      const onVisible = () => { if (document.visibilityState === "visible") consume(true); };
+      document.addEventListener("visibilitychange", onVisible);
+      return () => { off(); document.removeEventListener("visibilitychange", onVisible); };
+    }
+    return () => { off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user?.id]);
 
   const isCalling = status.type !== "idle";
 
@@ -1698,8 +1857,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                         onClick={() => {
                           const target = otherUser;
                           const video = callVideo;
-                          resetCall();
-                          setTimeout(() => void startCall(target.id, { video, name: target.nome, avatarUrl: target.avatar_url }), 450);
+                          void resetCall({ skipDbDelete: true });
+                          void startCall(target.id, { video, name: target.nome, avatarUrl: target.avatar_url });
                         }}
                         className="pressable flex items-center gap-2 rounded-full bg-[#aeff00] px-5 py-3 font-bold text-black"
                       >

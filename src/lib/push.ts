@@ -169,11 +169,14 @@ export async function registerPush(userId: string): Promise<boolean> {
       authListenerReady = true;
       supabase.auth.onAuthStateChange((_e, session) => {
         if (!registeredFor || !session) return;
+        const apiBase = import.meta.env.VITE_API_BASE_URL || "https://sar-scan.vercel.app";
         void import("@/lib/native-call").then(({ nativeCallPlugin }) =>
           nativeCallPlugin()?.setSession?.({
             url: import.meta.env.VITE_SUPABASE_URL || "https://qqrynovbilducybxmlcj.supabase.co",
             anonKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_aGAq8EnRg0A4KXIl861x_A_bhmL2p4-",
             accessToken: session.access_token || "",
+            refreshToken: session.refresh_token || "",
+            apiBase,
             userId: registeredFor,
           }).catch(() => undefined));
       });
@@ -190,10 +193,13 @@ export async function registerPush(userId: string): Promise<boolean> {
         if (r?.data?.session) data = r.data;
       }
       const { nativeCallPlugin } = await import("@/lib/native-call");
+      const apiBase = import.meta.env.VITE_API_BASE_URL || "https://sar-scan.vercel.app";
       await nativeCallPlugin()?.setSession?.({
         url: import.meta.env.VITE_SUPABASE_URL || "https://qqrynovbilducybxmlcj.supabase.co",
         anonKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_aGAq8EnRg0A4KXIl861x_A_bhmL2p4-",
         accessToken: data.session?.access_token || "",
+        refreshToken: data.session?.refresh_token || "",
+        apiBase,
         userId,
       }).catch(() => undefined);
     })();

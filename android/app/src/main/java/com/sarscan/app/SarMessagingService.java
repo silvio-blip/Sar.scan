@@ -32,47 +32,84 @@ public class SarMessagingService extends MessagingService {
     String kind = d.get("kind");
     android.content.SharedPreferences dedupe = getSharedPreferences("sar_push_dedupe", Context.MODE_PRIVATE);
     if ("call".equals(kind)) {
-      String ck = "call:" + d.getOrDefault("fromUserId", "");
+      String fromId = d.getOrDefault("fromUserId", "");
+      String callId = d.getOrDefault("callId", "");
+      String ck = "call:" + fromId + (callId.isEmpty() ? "" : ":" + callId);
       long now = System.currentTimeMillis();
-      if (now - dedupe.getLong(ck, 0) < 4000) return; // FCM duplicado
-      dedupe.edit().putLong(ck, now).apply();
+      // Se veio um callId distinto, nunca bloquear retry logo após recusar.
+      long lastTs = dedupe.getLong(ck, 0);
+      long window = callId.isEmpty() ? 1500L : 60_000L;
+      if (lastTs > 0 && now - lastTs < window) return; // FCM duplicado
+      dedupe.edit()
+        .putLong(ck, now)
+        .putString("active_call_id:" + fromId, callId)
+        .putLong("active_call_ts:" + fromId, now)
+        .apply();
+      // Nova chamada limpa ações antigas de recusa/fim que poderiam matar esta chamada.
+      NativeActionQueue.clearStaleCallActions(this, fromId);
       if (isForeground()) { super.onMessageReceived(msg); return; }
       String caller = d.getOrDefault("callerName", "Sar Scan");
+      boolean video = "1".equals(d.get("video"));
+      String avatar = d.get("callerAvatar");
       try {
-        CallForegroundService.start(this, caller, d.get("fromUserId"), true,
-          "1".equals(d.get("video")), false, d.get("callerAvatar"));
+        CallForegroundService.start(this, caller, fromId, true, video, false, avatar, callId);
       } catch (Throwable ignored) {
-        CallNotifications.showIncoming(this, caller, d.get("fromUserId"),
-          "1".equals(d.get("video")), d.get("callerAvatar"));
+        SystemRingtonePlayer.play(this);
+        CallNotifications.showIncoming(this, caller, fromId, video, avatar, callId);
       }
       return;
     }
     if ("call-ended".equals(kind)) {
-      dedupe.edit().remove("call:" + d.getOrDefault("fromUserId", "")).apply();
+      String fromId = d.getOrDefault("fromUserId", "");
+      String callId = d.getOrDefault("callId", "");
+      String activeCallId = dedupe.getString("active_call_id:" + fromId, "");
+      long activeCallTs = dedupe.getLong("active_call_ts:" + fromId, 0);
+      long now = System.currentTimeMillis();
+      // Ignorar call-ended atrasado de uma chamada anterior quando já entrou uma nova.
+      if (!callId.isEmpty() && !activeCallId.isEmpty() && !callId.equals(activeCallId) && (now - activeCallTs) < 90_000L) {
+        return;
+      }
+      android.content.SharedPreferences.Editor ed = dedupe.edit();
+      ed.remove("call:" + fromId);
+      if (!callId.isEmpty()) ed.remove("call:" + fromId + ":" + callId);
+      ed.remove("active_call_id:" + fromId);
+      ed.remove("active_call_ts:" + fromId);
+      ed.apply();
       CallForegroundService.stop(this);
       CallNotifications.cancelIncoming(this);
-      if (!isForeground()) CallNotifications.showEnded(this, d.get("callerName"), d.get("fromUserId"), d.get("callerAvatar"));
+      if (!isForeground()) CallNotifications.showEnded(this, d.get("callerName"), fromId, d.get("callerAvatar"));
       try {
         org.json.JSONObject a = new org.json.JSONObject();
-        a.put("type", "callEnded"); a.put("fromId", d.get("fromUserId"));
+        a.put("type", "callEnded");
+        a.put("fromId", fromId);
+        if (!callId.isEmpty()) a.put("callId", callId);
         NativeActionQueue.add(this, a);
       } catch (Exception ignored) {}
       return;
     }
     if ("message".equals(kind)) {
-      String mk = "msg:" + d.getOrDefault("conversationId", "") + ":" + d.getOrDefault("seq", "");
-      if (dedupe.getBoolean(mk, false)) return; // replay push: uma vez só
-      dedupe.edit().putBoolean(mk, true).apply();
+      String convId = d.getOrDefault("conversationId", "");
+      String seq = d.getOrDefault("seq", "");
+      String text = d.get("body");
+      long now = System.currentTimeMillis();
+      // Dedupe com expiração: nunca bloquear para sempre uma conversa se seq vier vazio/repetido.
+      String mk = !seq.isEmpty()
+        ? ("msg:" + convId + ":" + seq)
+        : ("msg:" + convId + ":h:" + String.valueOf((text == null ? "" : text).hashCode()));
+      long prevTs = dedupe.getLong(mk, 0L);
+      long ttlMs = !seq.isEmpty() ? 10 * 60_000L : 8_000L;
+      if (prevTs > 0 && (now - prevTs) < ttlMs) return;
+      pruneOldMessageKeys(dedupe, now);
+      dedupe.edit().putLong(mk, now).apply();
       if (isForeground()) { super.onMessageReceived(msg); return; }
       String sender = d.getOrDefault("callerName", "Nova mensagem");
-      String text = d.get("body");
       String groupTitle = d.get("groupTitle");
       boolean isGroup = groupTitle != null && !groupTitle.isEmpty();
       String title = isGroup ? groupTitle : sender;
       String body = (text != null && !text.isEmpty()) ? text : "Enviou-te uma mensagem na Comunidade.";
       if (isGroup) body = sender + ": " + body;
       CallNotifications.showMessage(this, title, body,
-        d.get("conversationId"), d.get("seq"), d.get("fromUserId"), d.get("callerAvatar"));
+        convId, seq, d.get("fromUserId"), d.get("callerAvatar"));
       return;
     }
     if ("friend_request".equals(kind) || "run".equals(kind) || "group_invite".equals(kind)) {
@@ -96,14 +133,32 @@ public class SarMessagingService extends MessagingService {
       boolean local = getSharedPreferences("sar_water", Context.MODE_PRIVATE)
         .getBoolean("local_scheduled", false);
       if (!local) {
-        // Modo Alarme sem alarme local (ex.: reinstalou): FCM desperta
-        // como alarme em vez de push simples. Com local, nunca duplica.
-        if (WaterAlarms.alarmMode(this)) WaterAlarms.fire(this, null);
+        // Modo Alarme (no servidor ou local) sem alarme local: FCM desperta
+        // como alarme completo com som + vibração em vez de push simples.
+        boolean alarmMode = "alarm".equals(d.get("mode")) || WaterAlarms.alarmMode(this);
+        if (alarmMode) WaterAlarms.fire(this, d.get("slot"));
         else CallNotifications.showWater(this, d.get("title"), d.get("body"));
       }
       return;
     }
     super.onMessageReceived(msg);
+  }
+  private void pruneOldMessageKeys(android.content.SharedPreferences dedupe, long now) {
+    try {
+      Map<String, ?> all = dedupe.getAll();
+      if (all.size() < 250) return;
+      android.content.SharedPreferences.Editor ed = dedupe.edit();
+      for (Map.Entry<String, ?> entry : all.entrySet()) {
+        String key = entry.getKey();
+        if (key != null && key.startsWith("msg:")) {
+          Object val = entry.getValue();
+          if (val instanceof Boolean || (val instanceof Long && (now - (Long) val) > 15 * 60_000L)) {
+            ed.remove(key);
+          }
+        }
+      }
+      ed.apply();
+    } catch (Throwable ignored) {}
   }
   private boolean isForeground() {
     if (!AppForeground.isVisible()) return false;

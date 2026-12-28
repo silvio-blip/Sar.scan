@@ -11,42 +11,54 @@ public class CallForegroundService extends Service {
   private PowerManager.WakeLock wakeLock;
   public IBinder onBind(Intent i) { return null; }
   public int onStartCommand(Intent i, int flags, int id) {
-    String title = i != null ? i.getStringExtra("title") : null;
-    String fromId = i != null ? i.getStringExtra("fromId") : null;
-    boolean ringing = i != null && i.getBooleanExtra("ringing", false);
-    boolean video = i != null && i.getBooleanExtra("video", false);
-    boolean muted = i != null && i.getBooleanExtra("muted", false);
-    String avatar = i != null ? i.getStringExtra("avatar") : null;
+    if (i == null) {
+      stopRinging();
+      stopSelf();
+      return START_NOT_STICKY;
+    }
+    String title = i.getStringExtra("title");
+    String fromId = i.getStringExtra("fromId");
+    boolean ringing = i.getBooleanExtra("ringing", false);
+    boolean video = i.getBooleanExtra("video", false);
+    boolean muted = i.getBooleanExtra("muted", false);
+    String avatar = i.getStringExtra("avatar");
+    String callId = i.getStringExtra("callId");
     // A tocar com a app já aberta E ecrã ligado/desbloqueado: sem serviço.
     if (ringing && AppForeground.isVisible() && isScreenInteractiveAndUnlocked()) {
       try {
         CallNotifications.channels(this);
         startForeground(CallNotifications.ID_INCOMING,
-          CallNotifications.buildIncoming(this, title != null ? title : "Sar Scan", fromId, video, avatar));
+          CallNotifications.buildIncoming(this, title != null ? title : "Sar Scan", fromId, video, avatar, callId));
         stopForeground(true);
       } catch (Throwable ignored) {}
       stopRinging(); stopSelf(); return START_NOT_STICKY;
     }
     CallNotifications.channels(this);
     Notification n = ringing
-      ? CallNotifications.buildIncoming(this, title != null ? title : "Sar Scan", fromId, video, avatar)
-      : CallNotifications.buildOngoing(this, title != null ? title : "Chamada Sar Scan", muted, fromId, avatar);
+      ? CallNotifications.buildIncoming(this, title != null ? title : "Sar Scan", fromId, video, avatar, callId)
+      : CallNotifications.buildOngoing(this, title != null ? title : "Chamada Sar Scan", muted, fromId, avatar, callId);
     int notifId = ringing ? CallNotifications.ID_INCOMING : CallNotifications.ID_ONGOING;
+    boolean hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+      this, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     try {
       if (Build.VERSION.SDK_INT >= 34 && ringing) {
         startForeground(notifId, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
-      } else if (Build.VERSION.SDK_INT >= 29) {
+      } else if (Build.VERSION.SDK_INT >= 34 && !hasMic) {
+        startForeground(notifId, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
+      } else if (Build.VERSION.SDK_INT >= 29 && hasMic) {
         startForeground(notifId, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
       } else {
         startForeground(notifId, n);
       }
     } catch (Throwable e) {
-      androidx.core.app.NotificationManagerCompat.from(this).notify(notifId, n);
+      try {
+        androidx.core.app.NotificationManagerCompat.from(this).notify(notifId, n);
+      } catch (Throwable ignored) {}
     }
     if (ringing) {
       wakeScreen();
       startRinging();
-      CallNotifications.refreshIncomingAvatarAsync(this, title != null ? title : "Sar Scan", fromId, video, avatar);
+      CallNotifications.refreshIncomingAvatarAsync(this, title != null ? title : "Sar Scan", fromId, video, avatar, callId);
       if (!isScreenInteractiveAndUnlocked()) {
         try {
           Intent callUi = new Intent(this, MainActivity.class);
@@ -61,13 +73,14 @@ public class CallForegroundService extends Service {
           callUi.putExtra("callerName", title);
           callUi.putExtra("callerAvatar", avatar);
           callUi.putExtra("video", video);
+          if (callId != null && !callId.isEmpty()) callUi.putExtra("callId", callId);
           startActivity(callUi);
         } catch (Throwable ignored) {}
       }
     } else {
       stopRinging();
     }
-    return START_STICKY;
+    return START_NOT_STICKY;
   }
   private boolean isScreenInteractiveAndUnlocked() {
     try {
@@ -116,6 +129,9 @@ public class CallForegroundService extends Service {
   }
   public void onDestroy() { stopRinging(); super.onDestroy(); }
   public static void start(Context c, String title, String fromId, boolean ringing, boolean video, boolean muted, String avatar) {
+    start(c, title, fromId, ringing, video, muted, avatar, null);
+  }
+  public static void start(Context c, String title, String fromId, boolean ringing, boolean video, boolean muted, String avatar, String callId) {
     if (ringing && AppForeground.isVisible()) {
       try {
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
@@ -128,13 +144,18 @@ public class CallForegroundService extends Service {
     Intent i = new Intent(c, CallForegroundService.class);
     i.putExtra("title", title); i.putExtra("fromId", fromId);
     i.putExtra("ringing", ringing); i.putExtra("video", video); i.putExtra("muted", muted); i.putExtra("avatar", avatar);
+    if (callId != null && !callId.isEmpty()) i.putExtra("callId", callId);
     try {
       if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
     } catch (Throwable e) {
-      if (ringing) CallNotifications.showIncoming(c, title, fromId, video, avatar);
+      if (ringing) {
+        SystemRingtonePlayer.play(c);
+        CallNotifications.showIncoming(c, title, fromId, video, avatar, callId);
+      }
     }
   }
   public static void stop(Context c) {
+    SystemRingtonePlayer.stop();
     try { c.stopService(new Intent(c, CallForegroundService.class)); } catch (Throwable ignored) {}
   }
 }

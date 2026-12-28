@@ -11,8 +11,6 @@ import android.widget.*;
  * + vibração em loop até Parar ou Adiar 10 min. Design Sar Scan:
  * fundo escuro esverdeado, lima #AEFF00. */
 public class WaterAlarmActivity extends Activity {
-  private MediaPlayer player;
-  private Vibrator vibrator;
   private boolean stopped;
   private BroadcastReceiver stopReceiver;
 
@@ -90,7 +88,14 @@ public class WaterAlarmActivity extends Activity {
       if (Build.VERSION.SDK_INT >= 33) registerReceiver(stopReceiver, f, Context.RECEIVER_NOT_EXPORTED);
       else registerReceiver(stopReceiver, f);
     } catch (Throwable ignored) {}
-    startSoundAndVibration();
+    WaterAlarmPlayer.start(this);
+  }
+
+  @Override protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    stopped = false;
+    WaterAlarmPlayer.start(this);
   }
 
   private android.graphics.drawable.GradientDrawable rounded(int color, int radius) {
@@ -103,48 +108,19 @@ public class WaterAlarmActivity extends Activity {
     return Math.round(v * getResources().getDisplayMetrics().density);
   }
 
-  private void startSoundAndVibration() {
-    try {
-      Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-      if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-      player = new MediaPlayer();
-      player.setAudioAttributes(new AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ALARM)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-      player.setDataSource(this, uri);
-      player.setLooping(true);
-      player.prepare();
-      player.start();
-    } catch (Throwable ignored) {}
-    try {
-      vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-      if (vibrator != null) {
-        long[] pattern = {0, 600, 400, 600, 400};
-        if (Build.VERSION.SDK_INT >= 26)
-          vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0));
-        else vibrator.vibrate(pattern, 0);
-      }
-    } catch (Throwable ignored) {}
-    // Segurança: nunca tocar para sempre se ninguém parar (5 min).
-    new Handler(Looper.getMainLooper()).postDelayed(() -> {
-      if (!stopped) finishAlarm(false);
-    }, 5 * 60_000L);
-  }
-
   private void finishAlarm(boolean snooze) {
+    if (stopped) return;
     stopped = true;
     if (snooze) WaterAlarms.snooze(this, 10);
     CallNotifications.cancelWaterAlarm(this);
-    stopSound();
+    WaterAlarmPlayer.stop();
     finish();
-  }
-  private void stopSound() {
-    try { if (player != null) { player.stop(); player.release(); player = null; } }
-    catch (Throwable ignored) {}
-    try { if (vibrator != null) vibrator.cancel(); } catch (Throwable ignored) {}
   }
   @Override protected void onDestroy() {
     if (stopReceiver != null) { try { unregisterReceiver(stopReceiver); } catch (Throwable ignored) {} }
-    stopSound(); super.onDestroy();
+    // Só para o som ao destruir se o utilizador parou/adiou explicitamente;
+    // rotação de ecrã ou lifecycle rápido não deve silenciar o alarme.
+    if (stopped) WaterAlarmPlayer.stop();
+    super.onDestroy();
   }
 }

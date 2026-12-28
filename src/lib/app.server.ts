@@ -124,7 +124,14 @@ export function createApiApp() {
   );
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (origin && allowedOrigins.has(origin.replace(/\/$/, ""))) {
+    const host = (req.headers["x-forwarded-host"] || req.headers.host || "")
+      .toString()
+      .split(",")[0]
+      .trim();
+    const isSameHost =
+      Boolean(origin && host) &&
+      (origin === `https://${host}` || origin === `http://${host}`);
+    if (origin && (isSameHost || allowedOrigins.has(origin.replace(/\/$/, "")))) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Credentials", "true");
@@ -640,7 +647,8 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     const user = await authOr401(req, res);
     if (!user) return;
     try {
-      const { targetUserId, kind, title, body, url, conversationId, seq, video } = req.body || {};
+      const { targetUserId, kind, title, body, url, conversationId, seq, video, callId } = req.body || {};
+      const safeCallId = typeof callId === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(callId) ? callId : "";
       if (!targetUserId || typeof targetUserId !== "string" || !UUID_RE.test(targetUserId) || targetUserId === user.id)
         return res.status(400).json({ error: "targetUserId inválido." });
       if (conversationId && (typeof conversationId !== "string" || !UUID_RE.test(conversationId)))
@@ -758,7 +766,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
           try {
             const r = await sendWebPush(JSON.parse(row.token), {
               notification: { title: pushTitle, body: pushBody, icon: callerAvatar || undefined },
-              data: { type, kind: String(kind || "community"), url: pushUrl, fromUserId: user.id, callerName: senderName, callerAvatar, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0", groupTitle: convRow?.kind === "group" ? String(convRow.title || "") : "" },
+              data: { type, kind: String(kind || "community"), url: pushUrl, fromUserId: user.id, callId: safeCallId, callerName: senderName, callerAvatar, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0", groupTitle: convRow?.kind === "group" ? String(convRow.title || "") : "" },
             });
             if (r.success) ok = true;
             if (r.gone) await admin.from("push_tokens").delete().eq("user_id", targetUserId).eq("token", row.token);
@@ -772,7 +780,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         body: pushBody,
         type: type as PushType,
         url: pushUrl,
-        data: { kind: String(kind || "community"), fromUserId: user.id, callerName: senderName, callerAvatar, title: pushTitle, body: pushBody, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0", groupTitle: convRow?.kind === "group" ? String(convRow.title || "") : "" },
+        data: { kind: String(kind || "community"), fromUserId: user.id, callId: safeCallId, callerName: senderName, callerAvatar, title: pushTitle, body: pushBody, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0", groupTitle: convRow?.kind === "group" ? String(convRow.title || "") : "" },
         dataOnly: kind === "call" || kind === "call-ended" || kind === "message" || kind === "friend_request" || kind === "run" || kind === "group_invite",
       }) : Promise.resolve(null);
       const [webSent, sent] = await Promise.all([webPromise, fcmPromise]);
@@ -800,13 +808,19 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     try {
       const admin = supabaseAdmin as any;
       if (!admin) return res.status(500).json({ error: "Supabase Admin não disponível." });
-      const { data: rows, error } = await admin
+      let { data: rows, error } = await admin
         .from("profiles")
-        .select("id, fcm_token, water_reminder_times, water_reminder_timezone, last_water_push_slot")
+        .select("id, fcm_token, water_reminder_times, water_reminder_timezone, last_water_push_slot, water_reminder_mode")
         .eq("water_reminder_active", true);
+      if (error) {
+        ({ data: rows, error } = await admin
+          .from("profiles")
+          .select("id, fcm_token, water_reminder_times, water_reminder_timezone, last_water_push_slot")
+          .eq("water_reminder_active", true));
+      }
       if (error) return res.json({ success: false, message: error.message });
       const now = new Date();
-      const dueRows: Array<{ id: string; fcm_token: string | null; slotKey: string; slot: string }> = [];
+      const dueRows: Array<{ id: string; fcm_token: string | null; slotKey: string; slot: string; mode: string }> = [];
       for (const row of rows ?? []) {
         const tz = row.water_reminder_timezone || "Europe/Lisbon";
         const parts = new Intl.DateTimeFormat("en-GB", {
@@ -826,7 +840,8 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         if (!slot) continue;
         const slotKey = `${today} ${slot}`;
         if (row.last_water_push_slot === slotKey) continue;
-        dueRows.push({ id: row.id, fcm_token: row.fcm_token ?? null, slotKey, slot });
+        const mode = row.water_reminder_mode === "alarm" ? "alarm" : "notification";
+        dueRows.push({ id: row.id, fcm_token: row.fcm_token ?? null, slotKey, slot, mode });
       }
       let sentCount = 0;
       const BATCH_SIZE = 10;
@@ -840,7 +855,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
               token: item.fcm_token,
               title, body, type: "water", url: "/perfil",
               dataOnly: true,
-              data: { kind: "water", slot: item.slot },
+              data: { kind: "water", slot: item.slot, mode: item.mode },
             }) : { success: false };
             let webOk = false;
             const { data: subs } = await admin.from("push_tokens").select("token")
@@ -849,7 +864,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
               try {
                 const r = await sendWebPush(JSON.parse(row.token), {
                   notification: { title, body },
-                  data: { type: "water", kind: "water", url: "/perfil", slot: item.slot },
+                  data: { type: "water", kind: "water", url: "/perfil", slot: item.slot, mode: item.mode },
                 });
                 if (r.success) webOk = true;
                 if (r.gone) await admin.from("push_tokens").delete().eq("user_id", item.id).eq("token", row.token);
