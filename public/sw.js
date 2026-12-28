@@ -1,7 +1,7 @@
 // Sar scan PWA: rede primeiro (nunca servir app velha), cache só de apoio.
 // v8: apaga caches antigos (podiam ter HTML guardado como JS/CSS pelo rewrite
 // SPA, o que derrubava o arranque com erro de chunk + reload).
-const CACHE = "sar-scan-v8-offline";
+const CACHE = "sar-scan-v9-offline";
 const TILE_CACHE = "sar-map-tiles-v1";
 // SEM skipWaiting/clients.claim: o SW novo espera a app fechar e só
 // assume na abertura seguinte. Tomar controlo a meio do arranque era
@@ -26,7 +26,7 @@ self.addEventListener("fetch", (e) => {
     // Clones ANTES de qualquer cache.put: clonar depois de entregar o
     // corpo ao cache lançava "Response body is already used" a cada
     // arranque com SW novo (erro provado em headless).
-    e.respondWith(fetch(e.request).then((r) => {
+    e.respondWith(fetch(e.request, { cache: "no-store" }).then((r) => {
       if (r.ok) {
         const c1 = r.clone(); const c2 = r.clone();
         caches.open(CACHE).then((cache) => { cache.put("/", c1); cache.put(url.pathname, c2); }).catch(() => {});
@@ -35,7 +35,17 @@ self.addEventListener("fetch", (e) => {
     }).catch(async () => (await caches.match(url.pathname)) || caches.match("/")));
     return;
   }
-  e.respondWith(fetch(e.request).then((r) => {
+  e.respondWith(fetch(e.request).then(async (r) => {
+    // Chunk stale: HTML/JSON do rewrite em vez de JS/CSS = tentar
+    // outra vez sem cache; se continuar errado, erro limpo p/ o
+    // ErrorBoundary recuperar 1x, nunca servir o veneno.
+    const ct0 = r.headers.get("content-type") || "";
+    if (/\.(js|css)$/.test(url.pathname) && (ct0.includes("text/html") || ct0.includes("application/json"))) {
+      const retry = await fetch(e.request, { cache: "no-store" }).catch(() => null);
+      const ct1 = retry?.headers.get("content-type") || "";
+      if (!retry || ct1.includes("text/html") || ct1.includes("application/json")) return Response.error();
+      return retry;
+    }
     // Nunca guardar HTML do rewrite SPA como se fosse JS/CSS: era o
     // veneno que fazia o chunk falhar no arranque seguinte.
     const type = r.headers.get("content-type") || "";

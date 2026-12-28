@@ -10,7 +10,7 @@ type BIPEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ out
 export function PwaInstall() {
   const { t } = useTranslation();
   const [deferred, setDeferred] = React.useState<BIPEvent | null>(null);
-  const [iosHint, setIosHint] = React.useState(false);
+  const iosHint = false;
   const [hidden, setHidden] = React.useState(() => {
     try { return Date.now() - Number(localStorage.getItem("sar-pwa-dismissed") || 0) < 14 * 864e5; } catch { return false; }
   });
@@ -51,10 +51,15 @@ export function PwaInstall() {
     }
     const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone;
     if (standalone) { setHidden(true); return () => cleanupSw?.(); }
+    // Sugestão de instalar SÓ computador/desktop (Zerox): nunca
+    // Android/mobile/iOS. Desktop = ponteiro fino + ecrã largo + UA
+    // sem mobile. Fora disso, nem ouvir o beforeinstallprompt.
+    const isDesktop = window.matchMedia("(pointer: fine)").matches
+      && window.innerWidth >= 1024
+      && !/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+    if (!isDesktop) { setHidden(true); return () => cleanupSw?.(); }
     const onPrompt = (e: Event) => { e.preventDefault(); setDeferred(e as BIPEvent); };
     window.addEventListener("beforeinstallprompt", onPrompt);
-    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    if (isIos) setIosHint(true);
     return () => { cleanupSw?.(); window.removeEventListener("beforeinstallprompt", onPrompt); };
   }, []);
   if (hidden || (!deferred && !iosHint)) return null;

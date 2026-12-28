@@ -32,10 +32,23 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   console.error(error);
   // Chunk de rota obsoleto apos deploy: recarregar uma vez busca o novo.
   React.useEffect(() => {
-    if (/chunk|dynamically imported|Importing a module/i.test(error.message) && !sessionStorage.getItem("sar-chunk-reload")) {
-      sessionStorage.setItem("sar-chunk-reload", "1");
+    // Chunk stale após deploy: limpar caches do SW e recarregar 1x
+    // (trava de 60s em localStorage: sem loop entre aberturas).
+    if (!/chunk|dynamically imported|Importing a module|Failed to fetch/i.test(error.message)) return;
+    try {
+      const last = Number(localStorage.getItem("sar-chunk-reload-at") || 0);
+      if (Date.now() - last < 60_000) return;
+      localStorage.setItem("sar-chunk-reload-at", String(Date.now()));
+    } catch { /* sem storage: reload na mesma */ }
+    (async () => {
+      try {
+        if ("caches" in window) {
+          const ks = await caches.keys();
+          await Promise.all(ks.filter((k) => k.startsWith("sar-scan-")).map((k) => caches.delete(k)));
+        }
+      } catch { /* segue para reload */ }
       window.location.reload();
-    }
+    })();
   }, [error]);
   const router = useRouter();
   return (
