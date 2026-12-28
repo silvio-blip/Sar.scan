@@ -21,7 +21,7 @@ export function dissolveElement(el: HTMLElement | null, duration = 680): Promise
   ctx.scale(dpr, dpr);
 
   const style = getComputedStyle(el);
-  const palette = [style.color, style.backgroundColor, "#2e4a3b", "#111111", "#ffffff"]
+  const palette = [style.color, style.backgroundColor, "#2f4a00", "#111111", "#ffffff"]
     .filter((c) => c && c !== "transparent" && !c.endsWith(", 0)"));
   const count = Math.min(110, Math.max(36, Math.round((rect.width * rect.height) / 900)));
   const parts = Array.from({ length: count }, () => {
@@ -34,7 +34,7 @@ export function dissolveElement(el: HTMLElement | null, duration = 680): Promise
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed - 34,
       r: 1 + Math.random() * 2.6,
-      color: palette[Math.floor(Math.random() * palette.length)] || "#2e4a3b",
+      color: palette[Math.floor(Math.random() * palette.length)] || "#2f4a00",
       delay: Math.random() * 0.22,
     };
   });

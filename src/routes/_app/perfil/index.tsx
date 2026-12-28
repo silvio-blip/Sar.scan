@@ -177,7 +177,7 @@ export function PerfilPage() {
           </div>
           <Switch
             label=""
-            color="#2E4A3B"
+            color="#2f4a00"
             checked={pushActive}
             onChange={(checked) => {
               setPushActive(checked);

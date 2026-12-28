@@ -301,7 +301,7 @@ function MetasPage() {
         </GlassButton>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="ios-large-title text-neutral-900">{t("subpages.goals.title")}</h1>
-          <GlassBadge className="!w-[92px] bg-primary text-xs text-white">Premium</GlassBadge>
+          <GlassBadge className="!w-[92px] bg-primary text-xs text-[#0e1600]">Premium</GlassBadge>
         </div>
       </header>
 

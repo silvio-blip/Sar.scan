@@ -285,7 +285,7 @@ export function GlassGrowModal({
 
   // REGRA (Zerox): o modal nasce POR CIMA da camada do card exato desde o
   // 1.º frame — nunca por baixo dos cards para depois saltar para a frente.
-  // Portal em document.body, z-[200] isolado (acima de cards e navegação),
+  // Portal em document.body, z-[38] isolado (acima dos cards da página e abaixo da barra de navegação z-40),
   // seed = retângulo exato do card clicado, grow só transform/opacity,
   // blur de fundo só depois de assentar, conteúdo colado desde o início.
   // Portal: fora de contentores com transform (prenderiam o fixed).
@@ -295,7 +295,7 @@ export function GlassGrowModal({
       aria-modal="true"
       aria-label={ariaLabel}
       onKeyDown={onKeyDown}
-      className="fixed inset-0 z-[200] isolate flex touch-manipulation items-center justify-center px-4 pb-4 pt-[max(5.5rem,env(safe-area-inset-top))]"
+      className="fixed inset-0 z-[38] isolate flex touch-manipulation items-center justify-center px-4 pb-[calc(var(--main-padding-bottom,92px)+var(--safe-bottom,0px)+8px)] pt-[max(4.5rem,var(--safe-top,env(safe-area-inset-top,0px)))]"
     >
       {/* Fundo: toque fora fecha. Fora da fotografia do vidro (data-glass-skip),
           como no GlassDialog da biblioteca: o vidro refrata a página, não o véu. */}
@@ -314,7 +314,7 @@ export function GlassGrowModal({
         data-glass-popup=""
         data-glass-skip=""
         {...(effectivePhase === "open" ? { "data-open": "" } : { "data-ending-style": "" })}
-        className={`relative z-40 flex max-h-[calc(100dvh-7rem)] w-full flex-col border-0 bg-transparent shadow-none outline-none ${panelClassName}`}
+        className={`relative z-20 flex max-h-[calc(100dvh-var(--main-padding-bottom,92px)-var(--safe-bottom,0px)-6rem)] w-full flex-col border-0 bg-transparent shadow-none outline-none ${panelClassName}`}
         style={
           {
             transform: effectivePhase === "closing" && anchorRect && panelRef.current ? (()=>{const r=panelRef.current!.getBoundingClientRect();const dx=anchorRect.left+anchorRect.width/2-(r.left+r.width/2);const dy=anchorRect.top+anchorRect.height/2-(r.top+r.height/2);const sc=Math.max(0.12,Math.min(anchorRect.width/r.width,anchorRect.height/r.height));return `translate3d(${dx}px,${dy}px,0) scale(${sc * 0.84},${sc * 1.16}) skewX(-1.5deg)`;})() : flip,
@@ -376,7 +376,7 @@ export const ModalSlideConfirm = memo(function ModalSlideConfirm({ label, pendin
 }) {
   return (
     <div className="pt-1">
-      <GlassSlideToConfirm size="lg" disabled={disabled} onConfirm={onConfirm} pendingLabel={pendingLabel} successLabel={successLabel} resetAfter={0} fillClassName="bg-primary text-white" className="w-full">
+      <GlassSlideToConfirm size="lg" disabled={disabled} onConfirm={onConfirm} pendingLabel={pendingLabel} successLabel={successLabel} resetAfter={0} fillClassName="bg-primary text-[#0e1600]" className="w-full">
         {label}
       </GlassSlideToConfirm>
     </div>

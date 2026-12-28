@@ -1464,17 +1464,23 @@ export async function sendMessage(
     throw new CommunityError("Não foi possível enviar a mensagem (sequência inválida).");
   }
 
-  // Cópia local permanente em paralelo (best-effort): esperar pelo
-  // IndexedDB atrasava a entrega ao outro dispositivo.
-  void saveLocalMessage({
+  const createdAt = new Date().toISOString();
+  const localMsg: LocalMessage = {
     conversationId,
     seq,
     senderId: myId,
     text: trimmed,
-    createdAt: new Date().toISOString(),
+    createdAt,
     mine: true,
     deleted: false,
-  }).catch((err) => console.warn("[Comunidade] guardar mensagem local falhou:", err));
+  };
+  // Marca persistência e entrega imediatamente para UI/inbox do remetente.
+  persistedMessageKeys.add(`${conversationId}:${seq}`);
+  emitLocalInboxMessage(localMsg);
+  const savePromise = saveLocalMessage(localMsg).catch((err) => {
+    persistedMessageKeys.delete(`${conversationId}:${seq}`);
+    console.warn("[Comunidade] guardar mensagem local falhou:", err);
+  });
 
   const recipients = [...new Set(memberIds)].filter((id) => id !== myId);
   // Cópia temporária na BD (ciclo de 500/utilizador no servidor):
@@ -1486,6 +1492,7 @@ export async function sendMessage(
     sender_id: myId,
     body: trimmed.slice(0, 4000),
   });
+  await savePromise;
   if (error) {
     throw friendly(error, "Mensagem guardada neste dispositivo, mas não foi entregue.");
   }
@@ -1579,23 +1586,37 @@ async function processRelayRow(
   }
 }
 
-/** Mensagens da cópia temporária na BD: guardar local (permanente),
- * dedupe por conversa+seq entre subscrições (painel + app). */
-const inboxSeen = new Set<string>();
+/** Mensagens da cópia temporária na BD: guardar local (permanente).
+ * Dedupe de persistência separado por processo, e entrega em memória
+ * garantida para CADA subscrição ativa (painel + inbox global + notificações). */
+const persistedMessageKeys = new Set<string>();
+const localInboxListeners = new Set<(message: LocalMessage) => void>();
+
+/** Notifica imediatamente todas as subscrições ativas (ex.: após envio local). */
+export function emitLocalInboxMessage(message: LocalMessage): void {
+  for (const cb of localInboxListeners) {
+    try {
+      cb(message);
+    } catch {
+      /* listener isolado */
+    }
+  }
+}
+
 async function processDbMessage(
   myId: string,
   row: Row,
   onMessage: (message: LocalMessage) => void,
+  seen: Set<string>,
   uiFirst = false,
 ): Promise<void> {
   const conversationId = String(row.conversation_id);
   const seq = Number(row.seq);
   const key = `${conversationId}:${seq}`;
-  if (inboxSeen.has(key)) return;
-  inboxSeen.add(key);
-  if (inboxSeen.size > 4000) inboxSeen.clear();
-  const existing = await getLocalMessage(conversationId, seq);
-  if (existing && !existing.deleted) return;
+  if (seen.has(key)) return;
+  seen.add(key);
+  if (seen.size > 4000) seen.clear();
+
   const message: LocalMessage = {
     conversationId,
     seq,
@@ -1606,21 +1627,89 @@ async function processDbMessage(
     deleted: false,
   };
   if (!message.text) return;
-  // Realtime: UI já, disco depois (entrega sem demora). Catch-up
-  // (uiFirst=false) mantém a ordem antiga p/ não disparar refresh
-  // por mensagens antigas já guardadas.
-  if (uiFirst) onMessage(message);
-  let saved: LocalMessage;
-  try { saved = await saveLocalMessage(message); }
-  catch (e) { inboxSeen.delete(key); throw e; }
-  if (!saved.deleted) {
-    if (!message.mine) {
-      const metas = await listLocalConversations();
-      const meta = metas.find((m) => m.conversationId === conversationId);
-      await setLocalUnread(conversationId, (meta?.unread ?? 0) + 1);
-    }
-    if (!uiFirst) onMessage(saved);
+
+  // Entrega imediata ao listener desta subscrição em modo realtime
+  // mesmo que outro listener já tenha persistido a mensagem no disco.
+  if (uiFirst) {
+    onMessage(message);
   }
+
+  const alreadyPersisted = persistedMessageKeys.has(key);
+  if (!alreadyPersisted) {
+    persistedMessageKeys.add(key);
+    if (persistedMessageKeys.size > 4000) persistedMessageKeys.clear();
+    const existing = await getLocalMessage(conversationId, seq);
+    if (existing && !existing.deleted) {
+      if (!uiFirst) onMessage(existing);
+      return;
+    }
+    let saved: LocalMessage;
+    try {
+      saved = await saveLocalMessage(message);
+    } catch (e) {
+      persistedMessageKeys.delete(key);
+      seen.delete(key);
+      throw e;
+    }
+    if (!saved.deleted) {
+      if (!message.mine) {
+        const metas = await listLocalConversations();
+        const meta = metas.find((m) => m.conversationId === conversationId);
+        await setLocalUnread(conversationId, (meta?.unread ?? 0) + 1);
+      }
+      if (!uiFirst) onMessage(saved);
+    }
+  } else if (!uiFirst) {
+    const existing = await getLocalMessage(conversationId, seq);
+    onMessage(existing && !existing.deleted ? existing : message);
+  }
+}
+
+/** Catch-up direcionado para uma conversa específica ao abri-la, garantindo
+ * que mensagens recentes apareçam imediatamente mesmo se o socket caiu. */
+export async function syncConversationMessages(
+  myId: string,
+  conversationId: string,
+  limit = 120,
+): Promise<LocalMessage[]> {
+  if (!myId || !conversationId) return [];
+  const { data, error } = await db
+    .from("community_messages")
+    .select("*")
+    .eq("conversation_id", conversationId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error || !data) return [];
+  const synced: LocalMessage[] = [];
+  for (const row of (data as Row[]).reverse()) {
+    const seq = Number(row.seq);
+    const text = String(row.body ?? "");
+    if (!text || !Number.isFinite(seq)) continue;
+    const msg: LocalMessage = {
+      conversationId,
+      seq,
+      senderId: String(row.sender_id),
+      text,
+      createdAt: str(row.created_at) ?? new Date().toISOString(),
+      mine: String(row.sender_id) === myId,
+      deleted: false,
+    };
+    const key = `${conversationId}:${seq}`;
+    if (!persistedMessageKeys.has(key)) {
+      persistedMessageKeys.add(key);
+      if (persistedMessageKeys.size > 4000) persistedMessageKeys.clear();
+      const existing = await getLocalMessage(conversationId, seq);
+      if (!existing || existing.deleted) {
+        const saved = await saveLocalMessage(msg).catch(() => msg);
+        synced.push(saved);
+        continue;
+      }
+      synced.push(existing);
+    } else {
+      synced.push(msg);
+    }
+  }
+  return synced;
 }
 
 /**
@@ -1634,6 +1723,15 @@ export function subscribeInbox(
   onError?: (error: Error) => void,
 ): () => void {
   let cancelled = false;
+  const seen = new Set<string>();
+  const wrappedOnMessage = (msg: LocalMessage) => {
+    if (cancelled) return;
+    const key = `${msg.conversationId}:${msg.seq}`;
+    seen.add(key);
+    onMessage(msg);
+  };
+  localInboxListeners.add(wrappedOnMessage);
+
   // Novo sistema: realtime + leitura do ciclo atual na BD (é isto que
   // sincroniza um dispositivo/conta nova com as mensagens recentes).
   const dbChannel: RealtimeChannel = db
@@ -1643,7 +1741,7 @@ export function subscribeInbox(
       { event: "INSERT", schema: "public", table: "community_messages" },
       (payload) => {
         if (cancelled) return;
-        void processDbMessage(myId, payload.new as Row, onMessage, true).catch(
+        void processDbMessage(myId, payload.new as Row, onMessage, seen, true).catch(
           (err) => onError?.(friendly(err, "Erro a receber mensagem.")),
         );
       },
@@ -1672,7 +1770,7 @@ export function subscribeInbox(
       if (cancelled || error) return;
       for (const row of ((data ?? []) as Row[]).reverse()) {
         if (cancelled) return;
-        await processDbMessage(myId, row, onMessage).catch(() => undefined);
+        await processDbMessage(myId, row, onMessage, seen).catch(() => undefined);
       }
     } finally { catchingUp = false; }
   };
@@ -1695,7 +1793,7 @@ export function subscribeInbox(
       },
       (payload) => {
         if (cancelled) return;
-        void processRelayRow(myId, payload.new as Row, onMessage, onError).catch(
+        void processRelayRow(myId, payload.new as Row, wrappedOnMessage, onError).catch(
           (err) => onError?.(friendly(err, "Erro a receber mensagem.")),
         );
       },
@@ -1717,7 +1815,7 @@ export function subscribeInbox(
     }
     for (const row of (data ?? []) as Row[]) {
       if (cancelled) return;
-      await processRelayRow(myId, row, onMessage, onError).catch((err) =>
+      await processRelayRow(myId, row, wrappedOnMessage, onError).catch((err) =>
         onError?.(friendly(err, "Erro a receber mensagem.")),
       );
     }
@@ -1725,6 +1823,7 @@ export function subscribeInbox(
 
   return () => {
     cancelled = true;
+    localInboxListeners.delete(wrappedOnMessage);
     document.removeEventListener("visibilitychange", onWake);
     window.removeEventListener("online", onWake);
     void db.removeChannel(dbChannel);

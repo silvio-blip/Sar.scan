@@ -170,7 +170,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
                       material="tinted"
                       size="md"
                       onClick={() => onAcceptPlan(msg.id, msg.content, plan)}
-                      className="w-full bg-primary text-white text-[13px]"
+                      className="w-full bg-primary text-[#0e1600] text-[13px]"
                     >
                       {t("chat.acceptPlan")}
                     </GlassButton>
@@ -240,7 +240,7 @@ function ChatHistorySkeleton() {
 export function ChatPage() {
   const router = useRouter();
   const navigate = useNavigate();
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const {
     user,
     profile,
@@ -752,7 +752,7 @@ export function ChatPage() {
             ? `translateY(${viewport.offsetTop}px)`
             : undefined,
       }}
-      className="fixed inset-x-0 top-0 z-30 mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-white text-black"
+      className="fixed inset-x-0 top-0 z-30 mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-white text-black [--sar-veil-bg:#ffffff]"
     >
       {/* Header sobre véu de blur (sem card/cor/linha) */}
       <header
@@ -761,14 +761,11 @@ export function ChatPage() {
         }}
         className="relative isolate px-4 pb-3 flex items-center justify-between shrink-0 z-20 gap-2"
       >
-        {/* Blur a cobrir o topo quase todo, igual ao de trás da barra de
-            navegação: sem cor/linha, mascarado em gradiente a esvanecer
-            de cima para baixo — estende-se 56px para lá do cabeçalho e as
-            mensagens desfocam ao passar por baixo dessa faixa. */}
+        {/* Véu progressivo suave: mensagens desfocam ao subir sob o cabeçalho sem linha dura. */}
         <div
           aria-hidden="true"
           data-glass-skip=""
-          className="top-blur-veil pointer-events-none absolute -inset-x-4 top-0 -bottom-16 z-0 transform-gpu"
+          className="top-blur-veil pointer-events-none absolute -inset-x-4 top-0 -bottom-14 z-0 transform-gpu"
         />
         <div className="relative z-10 flex items-center gap-3 min-w-0">
           <GlassButton
@@ -777,8 +774,8 @@ export function ChatPage() {
             pull={false}
             icon={<ArrowLeft className="block size-5!" />}
             className="grid! size-10! shrink-0 place-items-center gap-0! p-0!"
-            aria-label="Voltar para a tela anterior"
-            title="Voltar"
+            aria-label={t("mapExtra.backAria")}
+            title={t("mapExtra.backTitle")}
           />
 
           <SarAiAvatar size={40} className="shrink-0" />
@@ -787,7 +784,7 @@ export function ChatPage() {
               <h1 className="text-[17px] font-bold tracking-tight text-black truncate">
                 {t("chat.title")}
               </h1>
-              <GlassBadge tint={0.55} className="bg-primary! text-white w-14! text-[10px]">PRO</GlassBadge>
+              <GlassBadge tint={0.55} className="bg-primary! text-[#0e1600] w-14! text-[10px]">PRO</GlassBadge>
             </div>
             <p className="text-xs text-black/55 flex items-center gap-1.5 truncate mt-0.5">
               <span className="size-1.5 rounded-full bg-primary skeleton-pulse shrink-0" />
@@ -843,7 +840,7 @@ export function ChatPage() {
             <p className="text-xs text-black/55 truncate">
               {t("chat.campaignActive")}{" "}
               <strong className="text-black font-semibold">
-                {campaignAiExpirationDate.toLocaleString("pt-PT", {
+                {campaignAiExpirationDate.toLocaleString(locale, {
                   day: "2-digit",
                   month: "2-digit",
                   year: "numeric",
@@ -879,7 +876,7 @@ export function ChatPage() {
               size="lg"
               icon={<Crown className="size-5" />}
               iconPosition="start"
-              className="w-full bg-primary text-white text-[15px]"
+              className="w-full bg-primary text-[#0e1600] text-[15px]"
             >
               <Link to="/premium">{t("chat.unlockPremium")}</Link>
             </GlassButton>
@@ -957,7 +954,7 @@ export function ChatPage() {
               <>
               {allMessages.length > visibleMsgCount && (
                 <button type="button" onClick={() => setVisibleMsgCount((c) => c + 60)} className="mx-auto block rounded-full bg-black/[0.05] px-4 py-2 text-xs font-semibold text-black/55">
-                  Ver mensagens anteriores ({allMessages.length - visibleMsgCount})
+                  {t("mapExtra.loadEarlier", { n: allMessages.length - visibleMsgCount })}
                 </button>
               )}
               {allMessages.slice(-visibleMsgCount).map((msg) => (
@@ -1010,7 +1007,7 @@ export function ChatPage() {
           <div
             aria-hidden="true"
             data-glass-skip=""
-            style={{ height: `calc(104px + ${composerClearance})` }}
+            style={{ height: `calc(132px + ${composerClearance})` }}
             className="bottom-blur-veil pointer-events-none absolute inset-x-0 bottom-0 z-[5] transform-gpu"
           />
 
@@ -1056,8 +1053,8 @@ export function ChatPage() {
                   icon={<ImageIcon className="block size-5!" />}
                   pull={false}
                   className="grid! size-11! shrink-0 place-items-center gap-0! p-0!"
-                  title="Enviar foto (PNG ou JPEG)"
-                  aria-label="Enviar foto (PNG ou JPEG)"
+                  title={t("mapExtra.sendPhoto")}
+                  aria-label={t("mapExtra.sendPhoto")}
                 />
 
                 <div className="flex-1 min-w-0">
@@ -1085,7 +1082,7 @@ export function ChatPage() {
                   disabled={sending || (!input.trim() && !selectedImage)}
                   icon={<SendIcon className="block size-5! translate-x-[1px]" />}
                   pull={false}
-                  className="grid! size-11! shrink-0 place-items-center gap-0! p-0! bg-primary text-white"
+                  className="grid! size-11! shrink-0 place-items-center gap-0! p-0! bg-primary text-[#0e1600]"
                   aria-label={t("chat.send")}
                 />
               </div>
@@ -1170,7 +1167,7 @@ export function ChatPage() {
                 size="lg"
                 icon={<Crown className="size-4" />}
                 iconPosition="start"
-                className="w-full bg-primary text-[15px] text-white"
+                className="w-full bg-primary text-[15px] text-[#0e1600]"
               >
                 <Link to="/premium">{t("chat.upgradeUnlimited")}</Link>
               </GlassButton>

@@ -289,7 +289,7 @@ function SignupPage() {
                 onConfirm={createAccount}
                 pendingLabel={t("common.loading")}
                 successLabel={t("auth.accountCreated")}
-                fillClassName="bg-emerald-500 text-white"
+                fillClassName="bg-[#aeff00] text-[#0e1600]"
                 className="w-full"
               >
                 {t("auth.slideSignup")}

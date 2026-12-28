@@ -65,9 +65,9 @@
   --popover: oklch(1 0 0 / 98%);
   --popover-foreground: oklch(0.24 0.03 135);
 
-  --primary: oklch(0.36 0.05 135); /* Elegant organic garden Moss Green `#2E4A3B` */
-  --primary-foreground: oklch(0.98 0.01 75);
-  --primary-soft: oklch(0.36 0.05 135 / 10%); /* Gentle moss translucent highlight */
+  --primary: #aeff00; /* Vibrant electric lime green */
+  --primary-foreground: #0e1600;
+  --primary-soft: rgba(174, 255, 0, 0.22);
 
   --secondary: oklch(0.94 0.01 75); /* Warm light almond `#F0ECE3` */
   --secondary-foreground: oklch(0.24 0.03 135);
@@ -83,26 +83,26 @@
 
   --border: oklch(0.24 0.03 135 / 10%); /* Delicate warm horizontal separators */
   --input: oklch(0.24 0.03 135 / 4%);
-  --ring: oklch(0.36 0.05 135 / 25%);
+  --ring: rgba(174, 255, 0, 0.6);
 
   --water: oklch(0.68 0.14 240); /* Pristine stream clear mineral blue `#4C9EEB` */
   --water-soft: oklch(0.68 0.14 240 / 12%);
 
-  --premium-from: oklch(0.36 0.05 135);
+  --premium-from: #aeff00;
   --premium-to: oklch(0.68 0.12 45);
-  --premium: oklch(0.36 0.05 135);
+  --premium: #aeff00;
 
-  --sage: oklch(0.36 0.05 135);
+  --sage: #aeff00;
 
   /* Advanced Glass system — Refined for organic warm */
   --glass: oklch(1 0 0 / 85%);
   --glass-strong: oklch(1 0 0 / 98%);
   --glass-border: oklch(0.24 0.03 135 / 12%);
-  --glow: 0 12px 45px oklch(0.36 0.05 135 / 8%);
+  --glow: 0 12px 45px rgba(174, 255, 0, 0.18);
   --gradient-soft: linear-gradient(to bottom, oklch(0.98 0.01 75) 0%, oklch(0.95 0.01 75) 100%);
-  --gradient-sage: linear-gradient(135deg, oklch(0.36 0.05 135) 0%, oklch(0.53 0.02 135) 100%);
+  --gradient-sage: linear-gradient(135deg, #aeff00 0%, #86d600 100%);
 
-  --chart-1: oklch(0.36 0.05 135);
+  --chart-1: #aeff00;
   --chart-2: oklch(0.68 0.12 45);
   --chart-3: oklch(0.78 0.1 80);
   --chart-4: oklch(0.68 0.14 240);
@@ -116,7 +116,7 @@
   }
   html,
   body {
-    background: var(--gradient-soft);
+    background: var(--background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
     min-height: 100vh;
@@ -218,6 +218,22 @@
       inset 0 1px 0 oklch(1 0 0 / 88%),
       inset 0 -14px 24px -18px oklch(0 0 0 / 16%);
   }
+  /* Cartões planos da página inicial: assentes diretamente no fundo
+     unificado, sem máscara de recorte, sem backdrop-filter nem sombra
+     por baixo — zero bordas ou camadas fantasma sobre o brilho. */
+  .home-surface-card {
+    contain: none;
+    isolation: auto;
+    background: var(--card);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: none;
+    border-radius: 28px;
+    box-shadow: none;
+  }
+  .home-surface-card::after {
+    display: none;
+  }
   .flat-row {
     contain: layout style;
     background: oklch(1 0 0 / 76%);
@@ -245,14 +261,15 @@
   .glass-pill-tinted {
     contain: layout style;
     isolation: isolate;
-    background: linear-gradient(160deg, oklch(0.36 0.05 135 / 90%), oklch(0.36 0.05 135 / 76%));
+    background: linear-gradient(160deg, rgba(174, 255, 0, 0.96), rgba(146, 224, 0, 0.88));
     backdrop-filter: blur(14px) saturate(1.35);
     -webkit-backdrop-filter: blur(14px) saturate(1.35);
     border: none;
+    color: #0e1600;
     box-shadow:
-      inset 0 1px 0 oklch(1 0 0 / 32%),
-      inset 0 -10px 16px -12px oklch(0 0 0 / 28%),
-      0 6px 18px oklch(0.36 0.05 135 / 22%);
+      inset 0 1px 0 oklch(1 0 0 / 60%),
+      inset 0 -10px 16px -12px rgba(70, 110, 0, 0.25),
+      0 6px 18px rgba(174, 255, 0, 0.34);
   }
   /* Refração partilhada (chips/tag/botões repetidos): visual do Liquid
      Glass sem instância WebGL por elemento. Luz especular + fio de luz
@@ -348,23 +365,30 @@
    agrupam no lugar (nunca sobem em fileira); saem diferente (encolhem
    por cima, voltam a grande por baixo); parcialmente no ecrã ficam
    visíveis esbatidos, nunca desaparecem cedo. Só transform+opacity. */
-.search-card-in, .scroll-card-in {
+.search-card-in {
+  position: relative;
+  transform-origin: center;
+  opacity: .16;
+  transform: translate3d(0, 22px, 0) scale3d(.925, .925, 1);
+  backface-visibility: hidden;
+  /* Scrubbed directly by scroll-card-life.ts (zero transition lag). */
+}
+.scroll-card-in {
   position: relative;
   transform-origin: center;
   opacity: .5;
-  transform: translate3d(0, 0, 0) scale3d(.985, 1.07, 1);
+  transform: translate3d(0, 12px, 0) scale3d(.97, .97, 1);
   backface-visibility: hidden;
-  /* Scrubbed pelo scroll (scroll-card-life.ts escreve transform/opacity
-     por frame conforme a posição): SEM transição por tempo, senão a
-     animação atrasava em relação ao dedo. */
 }
 .search-card-in.is-in, .scroll-card-in.is-in {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
   z-index: 1;
 }
-.search-card-in.is-out-top, .scroll-card-in.is-out-top { opacity: .38; transform: translate3d(0, 0, 0) scale3d(1.015, .94, 1); }
-.search-card-in.is-out-bottom, .scroll-card-in.is-out-bottom { opacity: .5; transform: translate3d(0, 0, 0) scale3d(.985, 1.07, 1); }
+.search-card-in.is-out-top { opacity: .18; transform: translate3d(0, -14px, 0) scale3d(.935, .935, 1); }
+.search-card-in.is-out-bottom { opacity: .16; transform: translate3d(0, 22px, 0) scale3d(.925, .925, 1); }
+.scroll-card-in.is-out-top { opacity: .45; transform: translate3d(0, -8px, 0) scale3d(.97, .97, 1); }
+.scroll-card-in.is-out-bottom { opacity: .5; transform: translate3d(0, 12px, 0) scale3d(.97, .97, 1); }
 @media (prefers-reduced-motion: reduce) {
   .search-card-in, .scroll-card-in { transition: none; opacity: 1; transform: none; }
 }
@@ -381,42 +405,107 @@
    zero ghosting, zero custo por frame. */
 .top-blur-veil {
   pointer-events: none;
-  contain: paint;
-  transform: translateZ(0);
-  background: linear-gradient(to bottom,
-    var(--card) 0%,
-    color-mix(in oklab, var(--card) 96%, transparent) 30%,
-    color-mix(in oklab, var(--card) 82%, transparent) 55%,
-    color-mix(in oklab, var(--card) 52%, transparent) 75%,
-    color-mix(in oklab, var(--card) 22%, transparent) 90%,
-    transparent 100%);
+  backdrop-filter: blur(18px) saturate(1.18);
+  -webkit-backdrop-filter: blur(18px) saturate(1.18);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--sar-veil-bg, var(--background)) 94%, transparent) 0%,
+    color-mix(in oklab, var(--sar-veil-bg, var(--background)) 74%, transparent) 38%,
+    color-mix(in oklab, var(--sar-veil-bg, var(--background)) 36%, transparent) 68%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    rgba(0, 0, 0, 0.88) 40%,
+    rgba(0, 0, 0, 0.42) 72%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    rgba(0, 0, 0, 0.88) 40%,
+    rgba(0, 0, 0, 0.42) 72%,
+    transparent 100%
+  );
 }
 .bottom-blur-veil {
   pointer-events: none;
-  contain: paint;
-  transform: translateZ(0);
-  background: linear-gradient(to top,
-    var(--card) 0%,
-    color-mix(in oklab, var(--card) 97%, transparent) 30%,
-    color-mix(in oklab, var(--card) 86%, transparent) 55%,
-    color-mix(in oklab, var(--card) 55%, transparent) 75%,
-    color-mix(in oklab, var(--card) 24%, transparent) 90%,
-    transparent 100%);
+  backdrop-filter: blur(18px) saturate(1.18);
+  -webkit-backdrop-filter: blur(18px) saturate(1.18);
+  background: linear-gradient(
+    to top,
+    color-mix(in oklab, var(--sar-veil-bg, var(--background)) 94%, transparent) 0%,
+    color-mix(in oklab, var(--sar-veil-bg, var(--background)) 74%, transparent) 38%,
+    color-mix(in oklab, var(--sar-veil-bg, var(--background)) 34%, transparent) 70%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to top,
+    #000 0%,
+    rgba(0, 0, 0, 0.9) 38%,
+    rgba(0, 0, 0, 0.44) 72%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to top,
+    #000 0%,
+    rgba(0, 0, 0, 0.9) 38%,
+    rgba(0, 0, 0, 0.44) 72%,
+    transparent 100%
+  );
 }
-/* Busca: véu POR BAIXO do campo de pesquisa e da seleção de categorias
-   (secção sticky): sólido atrás de input+categorias e só desvanece na
-   faixa abaixo das categorias, onde os alimentos passam por baixo. */
+/* Busca: véu progressivo suave por baixo da pesquisa e das categorias —
+   desfoca gradualmente os alimentos sem linha dura a cortar o ecrã. */
 .search-blur-veil {
   pointer-events: none;
-  contain: paint;
-  transform: translateZ(0);
-  background: linear-gradient(to bottom,
-    var(--card) 0%,
-    var(--card) 58%,
-    color-mix(in oklab, var(--card) 92%, transparent) 72%,
-    color-mix(in oklab, var(--card) 62%, transparent) 84%,
-    color-mix(in oklab, var(--card) 28%, transparent) 93%,
-    transparent 100%);
+  backdrop-filter: blur(22px) saturate(1.22);
+  -webkit-backdrop-filter: blur(22px) saturate(1.22);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--background) 96%, transparent) 0%,
+    color-mix(in oklab, var(--background) 84%, transparent) 42%,
+    color-mix(in oklab, var(--background) 48%, transparent) 68%,
+    color-mix(in oklab, var(--background) 16%, transparent) 86%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 48%,
+    rgba(0, 0, 0, 0.68) 70%,
+    rgba(0, 0, 0, 0.24) 86%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 48%,
+    rgba(0, 0, 0, 0.68) 70%,
+    rgba(0, 0, 0, 0.24) 86%,
+    transparent 100%
+  );
+}
+
+/* Grade estrutural responsiva de 8 colunas com respiros laterais equilibrados. */
+.sar-grid-8 {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.75rem;
+  padding-inline: 1.25rem;
+}
+@media (min-width: 640px) {
+  .sar-grid-8 {
+    gap: 1rem;
+    padding-inline: 1.5rem;
+  }
+}
+@media (min-width: 1024px) {
+  .sar-grid-8 {
+    gap: 1.25rem;
+    padding-inline: 2rem;
+  }
 }
 
 /* Dispositivo fraco (src/lib/perf-tier.ts): qualidade do vidro IGUAL ao
@@ -504,22 +593,21 @@
 /* Página a abrir molinha (Zerox): slime rápido só transform, origem em
    cima — estica um toque, achata e assenta firme em 220ms. */
 .page-slime-in {
-  transform-origin: 50% 0%;
-  animation: page-slime-in .22s cubic-bezier(.22, 1, .36, 1) both;
+  transform-origin: 50% 50%;
+  animation: page-slime-in .2s cubic-bezier(.22, 1, .36, 1) both;
 }
 @keyframes page-slime-in {
-  from { opacity: .55; transform: translate3d(0, 12px, 0) scale3d(1.012, .978, 1); }
-  55% { opacity: 1; transform: translate3d(0, -2px, 0) scale3d(.997, 1.005, 1); }
-  to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 /* Comunidade (Zerox): elastic suave e centrado, sem piscar exagerado. */
 .page-slime-soft {
   transform-origin: 50% 50%;
-  animation: page-slime-soft .34s cubic-bezier(.22, 1, .36, 1) both;
+  animation: page-slime-soft .24s cubic-bezier(.22, 1, .36, 1) both;
 }
 @keyframes page-slime-soft {
-  from { opacity: .88; transform: translate3d(0, 5px, 0) scale3d(1.004, .994, 1); }
-  to { opacity: 1; transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
   .page-slime-in, .page-slime-soft { animation: none; }
@@ -878,31 +966,36 @@ html[data-doc-hidden] .animate-spin { animation-play-state: paused !important; }
 }
 .sar-camera-aura {
   position: absolute;
-  inset: -10px;
-  border-radius: 48px;
-  overflow: hidden;
+  inset: -44px;
+  border-radius: 999px;
+  overflow: visible;
   pointer-events: none;
   z-index: 0;
-  filter: blur(20px) saturate(1.25);
-  -webkit-filter: blur(20px) saturate(1.25);
+  filter: blur(26px) saturate(1.18);
+  -webkit-filter: blur(26px) saturate(1.18);
+  /* Máscara radial elíptica suave: a luz dissolve-se a 0% antes de tocar
+     nas margens laterais do ecrã — zero linha vertical a recortar o brilho. */
+  mask-image: radial-gradient(ellipse 68% 68% at 50% 50%, #000 38%, rgba(0, 0, 0, 0.52) 66%, transparent 96%);
+  -webkit-mask-image: radial-gradient(ellipse 68% 68% at 50% 50%, #000 38%, rgba(0, 0, 0, 0.52) 66%, transparent 96%);
   will-change: transform, opacity;
-  animation: sarAuraBreath 3.6s ease-in-out infinite;
+  animation: sarAuraBreath 3.8s ease-in-out infinite;
 }
 .sar-camera-aura::before {
   content: "";
   position: absolute;
-  inset: -42%;
+  inset: 4%;
+  border-radius: 999px;
   background: conic-gradient(
     from 0deg,
-    rgba(52, 211, 153, 0.78),
-    rgba(56, 189, 248, 0.72),
-    rgba(129, 140, 248, 0.58),
-    rgba(192, 132, 252, 0.48),
-    rgba(251, 191, 36, 0.42),
-    rgba(74, 222, 128, 0.76),
-    rgba(52, 211, 153, 0.78)
+    rgba(52, 211, 153, 0.62),
+    rgba(56, 189, 248, 0.56),
+    rgba(129, 140, 248, 0.44),
+    rgba(192, 132, 252, 0.36),
+    rgba(251, 191, 36, 0.32),
+    rgba(74, 222, 128, 0.58),
+    rgba(52, 211, 153, 0.62)
   );
-  animation: sarAuraRotate 7.5s linear infinite;
+  animation: sarAuraRotate 8s linear infinite;
   will-change: transform;
 }
 .sar-camera-aura-rim {
@@ -913,7 +1006,7 @@ html[data-doc-hidden] .animate-spin { animation-play-state: paused !important; }
   pointer-events: none;
   z-index: 0;
   padding: 2px;
-  opacity: 0.92;
+  opacity: 0.85;
   will-change: opacity;
 }
 .sar-camera-aura-rim::before {
@@ -922,15 +1015,15 @@ html[data-doc-hidden] .animate-spin { animation-play-state: paused !important; }
   inset: -50%;
   background: conic-gradient(
     from 0deg,
-    rgba(110, 231, 183, 0.95),
-    rgba(125, 211, 252, 0.92),
-    rgba(196, 181, 253, 0.8),
-    rgba(249, 168, 212, 0.7),
-    rgba(253, 230, 138, 0.72),
-    rgba(134, 239, 172, 0.95),
-    rgba(110, 231, 183, 0.95)
+    rgba(110, 231, 183, 0.9),
+    rgba(125, 211, 252, 0.86),
+    rgba(196, 181, 253, 0.74),
+    rgba(249, 168, 212, 0.64),
+    rgba(253, 230, 138, 0.66),
+    rgba(134, 239, 172, 0.9),
+    rgba(110, 231, 183, 0.9)
   );
-  animation: sarAuraRotate 7.5s linear infinite;
+  animation: sarAuraRotate 8s linear infinite;
   will-change: transform;
 }
 @media (prefers-reduced-motion: reduce) {

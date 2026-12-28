@@ -140,7 +140,7 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
           },
           sound: "default",
           smallIcon: "ic_stat_droplet",
-          iconColor: "#10b981",
+          iconColor: "#aeff00",
         };
       });
 
@@ -222,7 +222,7 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
               schedule: { at: new Date(Date.now() + 3000) },
               sound: "default",
               smallIcon: "ic_stat_droplet",
-              iconColor: "#10b981",
+              iconColor: "#aeff00",
             },
           ],
         });
@@ -285,7 +285,7 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
             {t("waterReminder.title")}
           </div>
         </div>
-        <Switch label="" color="#2E4A3B" checked={active} onChange={setActive} />
+        <Switch label="" color="#2f4a00" checked={active} onChange={setActive} />
       </div>
 
       <AnimatePresence>
@@ -379,7 +379,7 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
               <GlassButton
                 material="tinted"
                 onClick={handleAddTime}
-                className="shrink-0 bg-primary text-sm text-white"
+                className="shrink-0 bg-primary text-sm text-[#0e1600]"
               >
                 <Plus className="size-4" /> {t("waterReminder.addTime")}
               </GlassButton>

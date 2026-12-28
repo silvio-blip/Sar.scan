@@ -1,4 +1,8 @@
-import { supabaseAdmin } from "../integrations/supabase/client.server.js";
+import {
+  supabaseAdmin,
+  createSupabaseUserClient,
+  hasServiceRoleKey,
+} from "../integrations/supabase/client.server.js";
 import nodemailer from "nodemailer";
 import { randomInt, createHash, timingSafeEqual } from "crypto";
 
@@ -11,11 +15,13 @@ loadEnv();
 
 type Body = Record<string, unknown> | undefined;
 
-function getAdminSafe() {
+function getAdminSafe(accessToken?: string) {
   try {
-    return supabaseAdmin;
+    if (hasServiceRoleKey()) return supabaseAdmin;
+    if (accessToken) return createSupabaseUserClient(accessToken);
+    return null;
   } catch (e) {
-    console.error("[Edge] Supabase admin client not available:", e);
+    console.error("[Edge] Supabase client not available:", e);
     return null;
   }
 }
@@ -271,21 +277,21 @@ async function handleSearchFoodAi(body: Body) {
   return { alimentos };
 }
 
-async function handleNutritionChat(body: Body) {
+async function handleNutritionChat(body: Body, accessToken?: string) {
   const message = String(body?.message ?? "").trim();
   const userId = body?.user_id ? String(body.user_id) : null;
   if (!message) return { reply: "" };
 
   let userProfile: any = null;
   let chatHistory: any[] = [];
-  const admin = getAdminSafe();
+  const admin = getAdminSafe(accessToken);
 
   let usageData: any = null;
   if (userId) {
     // Uma só ronda à BD em paralelo (antes: status → usage → perfil →
     // histórico em sequência). Limites/planos exatamente os mesmos.
     const [status, usageRes, profRes, histRes] = await Promise.all([
-      getUserStatus(userId),
+      getUserStatus(userId, accessToken),
       admin
         ? (admin as any)
             .from("chat_usage")
@@ -458,8 +464,12 @@ DIRETRIZES DE ESCOPO ABSOLUTAS (OBRIGATÓRIO):
       ),
     ]);
     for (const r of results) {
-      if (r.status === "rejected") console.error("chat persist failed", r.reason);
-      else if (r.value?.error) console.error("chat persist failed", r.value.error);
+      if (r.status === "rejected") {
+        const msg = r.reason instanceof Error ? r.reason.message : String(r.reason);
+        console.warn("[Nutrition Chat] persist failed:", msg);
+      } else if (r.value?.error) {
+        console.warn("[Nutrition Chat] persist failed:", r.value.error?.message || String(r.value.error));
+      }
     }
   }
   return { reply };
@@ -517,8 +527,8 @@ async function handleScanFood(body: Body) {
   return { ok: true, itens, total };
 }
 
-export async function getUserStatus(userId: string) {
-  const admin = getAdminSafe();
+export async function getUserStatus(userId: string, accessToken?: string) {
+  const admin = getAdminSafe(accessToken);
   if (!admin) return null;
 
   const [{ data: sub }, { data: roles }, { data: profile }] = await Promise.all([
@@ -618,13 +628,13 @@ export async function getUserStatus(userId: string) {
   return { ...finalSub, isAdmin };
 }
 
-export async function checkEligibility(userId: string) {
-  const admin = getAdminSafe();
+export async function checkEligibility(userId: string, accessToken?: string) {
+  const admin = getAdminSafe(accessToken);
   if (!admin) throw new Error("Erro de conexão com o banco");
 
   const today = new Date().toISOString().split("T")[0];
   const [status, { data: usage }] = await Promise.all([
-    getUserStatus(userId),
+    getUserStatus(userId, accessToken),
     (admin as any)
       .from("scan_usage")
       .select("bonus")
@@ -661,10 +671,12 @@ export async function deductScan(
     scans_credits?: number;
     bonus?: number;
   },
+  accessToken?: string,
 ) {
   if (eligibility.type === "admin" || eligibility.val < 0) return; // Admin não deduz nada
 
-  const admin = getAdminSafe();
+  const admin = getAdminSafe(accessToken);
+  if (!admin) return;
   const today = new Date().toISOString().split("T")[0];
 
   const bonus = eligibility.bonus ?? 0;
@@ -719,8 +731,13 @@ export async function deductScan(
   }
 }
 
-export async function invokeEdgeInternal(data: { name: string; body?: Body }) {
+export async function invokeEdgeInternal(data: {
+  name: string;
+  body?: Body;
+  accessToken?: string;
+}) {
   const userId = data.body?.user_id ? String(data.body.user_id) : null;
+  const accessToken = data.accessToken;
   const isPopularSearch = data.name === "search-food-ai" && data.body?.mode === "popular";
 
   try {
@@ -748,11 +765,11 @@ export async function invokeEdgeInternal(data: { name: string; body?: Body }) {
         if (!userId) throw new Error("Usuário não identificado");
 
         // Verifica se pode usar IA (deduz crédito ou incrementa contador diário)
-        const eligibility = await checkEligibility(userId);
+        const eligibility = await checkEligibility(userId, accessToken);
         const result = await handleSearchFoodAi(data.body);
         // Se a busca retornar resultados (não for popular/vazia), deduzimos
         if (result && Array.isArray(result.alimentos) && result.alimentos.length > 0) {
-          await deductScan(userId, eligibility);
+          await deductScan(userId, eligibility, accessToken);
         }
         return result;
       }
@@ -760,7 +777,7 @@ export async function invokeEdgeInternal(data: { name: string; body?: Body }) {
         const msgId = String(data.body?.msg_id ?? "");
         const status = String(data.body?.status ?? "");
         if (!msgId || !status) throw new Error("Parâmetros incompletos");
-        const admin = getAdminSafe();
+        const admin = getAdminSafe(accessToken);
         if (!admin) throw new Error("Admin client unavailable");
 
         const { data: msg } = await (admin as any)
@@ -787,14 +804,14 @@ export async function invokeEdgeInternal(data: { name: string; body?: Body }) {
         return { success: true };
       }
       case "nutrition-chat":
-        return await handleNutritionChat(data.body);
+        return await handleNutritionChat(data.body, accessToken);
       case "scan-food": {
         if (!userId) throw new Error("Usuário não identificado");
         // Verifica se pode escanear
-        const eligibility = await checkEligibility(userId);
+        const eligibility = await checkEligibility(userId, accessToken);
         const result = await handleScanFood(data.body);
         if (result.ok) {
-          await deductScan(userId, eligibility);
+          await deductScan(userId, eligibility, accessToken);
         }
         return result;
       }

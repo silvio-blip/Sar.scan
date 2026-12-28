@@ -210,11 +210,15 @@ REGRA ABSOLUTA: Caso qualquer mão humana apareça na foto (segurando o prato, t
 `;
     }
 
-    const promptText = `Analisa esta imagem de comida no contexto do perfil e objetivos do utilizador.
+    const promptText = `Analisa cuidadosamente esta imagem de comida no contexto do perfil e objetivos do utilizador.
 ${userProfileContext}
 ${handCalibrationInstruction}
 
-IMPORTANTE: Se a imagem NÃO contiver alimentos ou refeições visíveis (por exemplo, se for apenas uma pessoa, vestuário/calças, o chão, teto, objetos aleatórios, paisagens, ou uma imagem preta/ilegível), você DEVE obrigatoriamente retornar a lista de "itens" totalmente vazia: "itens": []. Nunca crie itens fictícios para indicar a ausência de comida (como "Nenhum alimento visível", "Sem alimentos" ou similares). No "feedback_meta", explique de forma amigável em português (PT) que nenhum alimento foi detectado na imagem e peça para enviar uma foto clara da refeição.
+REGRAS DE PRECISÃO ABSOLUTA:
+1. Identifica cada alimento, bebida ou acompanhamento REALMENTE visível na imagem com nome específico em português. Nunca inventes itens invisíveis nem genéricos como "Comida" ou "Refeição".
+2. Estima porções realistas em gramas ou unidades e calcula calorias e macros coerentes com a quantidade (1g proteína ≈ 4 kcal, 1g carb ≈ 4 kcal, 1g gordura ≈ 9 kcal).
+3. Se houver comida visível — mesmo parcial, simples ou em iluminação média — lista todos os alimentos identificados e NÃO digas que não há alimento.
+4. SOMENTE se a imagem NÃO contiver nenhum alimento ou bebida visível, retorna obrigatoriamente "itens": []. Nunca cries itens placeholder como "Nenhum alimento", "Sem alimentos", "Não detectado" ou similares.
 
 Retorna UM OBJETO JSON ESTRITAMENTE, sem texto extra, markdown ou explicações fora do JSON.
 O formato deve ser exatamente:
@@ -230,37 +234,56 @@ O formato deve ser exatamente:
     }
   ],
   "calibrado_por_mao": boolean,
-  "feedback_meta": "string breve, direta e encorajadora em português (PT) explicando ao utilizador como este alimento impacta a sua meta específica (seja perder gordura, manter ou ganhar massa), indicando se o aproxima ou afasta da meta, balanço calórico/nutricional e uma recomendação prática."
+  "feedback_meta": "string breve, direta e encorajadora em português (PT) explicando ao utilizador como este alimento impacta a sua meta específica (perder gordura, manter ou ganhar massa), balanço calórico/nutricional e uma recomendação prática."
 }`;
 
     const { text: textoIA, provider: modelUsed } = await visionJsonCall({ prompt: promptText, mimeType, data: base64Data, maxTokens: 1024 });
 
     console.log(`[Queue executeFoodScan] Sucesso com modelo ${modelUsed}`);
-    const textoFinal = textoIA || "";
+    let textoFinal = textoIA || "";
 
     let hasFoods = false;
     try {
       const cleanJson = textoFinal.replace(/```json\n?|\n?```/g, "").trim();
-      const parsed = JSON.parse(cleanJson);
-      const list = parsed?.itens || parsed?.items || [];
-      const realFoods = list.filter((item: any) => {
-        if (!item || !item.nome) return false;
-        const name = String(item.nome).toLowerCase();
-        return !(
-          name.includes("nenhum") ||
-          name.includes("não detectado") ||
-          name.includes("nao detectado") ||
-          name.includes("no food") ||
-          name.includes("not detected") ||
-          name.includes("sem alimento") ||
-          name.includes("invisível") ||
-          name.includes("invisivel") ||
-          name.includes("ausência") ||
-          name.includes("ausencia")
-        );
-      });
-      if (Array.isArray(realFoods) && realFoods.length > 0) {
+      const jsonMatch = cleanJson.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleanJson);
+      const list = Array.isArray(parsed?.itens)
+        ? parsed.itens
+        : Array.isArray(parsed?.items)
+          ? parsed.items
+          : [];
+      const invalidPattern =
+        /^(nenhum|nada|vazio|desconhecido|alimento|comida|refei[çc][ãa]o|item|n\/a|none|unknown|food|meal)$|não detectad|nao detectad|no food|not detected|sem alimento|invis[íi]vel|aus[êe]ncia|aucun aliment|introuvable|indefinido|ileg[íi]vel|placeholder/i;
+      const realFoods = list
+        .filter((item: any) => {
+          if (!item || typeof item.nome !== "string") return false;
+          const name = item.nome.trim();
+          if (name.length < 2 || invalidPattern.test(name)) return false;
+          const cal = Number(item.cal);
+          return Number.isFinite(cal) && cal >= 0 && cal <= 6000;
+        })
+        .map((item: any) => ({
+          ...item,
+          nome: String(item.nome).trim(),
+          quantidade: String(item.quantidade || "1 porção").trim(),
+          cal: Math.max(0, Math.round(Number(item.cal))),
+          carb: Math.max(0, Math.round(Number(item.carb) * 10) / 10),
+          prot: Math.max(0, Math.round(Number(item.prot) * 10) / 10),
+          gord: Math.max(0, Math.round(Number(item.gord) * 10) / 10),
+        }));
+      if (realFoods.length > 0) {
         hasFoods = true;
+        parsed.itens = realFoods;
+        delete parsed.items;
+        if (
+          typeof parsed.feedback_meta === "string" &&
+          /nenhum alimento|não foi detectado|nao foi detectado|no food|not detected|aucun aliment|não há comida|sem alimento/i.test(
+            parsed.feedback_meta,
+          )
+        ) {
+          parsed.feedback_meta = `Detectei ${realFoods.map((i: any) => i.nome).join(", ")}. Ajusta as porções se necessário.`;
+        }
+        textoFinal = JSON.stringify(parsed);
       }
     } catch (e) {
       console.warn("[Queue] JSON parse warn:", e);

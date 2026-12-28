@@ -4,14 +4,11 @@ import { getAiKey } from "./ai-keys.server.js";
 
 loadEnv();
 
-// Prioridade de modelos ordenada por eficiência máxima de cota (Free Tier) e robustez
+// Prioridade de modelos ativos e econômicos (evita modelos descontinuados como 1.5/2.0).
 export const FREE_TIER_OPTIMAL_MODELS = [
+  "gemini-helium",
+  "gemini-3.5-flash-lite",
   "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-1.5-flash",
-  "gemini-3.1-flash-lite",
-  "gemini-3.8-flash",
-  "gemini-flash-latest",
 ] as const;
 
 // Registro em memória de modelos descontinuados ou temporariamente em cooldown
@@ -40,6 +37,22 @@ function cleanApiKey(val: string | undefined | null): string | null {
   return cleaned;
 }
 
+export function isGeminiAuthError(err: unknown): boolean {
+  const errMsg = String((err as any)?.message || err || "");
+  const status = (err as any)?.status;
+  return (
+    status === 401 ||
+    status === 403 ||
+    errMsg.includes("401") ||
+    errMsg.includes("403") ||
+    errMsg.includes("UNAUTHENTICATED") ||
+    errMsg.includes("ACCESS_TOKEN_TYPE_UNSUPPORTED") ||
+    errMsg.includes("API_KEY_INVALID") ||
+    errMsg.includes("API key not valid") ||
+    errMsg.includes("PERMISSION_DENIED")
+  );
+}
+
 export async function getCleanGeminiApiKey(): Promise<string> {
   // Segredo da tabela privada (service-role) ou ambiente do servidor.
   const apiKey = cleanApiKey(await getAiKey("GEMINI_API_KEY"));
@@ -54,7 +67,6 @@ export async function getCleanGeminiApiKey(): Promise<string> {
 
 export function getOptimalGeminiModels(): string[] {
   const now = Date.now();
-  // Filtra modelos marcados como descontinuados ou em cooldown por excesso de cota momentâneo
   const available = FREE_TIER_OPTIMAL_MODELS.filter((model) => {
     if (deprecatedOrUnavailableModels.has(model)) return false;
     const cooldownUntil = modelCooldowns.get(model);
@@ -62,7 +74,6 @@ export function getOptimalGeminiModels(): string[] {
     return true;
   });
 
-  // Se todos estiverem temporariamente bloqueados, limpa o cooldown e tenta todos
   if (available.length === 0) {
     modelCooldowns.clear();
     return [...FREE_TIER_OPTIMAL_MODELS];
@@ -80,10 +91,66 @@ export interface SmartGeminiCallParams {
   temperature?: number;
 }
 
+function normalizeInteractionInput(contents: GenerateContentParameters["contents"]): unknown {
+  if (typeof contents === "string") return contents;
+  if (!Array.isArray(contents)) return contents;
+
+  // Turno único do utilizador -> array simples de blocos de conteúdo
+  if (contents.length === 1) {
+    const only: any = contents[0];
+    if (typeof only === "string") return only;
+    const parts = Array.isArray(only?.parts) ? only.parts : [];
+    if (parts.length > 0) {
+      return parts.flatMap((p: any) => {
+        if (typeof p === "string") return [{ type: "text", text: p }];
+        if (p?.text) return [{ type: "text", text: String(p.text) }];
+        if (p?.inlineData?.data) {
+          return [
+            {
+              type: "image",
+              mime_type: String(p.inlineData.mimeType || "image/jpeg"),
+              data: String(p.inlineData.data),
+            },
+          ];
+        }
+        return [];
+      });
+    }
+  }
+
+  // Histórico multi-turno -> steps tipados para Interactions API
+  const steps: any[] = [];
+  for (const item of contents as any[]) {
+    if (typeof item === "string") {
+      steps.push({ type: "user_input", content: [{ type: "text", text: item }] });
+      continue;
+    }
+    const role = item?.role === "model" || item?.role === "assistant" ? "model_output" : "user_input";
+    const blocks = (Array.isArray(item?.parts) ? item.parts : []).flatMap((p: any) => {
+      if (typeof p === "string") return [{ type: "text", text: p }];
+      if (p?.text) return [{ type: "text", text: String(p.text) }];
+      if (p?.inlineData?.data) {
+        return [
+          {
+            type: "image",
+            mime_type: String(p.inlineData.mimeType || "image/jpeg"),
+            data: String(p.inlineData.data),
+          },
+        ];
+      }
+      return [];
+    });
+    if (blocks.length > 0) {
+      steps.push({ type: role, content: blocks });
+    }
+  }
+  return steps;
+}
+
 /**
- * Executa uma chamada à API do Gemini com o modelo mais econômico em cota
- * e realiza failover inteligente automático em caso de descontinuação (404),
- * estouro de rate limit (429) ou instabilidade (503).
+ * Executa uma chamada à API do Gemini via Interactions API com failover automático
+ * em caso de descontinuação (404) ou cota momentânea (429), e falha rápida em
+ * erros de autenticação/chave (401/403) para evitar chamadas repetidas.
  */
 export async function generateContentWithOptimalModel(
   params: SmartGeminiCallParams,
@@ -103,29 +170,52 @@ export async function generateContentWithOptimalModel(
     ? [preferredModel, ...getOptimalGeminiModels().filter((m) => m !== preferredModel)]
     : getOptimalGeminiModels();
 
+  const input = normalizeInteractionInput(params.contents);
+  const responseFormat =
+    params.responseMimeType === "application/json"
+      ? {
+          type: "text" as const,
+          mime_type: "application/json" as const,
+          ...(params.responseSchema ? { schema: params.responseSchema as any } : {}),
+        }
+      : undefined;
+
   let lastError: any = null;
 
   for (const model of modelsList) {
     try {
-      console.log(`[Gemini Smart Client] Testando requisição com o modelo econômico: ${model}`);
+      console.log(`[Gemini Smart Client] Testando requisição com o modelo: ${model}`);
 
-      const response = await ai.models.generateContent({
+      const interaction = await (ai.interactions as any).create({
         model,
-        contents: params.contents,
-        config: {
-          maxOutputTokens: params.maxOutputTokens ?? 1500,
-          temperature: params.temperature ?? 0.2,
-          ...(params.systemInstruction ? { systemInstruction: params.systemInstruction } : {}),
-          ...(params.responseMimeType ? { responseMimeType: params.responseMimeType } : {}),
-          ...(params.responseSchema ? { responseSchema: params.responseSchema as any } : {}),
-        },
+        input,
+        store: false,
+        ...(params.systemInstruction ? { system_instruction: params.systemInstruction } : {}),
+        ...(responseFormat ? { response_format: responseFormat } : {}),
       });
 
+      const text = interaction?.output_text ?? "";
+      if (!text) {
+        throw new Error("Resposta vazia do modelo Gemini.");
+      }
+
       console.log(`[Gemini Smart Client] Sucesso com o modelo: ${model}`);
-      return { response, modelUsed: model };
+      return { response: { text }, modelUsed: model };
     } catch (err: any) {
       lastError = err;
       const errMsg = String(err?.message || err);
+
+      // Erro de chave/autenticação é global: aborta o ciclo imediatamente
+      // em vez de repetir a chamada em todos os modelos.
+      if (isGeminiAuthError(err)) {
+        console.warn(
+          `[Gemini Smart Client] Falha de autenticação na chave GEMINI_API_KEY (401/403). Abortando tentativas nos restantes modelos.`,
+        );
+        throw new Error(
+          "API_KEY_INVALID: A chave GEMINI_API_KEY não é válida ou não está configurada corretamente no servidor.",
+        );
+      }
+
       const isDeprecated =
         errMsg.includes("404") ||
         errMsg.includes("no longer available") ||
@@ -139,16 +229,16 @@ export async function generateContentWithOptimalModel(
 
       if (isDeprecated) {
         console.warn(
-          `[Gemini Smart Client] ⚠️ Modelo ${model} foi descontinuado pelo Google. Desativando e pulando para o próximo modelo da cadeia...`,
+          `[Gemini Smart Client] Modelo ${model} indisponível (404). Desativando e pulando para o próximo...`,
         );
         deprecatedOrUnavailableModels.add(model);
       } else if (isQuotaExceeded) {
         console.warn(
-          `[Gemini Smart Client] ⏳ Cota temporária atingida no modelo ${model}. Aplicando cooldown de 60s e utilizando o próximo modelo...`,
+          `[Gemini Smart Client] Cota atingida no modelo ${model}. Aplicando cooldown de 60s...`,
         );
         modelCooldowns.set(model, Date.now() + 60 * 1000);
       } else {
-        console.warn(`[Gemini Smart Client] Erro com o modelo ${model}:`, errMsg);
+        console.warn(`[Gemini Smart Client] Erro com o modelo ${model}:`, errMsg.slice(0, 220));
       }
     }
   }

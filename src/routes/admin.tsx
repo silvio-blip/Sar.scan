@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { motion, AnimatePresence } from "motion/react";
+import { useTranslation } from "@/lib/strings";
 
 export const Route = createFileRoute("/admin")({ component: AdminPage });
 
@@ -38,6 +39,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 function AdminPage() {
   const { user, isAdmin, loading } = useAuth();
+  const { t, formatNumber } = useTranslation();
   const qc = useQueryClient();
   const [q, setQ] = useState("");
   const [rewardFor, setRewardFor] = useState<{ id: string; nome: string } | null>(null);
@@ -93,9 +95,9 @@ function AdminPage() {
       const { error } = await supabase.from("app_settings").upsert(rows, { onConflict: "key" });
       if (error) throw error;
       qc.invalidateQueries({ queryKey: ["admin_campaign_settings"] });
-      toast.success("Configurações da campanha salvas com sucesso!");
+      toast.success(t("adminExtras.savedSettings"));
     } catch (e: any) {
-      toast.error("Erro ao salvar configurações: " + e.message);
+      toast.error(t("adminExtras.errorSettings", { msg: e.message }));
     } finally {
       setSavingSettings(false);
     }
@@ -112,21 +114,23 @@ function AdminPage() {
       const ids = (profiles ?? []).map((p) => p.id);
       if (ids.length === 0) return [];
       const [{ data: subs }, { data: usage }] = await Promise.all([
-        supabase.from("subscriptions").select("user_id, status").in("user_id", ids),
+        supabase.from("subscriptions").select("user_id, status, scans_credits").in("user_id", ids),
         supabase
           .from("scan_usage")
           .select("user_id, count, bonus")
           .in("user_id", ids)
           .eq("data", today()),
       ]);
-      return (profiles ?? []).map((p) => ({
-        ...p,
-        premium:
-          subs?.find((s) => s.user_id === p.id)?.status === "active" ||
-          subs?.find((s) => s.user_id === p.id)?.status === "trialing",
-        scans: usage?.find((u) => u.user_id === p.id)?.count ?? 0,
-        bonus: usage?.find((u) => u.user_id === p.id)?.bonus ?? 0,
-      }));
+      return (profiles ?? []).map((p) => {
+        const sub = subs?.find((s) => s.user_id === p.id);
+        return {
+          ...p,
+          premium: sub?.status === "active" || sub?.status === "trialing",
+          credits: sub?.scans_credits ?? 0,
+          scans: usage?.find((u) => u.user_id === p.id)?.count ?? 0,
+          bonus: usage?.find((u) => u.user_id === p.id)?.bonus ?? 0,
+        };
+      });
     },
   });
 
@@ -139,7 +143,7 @@ function AdminPage() {
       <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6">
         <Loader2 className="size-10 animate-spin text-primary" />
         <p className="text-xs text-muted-foreground mt-3 font-semibold uppercase tracking-wider">
-          Verificando credenciais...
+          {t("adminExtras.checking")}
         </p>
       </div>
     );
@@ -147,7 +151,7 @@ function AdminPage() {
   if (!user || !isAdmin) return <Navigate to="/" />;
 
   const togglePremium = async (uid: string, on: boolean) => {
-    await supabase.from("subscriptions").upsert(
+    const { error } = await supabase.from("subscriptions").upsert(
       {
         user_id: uid,
         status: on ? "active" : "free",
@@ -157,32 +161,58 @@ function AdminPage() {
       },
       { onConflict: "user_id" },
     );
+    if (error) {
+      toast.error(error.message || t("common.error"));
+      return;
+    }
     qc.invalidateQueries({ queryKey: ["admin_users"] });
-    toast.success(on ? "Premium ativado (Mensal + IA)" : "Premium removido");
+    toast.success(on ? t("adminExtras.premiumOn") : t("adminExtras.premiumOff"));
   };
 
   const addBonus = async (uid: string, n: number) => {
-    const { data: existing } = await supabase
-      .from("scan_usage")
-      .select("bonus, count")
-      .eq("user_id", uid)
-      .eq("data", today())
-      .maybeSingle();
-    await supabase.from("scan_usage").upsert(
-      {
-        user_id: uid,
-        data: today(),
-        count: existing?.count ?? 0,
-        bonus: (existing?.bonus ?? 0) + n,
-      },
-      { onConflict: "user_id,data" },
-    );
-    toast.success(n > 0 ? `+${n} scans creditados` : `${n} scans removidos`);
-    qc.invalidateQueries({ queryKey: ["admin_users"] });
+    try {
+      const { data: existingSub, error: readErr } = await supabase
+        .from("subscriptions")
+        .select("user_id, status, scans_credits, plan, ai_agent_enabled")
+        .eq("user_id", uid)
+        .maybeSingle();
+      if (readErr) throw readErr;
+
+      const currentCredits = Number(existingSub?.scans_credits ?? 0);
+      const nextCredits = Math.max(0, currentCredits + n);
+
+      if (existingSub) {
+        const { error: updateErr } = await supabase
+          .from("subscriptions")
+          .update({ scans_credits: nextCredits })
+          .eq("user_id", uid);
+        if (updateErr) throw updateErr;
+      } else {
+        const { error: insertErr } = await supabase.from("subscriptions").insert({
+          user_id: uid,
+          status: "free",
+          scans_credits: nextCredits,
+        });
+        if (insertErr) throw insertErr;
+      }
+
+      toast.success(
+        n > 0
+          ? t("adminExtras.scansAdded", { n: formatNumber(n) })
+          : t("adminExtras.scansRemoved", { n: formatNumber(n) }),
+      );
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["admin_users"] }),
+        qc.invalidateQueries({ queryKey: ["scan_usage"] }),
+      ]);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : t("common.error");
+      toast.error(msg);
+    }
   };
 
   const openReward = (u: { id: string; nome?: string | null; email?: string | null }) => {
-    setRewardFor({ id: u.id, nome: u.nome ?? u.email ?? "Usuário" });
+    setRewardFor({ id: u.id, nome: u.nome ?? u.email ?? t("adminExtras.userFallback") });
     setRTitulo("");
     setRDesc("");
     setRBonus(0);
@@ -190,25 +220,26 @@ function AdminPage() {
 
   const submitReward = async () => {
     if (!rewardFor || !rTitulo.trim()) {
-      toast.error("Por favor, informe um título para a recompensa");
+      toast.error(t("adminExtras.rewardTitleReq"));
       return;
     }
     setRSending(true);
     try {
-      await supabase.from("rewards").insert({
+      const { error } = await supabase.from("rewards").insert({
         user_id: rewardFor.id,
         titulo: rTitulo.trim(),
         descricao: rDesc.trim(),
-        bonus_scans: rBonus,
+        bonus_scans: Math.max(0, Math.round(rBonus)),
       });
+      if (error) throw error;
       toast.success(
         rBonus > 0
-          ? `Recompensa enviada! O usuário receberá +${rBonus} scans ao reivindicar.`
-          : "Recompensa enviada",
+          ? t("adminExtras.rewardSentBonus", { n: formatNumber(rBonus) })
+          : t("adminExtras.rewardSent"),
       );
       setRewardFor(null);
     } catch (e: any) {
-      toast.error(e?.message ?? "Erro ao enviar recompensa");
+      toast.error(e?.message ?? t("adminExtras.rewardError"));
     } finally {
       setRSending(false);
     }
@@ -222,10 +253,11 @@ function AdminPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground pb-20">
-      {/* Premium Sticky Header */}
-      <header className="bg-card/90 border-b border-border/50 sticky top-0 z-50 px-5 py-4 flex items-center gap-4 shadow-sm">
+      {/* Edge-to-edge Sticky Header below nav bar */}
+      <header className="bg-background/95 backdrop-blur-md border-b border-border/50 sticky top-0 z-30 px-5 sm:px-6 lg:px-8 py-4 pt-[max(1rem,var(--safe-top,env(safe-area-inset-top,0px)))] flex items-center gap-4 shadow-sm">
         <Link
           to="/perfil"
+          aria-label={t("common.back")}
           className="size-10 rounded-full bg-secondary hover:bg-muted flex items-center justify-center transition-colors shrink-0"
         >
           <ArrowLeft className="size-5 text-primary stroke-[2.5]" />
@@ -236,48 +268,48 @@ function AdminPage() {
           </div>
           <div>
             <h1 className="text-base font-display font-black tracking-tight text-primary leading-none">
-              Painel Admin
+              {t("admin.title")}
             </h1>
             <span className="text-[9px] tracking-[0.2em] uppercase text-muted-foreground/85 font-black">
-              Controle Geral
+              {t("admin.subtitle")}
             </span>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto max-w-[480px] px-4 py-6 space-y-6">
+      <div className="sar-grid-8 py-6 gap-y-6">
         {/* Statistics Widgets */}
-        <div className="grid grid-cols-3 gap-3">
+        <div className="col-span-8 grid grid-cols-3 gap-3">
           <Card className="bg-card rounded-[24px] p-3.5 text-center border border-border/40 shadow-sm relative overflow-hidden">
             <div className="absolute top-0 left-0 w-full h-1 bg-primary/30" />
             <Users className="size-4.5 mx-auto text-primary mb-1.5" />
-            <div className="text-xl font-display font-black text-foreground">{totalUsers}</div>
+            <div className="text-xl font-display font-black text-foreground">{formatNumber(totalUsers)}</div>
             <div className="text-[9px] text-muted-foreground font-black uppercase tracking-wider mt-0.5">
-              Usuários
+              {t("admin.users")}
             </div>
           </Card>
 
           <Card className="bg-card rounded-[24px] p-3.5 text-center border border-border/40 shadow-sm relative overflow-hidden">
             <div className="absolute top-0 left-0 w-full h-1 bg-accent" />
             <Crown className="size-4.5 mx-auto text-accent mb-1.5" />
-            <div className="text-xl font-display font-black text-foreground">{totalPremium}</div>
+            <div className="text-xl font-display font-black text-foreground">{formatNumber(totalPremium)}</div>
             <div className="text-[9px] text-muted-foreground font-black uppercase tracking-wider mt-0.5">
-              Premium
+              {t("admin.premium")}
             </div>
           </Card>
 
           <Card className="bg-card rounded-[24px] p-3.5 text-center border border-border/40 shadow-sm relative overflow-hidden">
             <div className="absolute top-0 left-0 w-full h-1 bg-water/40" />
             <Activity className="size-4.5 mx-auto text-water mb-1.5" />
-            <div className="text-xl font-display font-black text-foreground">{totalScansToday}</div>
+            <div className="text-xl font-display font-black text-foreground">{formatNumber(totalScansToday)}</div>
             <div className="text-[9px] text-muted-foreground font-black uppercase tracking-wider mt-0.5">
-              Scans Hoje
+              {t("admin.scansToday")}
             </div>
           </Card>
         </div>
 
         {/* Campaign Settings Dashboard */}
-        <Card className="bg-card rounded-[28px] p-6 space-y-5 border border-border/45 shadow-sm relative overflow-hidden">
+        <Card className="col-span-8 bg-card rounded-[28px] p-6 space-y-5 border border-border/45 shadow-sm relative overflow-hidden">
           <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-primary via-emerald-400 to-accent" />
 
           <div className="flex items-center gap-2.5">
@@ -286,10 +318,10 @@ function AdminPage() {
             </div>
             <div>
               <h2 className="text-sm font-display font-black text-foreground uppercase tracking-wider">
-                Campanha de Boas-Vindas
+                {t("adminExtras.welcomeCampaign")}
               </h2>
               <p className="text-[10px] text-muted-foreground font-semibold">
-                Ofereça bônus de scans e acesso ao Chatbot IA para novos utilizadores
+                {t("adminExtras.welcomeCampaignDesc")}
               </p>
             </div>
           </div>
@@ -298,9 +330,9 @@ function AdminPage() {
             {/* Enabled Switch */}
             <div className="flex items-center justify-between bg-secondary/30 p-3 rounded-2xl border border-border/30">
               <div className="space-y-0.5">
-                <span className="text-xs font-black text-foreground">Campanha Ativa</span>
+                <span className="text-xs font-black text-foreground">{t("adminExtras.campaignActive")}</span>
                 <p className="text-[9px] text-muted-foreground font-semibold leading-none">
-                  Ativar bônus para registos novos
+                  {t("adminExtras.campaignActiveDesc")}
                 </p>
               </div>
               <Switch checked={campEnabled} onCheckedChange={setCampEnabled} />
@@ -309,7 +341,7 @@ function AdminPage() {
             {/* Start Date */}
             <div className="space-y-1.5">
               <Label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-1">
-                Data de Início da Campanha
+                {t("adminExtras.startDate")}
               </Label>
               <Input
                 type="datetime-local"
@@ -322,7 +354,7 @@ function AdminPage() {
             {/* End Date */}
             <div className="space-y-1.5">
               <Label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-1">
-                Data de Fim da Campanha
+                {t("adminExtras.endDate")}
               </Label>
               <Input
                 type="datetime-local"
@@ -335,7 +367,7 @@ function AdminPage() {
             {/* Bonus Scans */}
             <div className="space-y-1.5">
               <Label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-1">
-                Scans Extra Recebidos (Além dos 3 base)
+                {t("adminExtras.bonusScans")}
               </Label>
               <Input
                 type="number"
@@ -349,7 +381,7 @@ function AdminPage() {
             {/* AI Agent Duration Days */}
             <div className="space-y-1.5">
               <Label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-1">
-                Dias de Acesso Gratuito à IA
+                {t("adminExtras.aiDays")}
               </Label>
               <Input
                 type="number"
@@ -368,25 +400,25 @@ function AdminPage() {
               {savingSettings ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (
-                "Salvar Configurações da Campanha"
+                t("adminExtras.saveCampaign")
               )}
             </Button>
           </div>
         </Card>
 
         {/* Search Panel */}
-        <Card className="bg-card rounded-[28px] p-5 space-y-3.5 border border-border/45 shadow-sm">
+        <Card className="col-span-8 bg-card rounded-[28px] p-5 space-y-3.5 border border-border/45 shadow-sm">
           <div className="flex items-center gap-2">
             <Search className="size-4 text-primary/60" />
             <span className="text-[10px] font-black uppercase tracking-widest text-primary/80">
-              Procurar utilizadores
+              {t("adminExtras.searchUsersLabel")}
             </span>
           </div>
           <div className="relative">
             <Input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Buscar por e-mail ou nome..."
+              placeholder={t("adminExtras.searchUsersPlaceholder")}
               className="h-12 pl-11 pr-4 rounded-xl bg-secondary/50 border-border/60 text-sm placeholder:text-muted-foreground/60 text-foreground font-medium focus-visible:ring-primary/25"
             />
             <div className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground/50">
@@ -396,12 +428,12 @@ function AdminPage() {
         </Card>
 
         {/* User Management List */}
-        <div className="space-y-4">
+        <div className="col-span-8 space-y-4">
           {queryLoading && (
             <div className="text-center py-8">
               <Loader2 className="size-8 animate-spin text-primary mx-auto" />
               <p className="text-xs text-muted-foreground mt-2 font-medium">
-                Buscando tabela de usuários...
+                {t("adminExtras.loadingUsers")}
               </p>
             </div>
           )}
@@ -409,7 +441,7 @@ function AdminPage() {
           {!queryLoading && filtered.length === 0 && (
             <div className="text-center py-10 bg-card rounded-[28px] border border-border/30 p-6">
               <p className="text-sm font-medium text-muted-foreground">
-                Nenhum utilizador encontrado com este termo.
+                {t("adminExtras.noUsersFound")}
               </p>
             </div>
           )}
@@ -443,18 +475,21 @@ function AdminPage() {
 
                   <div className="flex-1 min-w-0 pr-12">
                     <div className="font-bold text-sm tracking-tight truncate text-foreground leading-tight">
-                      {u.nome ?? "Sem Nome"}
+                      {u.nome ?? t("adminExtras.noName")}
                     </div>
                     <div className="text-[10px] font-semibold text-muted-foreground/80 truncate mt-0.5 font-mono">
                       {u.email}
                     </div>
-                    <div className="flex items-center gap-2 mt-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                      <span className="text-[9px] font-black uppercase tracking-wider text-[#2f4a00] bg-[#ecffbf] px-2 py-0.5 rounded-full inline-block tabular-nums">
+                        {formatNumber(u.credits + u.bonus)} scans
+                      </span>
                       <span className="text-[9px] font-black uppercase tracking-wider text-primary bg-primary/10 px-2 py-0.5 rounded-full inline-block">
-                        Hoje: {u.scans} scans
+                        {t("adminExtras.todayScans", { n: formatNumber(u.scans) })}
                       </span>
                       {u.bonus > 0 && (
                         <span className="text-[9px] font-black uppercase tracking-wider text-accent bg-accent/10 px-2 py-0.5 rounded-full inline-block">
-                          +{u.bonus} bônus
+                          {t("adminExtras.bonusTag", { n: formatNumber(u.bonus) })}
                         </span>
                       )}
                     </div>
@@ -466,7 +501,7 @@ function AdminPage() {
                   <div className="flex items-center gap-2">
                     <Crown className="size-4 text-accent" />
                     <span className="text-[10px] font-black uppercase tracking-wider text-primary">
-                      Acesso Vitalício / Manual
+                      {t("adminExtras.manualAccess")}
                     </span>
                   </div>
                   <Switch
@@ -518,7 +553,7 @@ function AdminPage() {
                     className="w-full h-11.5 mt-1 rounded-xl bg-primary text-primary-foreground hover:bg-primary/95 text-[10px] font-black uppercase tracking-wider cursor-pointer active:scale-98 flex items-center justify-center shadow-sm"
                     onClick={() => openReward(u)}
                   >
-                    <Gift className="size-3.5 mr-1.5 stroke-[2.5]" /> Enviar Recompensa Especial
+                    <Gift className="size-3.5 mr-1.5 stroke-[2.5]" /> {t("adminExtras.sendRewardSpecial")}
                   </Button>
                 </div>
               </Card>
@@ -534,10 +569,10 @@ function AdminPage() {
             <DialogContent variant="info" className="border-border/50 rounded-[32px] max-w-[92vw] sm:max-w-sm p-6 shadow-2xl">
               <DialogHeader className="text-left">
                 <DialogTitle className="flex items-center gap-2 text-primary font-display font-black text-lg">
-                  <Gift className="size-5.5 text-accent stroke-[2]" /> Enviar Recompensa
+                  <Gift className="size-5.5 text-accent stroke-[2]" /> {t("adminExtras.sendRewardTitle")}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground/85 mt-1">
-                  Enviando bônus para: <b className="text-foreground">{rewardFor.nome}</b>
+                  {t("adminExtras.sendingTo")} <b className="text-foreground">{rewardFor.nome}</b>
                 </DialogDescription>
               </DialogHeader>
 
@@ -545,12 +580,12 @@ function AdminPage() {
                 {/* Title Input */}
                 <div className="space-y-1.5">
                   <Label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-1">
-                    Título do Alerta
+                    {t("adminExtras.alertTitle")}
                   </Label>
                   <Input
                     value={rTitulo}
                     onChange={(e) => setRTitulo(e.target.value)}
-                    placeholder="Ex: Presente do Nutricionista!"
+                    placeholder={t("adminExtras.alertTitlePlaceholder")}
                     className="h-12 rounded-xl bg-secondary/40 border-border/60 text-sm font-medium focus-visible:ring-primary/20"
                   />
                 </div>
@@ -558,12 +593,12 @@ function AdminPage() {
                 {/* Description Input */}
                 <div className="space-y-1.5">
                   <Label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-1">
-                    Mensagem de Descrição
+                    {t("adminExtras.descMessage")}
                   </Label>
                   <Textarea
                     value={rDesc}
                     onChange={(e) => setRDesc(e.target.value)}
-                    placeholder="Explique o motivo do prêmio ou dê conselhos nutricionais..."
+                    placeholder={t("adminExtras.descPlaceholder")}
                     rows={3}
                     className="rounded-xl bg-secondary/40 border-border/60 text-sm font-medium focus-visible:ring-primary/20 resize-none"
                   />
@@ -572,7 +607,7 @@ function AdminPage() {
                 {/* Scan Count Input */}
                 <div className="space-y-1.5">
                   <Label className="text-[10px] font-black uppercase tracking-widest text-primary/70 ml-1">
-                    Quantidade de Scans de Bônus
+                    {t("adminExtras.bonusQty")}
                   </Label>
                   <Input
                     type="number"
@@ -595,7 +630,7 @@ function AdminPage() {
                   ) : (
                     <>
                       <Gift className="size-4.5 mr-2 stroke-[2.5]" />
-                      Confirmar Envio
+                      {t("adminExtras.confirmSend")}
                     </>
                   )}
                 </Button>
@@ -604,7 +639,7 @@ function AdminPage() {
                   className="w-full h-11 rounded-xl text-muted-foreground/60 hover:text-foreground hover:bg-secondary/40 font-black uppercase tracking-wider text-[10px] cursor-pointer"
                   onClick={() => setRewardFor(null)}
                 >
-                  Cancelar
+                  {t("adminExtras.cancel")}
                 </Button>
               </DialogFooter>
             </DialogContent>

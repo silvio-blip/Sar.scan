@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useCall } from "@/lib/CallContext";
 import { useCommunityInbox } from "@/lib/community-inbox";
 import { toast } from "@/lib/toast";
+import { useTranslation } from "@/lib/strings";
 import {
   ensureCommunityProfile,
   listSafeZones,
@@ -83,6 +84,7 @@ function loadPrivacy(): PrivacySettings {
 function ComunidadePage() {
   const { user, profile, loading, isAdmin } = useAuth();
   const { startCall } = useCall();
+  const { t } = useTranslation();
   const { seccao: tab, pessoa: pessoaParam, conversa: conversaParam } = Route.useSearch();
   const navigate = useNavigate();
   const setTab = useCallback(
@@ -102,7 +104,7 @@ function ComunidadePage() {
   const openedPessoaRef = useRef<string | null>(null);
   const openedConvRef = useRef<string | null>(null);
   const myId = user?.id ?? "";
-  const myName = profile?.nome || profile?.email || "Eu";
+  const myName = profile?.nome || profile?.email || t("community.me");
 
   useEffect(() => {
     if (inboxFriends.length > 0) setFriends(inboxFriends);
@@ -118,7 +120,7 @@ function ComunidadePage() {
       // Só marcar aberto após sucesso; sem perfil, abrir na mesma com
       // o id (o painel resolve a conversa) em vez de nunca abrir.
       openedPessoaRef.current = pessoaParam;
-      setOpenWith(person ?? ({ id: pessoaParam, name: "Utilizador" } as Person));
+      setOpenWith(person ?? ({ id: pessoaParam, name: t("community.userFallback") } as Person));
     })();
   }, [pessoaParam, myId]);
 
@@ -200,9 +202,9 @@ function ComunidadePage() {
 
   const call = useCallback(
     (p: Person, video?: boolean) => {
-      void startCall(p.id, { video, name: p.name, avatarUrl: p.avatarUrl }).catch(() => toast.error(`Não deu para ligar a ${p.name} agora.`));
+      void startCall(p.id, { video, name: p.name, avatarUrl: p.avatarUrl }).catch(() => toast.error(t("community.callFailed", { name: p.name })));
     },
-    [startCall],
+    [startCall, t],
   );
   const message = useCallback((p: Person) => {
     setOpenWith(p);
@@ -245,8 +247,8 @@ function ComunidadePage() {
         speedExempt={isAdmin}
         onAdd={(p) => {
           void sendFriendRequest(myId, p.id)
-            .then(() => toast.success(`Pedido de amizade enviado a ${p.name}.`))
-            .catch(() => toast.error("Não deu para enviar o pedido agora."));
+            .then(() => toast.success(t("community.friendReqSent", { name: p.name })))
+            .catch(() => toast.error(t("community.friendReqFailed")));
         }}
         onMessage={(p) => message(mapPerson(p))}
         onCall={(p) => call(mapPerson(p))}
@@ -256,7 +258,7 @@ function ComunidadePage() {
           void (async () => {
             try {
               const { run } = await createRun(myId, {
-                title: `Corrida com ${p.name.split(" ")[0]}`,
+                title: t("community.runWith", { name: p.name.split(" ")[0] }),
                 visibility: "friends",
               });
               await inviteToRun(myId, run.id, [p.id]);
@@ -267,14 +269,14 @@ function ComunidadePage() {
                 body: JSON.stringify({
                   targetUserId: p.id,
                   kind: "run",
-                  title: "Convite para correr",
-                  body: `${myName.split(" ")[0]} convidou-te para correr juntos. Toca para aceitar.`,
+                  title: t("community.runInviteTitle"),
+                  body: t("community.runInviteBody", { name: myName.split(" ")[0] }),
                   url: "/comunidade?seccao=corridas",
                 }),
               }).catch(() => undefined);
-              toast.success(`Convite enviado a ${p.name.split(" ")[0]} — push a caminho.`);
+              toast.success(t("community.runInviteSent", { name: p.name.split(" ")[0] }));
             } catch {
-              toast.error("Não deu para convidar agora.");
+              toast.error(t("community.inviteFailed"));
             }
           })();
         }}

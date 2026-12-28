@@ -91,7 +91,7 @@ export function ScannerPage() {
     transition: { delay, type: "spring" as const, stiffness: 380, damping: 36, mass: 0.9 },
   });
   const { user, isPremium, isUnlimited, subscription, refresh, profile } = useAuth();
-  const { t, lang, translateFoodName } = useTranslation();
+  const { t, translateFoodName, formatNumber } = useTranslation();
   const qc = useQueryClient();
   const { stream, streamOn, startCamera, stopCamera, facingMode, toggleCamera, isSwitching, cameraError } =
     useCamera();
@@ -178,22 +178,30 @@ export function ScannerPage() {
   // e reabre sozinha ao voltar à app/foco — ex. depois de dar a
   // permissão nas Definições, sem precisar tocar em nada.
   useEffect(() => {
-    startCamera("environment", { silent: true });
+    const startTimer = window.setTimeout(() => {
+      if (window.location.pathname.startsWith("/scanner")) {
+        startCamera("environment", { silent: true });
+      }
+    }, 140);
     const retry = () => {
-      if (document.visibilityState === "visible")
+      if (document.visibilityState === "visible" && window.location.pathname.startsWith("/scanner"))
         startCamera("environment", { silent: true });
     };
     document.addEventListener("visibilitychange", retry);
     window.addEventListener("focus", retry);
     window.addEventListener("pageshow", retry);
     return () => {
+      window.clearTimeout(startTimer);
       document.removeEventListener("visibilitychange", retry);
       window.removeEventListener("focus", retry);
       window.removeEventListener("pageshow", retry);
-      // Sair do scanner liberta a câmara: sem isto o stream ficava
-      // agarrado e o QR de sincronização/chamada de vídeo lutavam
-      // pelo mesmo sensor (duas câmaras ao mesmo tempo).
-      stopCamera();
+      // Sair do scanner liberta a câmara após a transição da aba terminar
+      // (evita travar a animação no WebView/Android ao desligar o sensor).
+      window.setTimeout(() => {
+        if (!window.location.pathname.startsWith("/scanner")) {
+          stopCamera();
+        }
+      }, 180);
     };
   }, [startCamera, stopCamera]);
 
@@ -498,9 +506,7 @@ export function ScannerPage() {
   const runScan = async (rawUrl: string) => {
     if (!user) return;
     if (remaining <= 0) {
-      toast.error(
-        "Créditos de scans esgotados! Adquira mais créditos ou assine um plano para continuar.",
-      );
+      toast.error(t("scannerExtras.noCredits"));
       return;
     }
     setScanning(true);
@@ -580,43 +586,42 @@ export function ScannerPage() {
       setCalibratedByHand(isCalibratedByHand);
 
       if (isCalibratedByHand) {
-        toast.success("🖐️ Escala Biométrica Ativa!", {
-          description: "Mão detectada. Porções e gramas calculadas com base na sua escala real.",
+        toast.success(t("scannerExtras.scaleActiveTitle"), {
+          description: t("scannerExtras.scaleActiveDesc"),
         });
       }
 
-      // Filtrar itens de ausência ou placeholders para garantir consistência total na detecção
-      const itens = rawItens.filter((item: any) => {
-        if (!item || !item.nome) return false;
-        const name = String(item.nome).toLowerCase();
-        return !(
-          name.includes("nenhum") ||
-          name.includes("não detectado") ||
-          name.includes("nao detectado") ||
-          name.includes("no food") ||
-          name.includes("not detected") ||
-          name.includes("sem alimento") ||
-          name.includes("invisível") ||
-          name.includes("invisivel") ||
-          name.includes("ausência") ||
-          name.includes("ausencia")
-        );
-      });
+      // Filtrar itens de ausência, genéricos ou inválidos (espelhado do servidor)
+      const invalidPattern =
+        /^(nenhum|nada|vazio|desconhecido|alimento|comida|refei[çc][ãa]o|item|n\/a|none|unknown|food|meal)$|não detectad|nao detectad|no food|not detected|sem alimento|invis[íi]vel|aus[êe]ncia|ausencia|aucun aliment|introuvable|indefinido|ileg[íi]vel|placeholder/i;
+      const itens = rawItens
+        .filter((item: any) => {
+          if (!item || typeof item.nome !== "string") return false;
+          const name = item.nome.trim();
+          if (name.length < 2 || invalidPattern.test(name)) return false;
+          const cal = Number(item.cal);
+          return Number.isFinite(cal) && cal >= 0 && cal <= 6000;
+        })
+        .map((item: any) => ({
+          ...item,
+          nome: String(item.nome).trim(),
+          cal: Math.max(0, Math.round(Number(item.cal))),
+          carb: Math.max(0, Math.round(Number(item.carb || 0) * 10) / 10),
+          prot: Math.max(0, Math.round(Number(item.prot || 0) * 10) / 10),
+          gord: Math.max(0, Math.round(Number(item.gord || 0) * 10) / 10),
+        }));
 
       if (itens.length === 0) {
         const newFailedCount = failedCount + 1;
         if (newFailedCount >= 4) {
           localStorage.setItem("failed_scans_count", "0");
-          toast.error(
-            "Alimento não detectado. Limite de 3 tentativas excedido. 1 scan foi debitado da sua conta.",
-            {
-              description: "Tente focar melhor ou garanta boa iluminação ao escanear.",
-            },
-          );
+          toast.error(t("scannerExtras.noFoodLimit"), {
+            description: t("scannerExtras.noFoodLimitDesc"),
+          });
         } else {
           localStorage.setItem("failed_scans_count", String(newFailedCount));
-          toast.error(`Alimento não detectado. Tentativa número ${newFailedCount} de 3.`, {
-            description: "Garanta que a imagem contém alimentos visíveis.",
+          toast.error(t("scannerExtras.noFoodAttempt", { n: newFailedCount }), {
+            description: t("scannerExtras.noFoodAttemptDesc"),
           });
         }
         setDetected(null);
@@ -635,12 +640,14 @@ export function ScannerPage() {
       // feedback diz "nenhum detectado", o feedback é substituído.
       const negative =
         !!metaFeedback &&
-        /nenhum alimento|não foi detectado|nao foi detectado|no food|not detected|aucun aliment/i.test(
+        /nenhum alimento|não foi detectado|nao foi detectado|no food|not detected|aucun aliment|não há comida|sem alimento/i.test(
           metaFeedback,
         );
       setFeedbackMeta(
         negative
-          ? `Detectei ${itens.map((i: any) => i.nome).join(", ")}. Ajusta as porções se precisares.`
+          ? t("scannerExtras.detectedSummary", {
+              items: itens.map((i: any) => translateFoodName(i.nome)).join(", "),
+            })
           : metaFeedback,
       );
 
@@ -652,8 +659,8 @@ export function ScannerPage() {
       console.error("Detalhes do erro:", e);
       toast.error(
         e instanceof Error
-          ? `Erro na identificação: ${e.message}`
-          : "Erro ao processar imagem. Tente novamente.",
+          ? t("scannerExtras.scanError", { msg: e.message })
+          : t("scannerExtras.scanErrorGeneric"),
       );
       setScanPhoto(null);
     } finally {
@@ -664,7 +671,7 @@ export function ScannerPage() {
   const captureAndScan = async () => {
     const v = videoRef.current;
     if (!v || !streamOn || !stream) {
-      toast.error("Câmera indisponível — use Galeria");
+      toast.error(t("scannerExtras.cameraUnavailable"));
       return;
     }
     const width = v.videoWidth || 1280;
@@ -697,9 +704,7 @@ export function ScannerPage() {
         !mimeType.includes("xml"));
 
     if (!hasValidExtension || !hasValidMime) {
-      toast.error(
-        "Por favor, selecione um arquivo de imagem válido (PNG, JPEG, WEBP). Outros formatos não são permitidos por segurança.",
-      );
+      toast.error(t("scannerExtras.invalidImage"));
       e.target.value = "";
       return;
     }
@@ -789,7 +794,7 @@ export function ScannerPage() {
       .select("id");
     if (insertErr) {
       console.error("Erro ao salvar alimento no diário:", insertErr);
-      toast.error("Erro ao adicionar alimentos ao histórico");
+      toast.error(t("scannerExtras.addHistoryError"));
       aConfirmarRef.current = false;
       return;
     }
@@ -810,7 +815,7 @@ export function ScannerPage() {
       qc.invalidateQueries({ queryKey: ["weekly"] }),
       qc.invalidateQueries({ queryKey: ["scan_usage"] }),
     ]);
-    toast.success(`${items.length} alimento(s) adicionado(s)`);
+    toast.success(t("scannerExtras.addedCount", { count: formatNumber(items.length) }));
     // Scan confirmado e adicionado: a onda Liquid Glass (sweepPage) atravessa e
     // faz vibrar a página inteira uma única vez, a partir do centro do ecrã,
     // revelando o scanner por trás do modal — o fecho vai no `change`, flushed
@@ -869,7 +874,7 @@ export function ScannerPage() {
     });
     if (insertErr) {
       console.error("Erro ao salvar sugestão:", insertErr);
-      toast.error("Erro ao adicionar sugestão");
+      toast.error(t("scannerExtras.addSuggestionError"));
       return;
     }
     await Promise.all([
@@ -877,16 +882,16 @@ export function ScannerPage() {
       qc.invalidateQueries({ queryKey: ["consumption"] }),
       qc.invalidateQueries({ queryKey: ["weekly"] }),
     ]);
-    toast.success("Adicionado ao diário"); sweepSuccess();
+    toast.success(t("scannerExtras.addedToDiary")); sweepSuccess();
     setPicked(null);
   };
 
   return (
-    <div ref={pageRef} className="flex w-full max-w-full flex-col gap-5 overflow-x-clip select-none">
+    <div ref={pageRef} className="flex w-full max-w-full flex-col gap-5 select-none">
       {/* Top Header */}
-      <motion.header {...rise(0)} className="flex items-center justify-between px-1 pt-1">
+      <motion.header {...rise(0)} className="relative z-10 flex items-center justify-between px-1 pt-1">
         <SarLogo size="sm" align="left" />
-        <div className="glass-pill flex items-center gap-2.5 py-2 pr-4 pl-4 shadow-[0_8px_24px_rgba(0,0,0,0.06)]">
+        <div className="flex items-center gap-2.5 rounded-full bg-card py-2 pr-4 pl-4">
           <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
           <div className="flex flex-col">
             <span className="text-[9px] leading-none font-semibold tracking-[0.14em] text-black/45 uppercase">
@@ -903,9 +908,9 @@ export function ScannerPage() {
         </div>
       </motion.header>
 
-      <section className="relative flex flex-col items-center gap-5 pb-2">
-        {/* Resumo do dia — cartão grande em CSS .glass-card (sem WebGL) */}
-        <motion.div {...rise(0.06)} className="glass-card w-full px-5 pt-5 pb-4" aria-busy={consumptionLoading || waterLoading}>
+      <section className="relative flex flex-col items-center gap-5 pb-2 overflow-visible">
+        {/* Resumo do dia — superfície plana sobre o fundo, sem sombra nem máscara */}
+        <motion.div {...rise(0.06)} className="home-surface-card relative z-10 w-full px-5 pt-5 pb-4" aria-busy={consumptionLoading || waterLoading}>
           <div className="flex items-baseline justify-between">
             <h2 className="text-[15px] font-semibold tracking-tight text-black">{t("home.caloriesToday")}</h2>
             <span className="text-sm font-semibold text-primary">
@@ -947,9 +952,9 @@ export function ScannerPage() {
         </motion.div>
 
         {/* Banner de Calibração Biométrica da Mão */}
-        <motion.div {...rise(0.16)} className="w-full">
+        <motion.div {...rise(0.16)} className="relative z-10 w-full">
           {handCalibration ? (
-            <div className="glass-card flex items-center justify-between gap-3 rounded-[26px]! p-3.5">
+            <div className="home-surface-card flex items-center justify-between gap-3 rounded-[26px]! p-3.5">
               <div className="flex min-w-0 items-center gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                   <Ruler className="size-[18px]" />
@@ -968,7 +973,7 @@ export function ScannerPage() {
               </GlassButton>
             </div>
           ) : (
-            <div className="glass-card flex items-center justify-between gap-3 rounded-[26px]! p-3.5">
+            <div className="home-surface-card flex items-center justify-between gap-3 rounded-[26px]! p-3.5">
               <div className="flex min-w-0 items-center gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-white">
                   <Sparkles className="size-[18px]" />
@@ -982,7 +987,7 @@ export function ScannerPage() {
                   </span>
                 </div>
               </div>
-              <GlassButton asChild material="tinted" size="sm" className="shrink-0 bg-primary text-[12px] text-white">
+              <GlassButton asChild material="tinted" size="sm" className="shrink-0 bg-primary text-[12px] text-[#0e1600]">
                 <Link to="/perfil/calibracao-mao">{t("scanner.calibrate")}</Link>
               </GlassButton>
             </div>
@@ -995,12 +1000,12 @@ export function ScannerPage() {
           ref={cameraBoxRef}
           animate={{ opacity: 1, y: 0, scale: flipBounce ? 0.975 : 1 }}
           transition={{ type: "spring", stiffness: 420, damping: 28, mass: 0.75 }}
-          className="relative mx-auto w-full max-w-[min(100%,54dvh)]"
+          className="relative z-0 mx-auto w-full max-w-[min(100%,54dvh)] overflow-visible"
         >
-          {/* Aura suave de luz multicolorida ao redor da borda exterior da câmara quando algo é detetado */}
+          {/* Aura suave de luz multicolorida ao redor da câmara — sem recorte nas laterais */}
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-0 z-0 transition-all duration-500 ease-out ${
+            className={`pointer-events-none absolute inset-0 z-0 overflow-visible transition-all duration-500 ease-out ${
               streamOn && cameraLive && !scanning && !detected && foodStatus?.hasFood
                 ? "opacity-95 scale-100"
                 : "opacity-0 scale-95"
@@ -1013,7 +1018,7 @@ export function ScannerPage() {
           <div
             onPointerUp={handleCameraPointerUp}
             onDoubleClick={triggerCameraFlip}
-            className="group relative z-10 aspect-square w-full overflow-hidden rounded-[38px] bg-[#0b0c0d] shadow-[0_24px_60px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(255,255,255,0.14)] touch-manipulation"
+            className="group relative z-10 aspect-square w-full overflow-hidden rounded-[38px] bg-[#0b0c0d] touch-manipulation"
           >
             {/* Camera View */}
             <video
@@ -1125,7 +1130,7 @@ export function ScannerPage() {
                 }}
                 className="absolute inset-0 z-10 overflow-hidden bg-[#0b0c0d]"
                 title={
-                  cameraError ? "Toque para reconectar a câmara" : undefined
+                  cameraError ? t("scannerTips.cameraReconnect") : undefined
                 }
               >
                 <DotMatrixLoader cols={50} />
@@ -1133,8 +1138,8 @@ export function ScannerPage() {
                   <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center px-5">
                     <span className="rounded-full border border-white/15 bg-black/70 px-4 py-1.5 text-center text-[11px] font-semibold text-white/85 backdrop-blur-md">
                       {cameraError === "denied"
-                        ? "Sem permissão de câmara · Tocar para tentar"
-                        : "Câmara indisponível · Tocar para tentar"}
+                        ? t("scannerTips.cameraDeniedShort")
+                        : t("scannerTips.cameraUnavailableShort")}
                     </span>
                   </div>
                 )}
@@ -1145,15 +1150,15 @@ export function ScannerPage() {
 
         {/* Capture Buttons — laterais Liquid Glass reais (pequenos), obturador CSS */}
         {!detected && (
-          <motion.div {...rise(0.26)} className="mt-1 flex items-center justify-center gap-9">
+          <motion.div {...rise(0.26)} className="relative z-10 mt-1 flex items-center justify-center gap-9">
             <GlassButton
               size="md"
               onClick={handleGalleryUpload}
               disabled={scanning}
               icon={<Upload className="size-5 text-black/70" />}
               className="size-13! shrink-0 rounded-[20px]! px-0!"
-              title="Upload da Galeria"
-              aria-label="Upload da Galeria"
+              title={t("scannerExtras.uploadGallery")}
+              aria-label={t("scannerExtras.uploadGallery")}
             />
             <button
               type="button"
@@ -1163,7 +1168,7 @@ export function ScannerPage() {
               className="group relative flex size-20 shrink-0 items-center justify-center rounded-full transition-transform duration-200 active:scale-95 disabled:opacity-30"
             >
               <span className="absolute inset-0 rounded-full bg-primary/15 blur-xl transition-transform duration-200 group-hover:scale-110" aria-hidden />
-              <span className="z-10 flex size-[72px] items-center justify-center rounded-full bg-black shadow-[0_16px_36px_rgba(0,0,0,0.28)] transition-transform duration-200 group-hover:scale-[1.03]">
+              <span className="z-10 flex size-[72px] items-center justify-center rounded-full bg-black transition-transform duration-200 group-hover:scale-[1.03]">
                 <span className="size-14 rounded-full border-[3px] border-white/90" aria-hidden />
               </span>
               <span className="absolute right-1 bottom-1 z-20 size-3.5 rounded-full border-2 border-white bg-primary" aria-hidden />
@@ -1173,10 +1178,10 @@ export function ScannerPage() {
               size="md"
               icon={<History className="size-5 text-black/70" />}
               className="size-13! shrink-0 rounded-[20px]! px-0!"
-              title="Registros Recentes"
-              aria-label="Registros Recentes"
+              title={t("scannerExtras.recentRecords")}
+              aria-label={t("scannerExtras.recentRecords")}
             >
-              <Link to="/diario" aria-label="Registros Recentes" />
+              <Link to="/diario" aria-label={t("scannerExtras.recentRecords")} />
             </GlassButton>
           </motion.div>
         )}
@@ -1229,20 +1234,24 @@ export function ScannerPage() {
       />
 
       {/* Motivação + desconto Premium + feedback */}
-      <section className="scroll-card-in glass-card w-full p-5" style={{ contain: "layout style" }}>
-        <p className="text-[11px] font-bold tracking-[0.14em] text-primary uppercase">Continua assim</p>
+      <section className="scroll-card-in home-surface-card relative z-10 w-full p-5">
+        <p className="text-[11px] font-bold tracking-[0.14em] text-[#3d6100] uppercase">{t("scannerExtras.keepGoing")}</p>
         <h2 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-black">
           {(consumption ?? 0) >= (profile?.meta_calorias ?? 2000)
-            ? "Meta de hoje atingida. Bom trabalho!"
-            : `Faltam ${Math.max(0, Math.round((profile?.meta_calorias ?? 2000) - (consumption ?? 0)))} kcal para a tua meta.`}
+            ? t("scannerExtras.goalHitMsg")
+            : t("scannerExtras.kcalRemainingMsg", {
+                kcal: formatNumber(
+                  Math.max(0, Math.round((profile?.meta_calorias ?? 2000) - (consumption ?? 0))),
+                ),
+              })}
         </h2>
-        <p className="mt-1 text-sm text-black/55">Premium com desconto para scans ilimitados e planos completos.</p>
+        <p className="mt-1 text-sm text-black/55">{t("scannerExtras.premiumPromoDesc")}</p>
         <div className="mt-4 flex gap-2.5">
-          <GlassButton asChild material="tinted" size="md" className="flex-1 bg-primary text-white">
-            <Link to="/premium">Ver desconto</Link>
+          <GlassButton asChild material="tinted" size="md" className="flex-1 bg-primary text-[#0e1600]">
+            <Link to="/premium">{t("scannerExtras.viewDiscount")}</Link>
           </GlassButton>
           <GlassButton asChild size="md" className="flex-1">
-            <Link to="/chat">Dar feedback</Link>
+            <Link to="/chat">{t("scannerExtras.giveFeedback")}</Link>
           </GlassButton>
         </div>
       </section>
@@ -1262,7 +1271,7 @@ export function ScannerPage() {
                 <div
                   key={i}
                   aria-hidden
-                  className="glass-card suggestion-card flex w-full flex-col gap-3 rounded-[26px]! p-3"
+                  className="home-surface-card flex w-full flex-col gap-3 rounded-[26px]! p-3"
                   style={{ opacity: 1 - i * 0.13 }}
                 >
                   <div className="size-13 shrink-0 skeleton-pulse rounded-[18px] bg-black/[0.12]" />
@@ -1273,14 +1282,14 @@ export function ScannerPage() {
                 </div>
               ))
             : sugestoes?.slice(0, 2).map((f, i) => {
-                const displayName = translateFoodName(f.nome, lang);
+                const displayName = translateFoodName(f.nome);
                 return (
                   <button
                     key={`${f.nome}-${i}`}
                     type="button"
-                    style={{ ["--card-delay" as string]: `${Math.min(i, 6) * 12}ms`, contain: "layout paint style" }}
+                    style={{ ["--card-delay" as string]: `${Math.min(i, 6) * 12}ms` }}
                     onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPickedOrigin({ left: r.left, top: r.top, width: r.width, height: r.height }); setPicked(f); }}
-                    data-glass-skip className="scroll-card-in glass-card suggestion-card group relative flex w-full flex-col overflow-hidden rounded-[26px]! p-3 text-left active:scale-[.97]"
+                    data-glass-skip className="scroll-card-in home-surface-card group relative flex w-full flex-col overflow-hidden rounded-[26px]! p-3 text-left active:scale-[.97]"
                   >
                     {/* brilho a atravessar continuamente enquanto não clica */}
                     <span
@@ -1322,23 +1331,25 @@ export function ScannerPage() {
       </section>
 
       {/* Abaixo das sugestões: dica do dia + atalhos rápidos */}
-      <section className="scroll-card-in glass-card w-full p-5" style={{ contain: "layout style" }}>
-        <p className="text-[11px] font-bold tracking-[0.14em] text-primary uppercase">Dica do dia</p>
+      <section className="scroll-card-in home-surface-card relative z-10 w-full p-5">
+        <p className="text-[11px] font-bold tracking-[0.14em] text-[#3d6100] uppercase">{t("scannerTips.tipTitle")}</p>
         <h2 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-black">
-          Proteína em cada refeição mantém-te saciado por mais tempo.
+          {t("scannerTips.tipBody")}
         </h2>
         <p className="mt-1 text-sm text-black/55">
-          Já vais em <CountUp value={Math.round(consumption ?? 0)} /> de {profile?.meta_calorias ?? 2000} kcal hoje.
-          Um scan rápido e ficas a saber exatamente onde estás.
+          {t("scannerTips.tipProgress", {
+            consumed: formatNumber(Math.round(consumption ?? 0)),
+            target: formatNumber(profile?.meta_calorias ?? 2000),
+          })}
         </p>
         <div className="mt-4 grid grid-cols-2 gap-2.5">
-          <Link to="/diario" className="pressable flex items-center gap-2.5 rounded-[20px] bg-white/65 px-4 py-3.5 shadow-[0_6px_18px_rgba(0,0,0,0.06)]">
-            <History className="size-5 shrink-0 text-primary" />
-            <span className="text-sm font-semibold text-black">O meu diário</span>
+          <Link to="/diario" className="pressable flex items-center gap-2.5 rounded-[20px] bg-secondary/75 px-4 py-3.5">
+            <History className="size-5 shrink-0 text-[#3d6100]" />
+            <span className="text-sm font-semibold text-black">{t("scannerTips.myDiary")}</span>
           </Link>
-          <Link to="/chat" className="pressable flex items-center gap-2.5 rounded-[20px] bg-white/65 px-4 py-3.5 shadow-[0_6px_18px_rgba(0,0,0,0.06)]">
-            <Sparkles className="size-5 shrink-0 text-primary" />
-            <span className="text-sm font-semibold text-black">Perguntar à IA</span>
+          <Link to="/chat" className="pressable flex items-center gap-2.5 rounded-[20px] bg-[#aeff00] px-4 py-3.5 shadow-[0_8px_22px_rgba(174,255,0,0.32)]">
+            <Sparkles className="size-5 shrink-0 text-[#0e1600]" />
+            <span className="text-sm font-semibold text-[#0e1600]">{t("scannerTips.askAi")}</span>
           </Link>
         </div>
       </section>

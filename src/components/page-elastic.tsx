@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useMotionValue, useTransform, useVelocity, animate, type MotionValue } from "motion/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { RoutePageSkeleton } from "./page-skeleton";
-import { getPerfTier } from "@/lib/perf-tier";
 
 // Efeito elástico reutilizável (Zerox, 2026-12-25), adaptado do AuthElastic:
 // envolve o conteúdo scrollável das páginas internas (shell _app).
@@ -35,20 +34,15 @@ import { getPerfTier } from "@/lib/perf-tier";
 //   gravidade dos elementos), barra intacta, sem spin nem reload.
 // Quem usa pode desligar com a prop `disabled`; no shell está ativo em
 // todas as rotas, scanner e chat incluídos.
-export const ELASTIC_RELOAD_THRESHOLD = 56; // topo: limiar/agressividade originais (refresh+mão)
-// Intenção clara (Zerox): toquezinho rápido/quase sem puxar NUNCA dispara
-// mão/refresh. Exige distância bruta real além da extremidade E tempo
-// mínimo engatado (ou distância muito grande, puxão rápido intencional).
-export const PULL_INTENT_MIN_RAW_PX = 118;
-export const PULL_INTENT_FAST_RAW_PX = 165;
+export const ELASTIC_RELOAD_THRESHOLD = 42;
+export const PULL_INTENT_MIN_RAW_PX = 96;
+export const PULL_INTENT_FAST_RAW_PX = 140;
 export const PULL_INTENT_MIN_MS = 110;
-// Divisão (Zerox): TOPO (puxar p/ baixo, refresh) = agressividade/timing
-// originais sincronizados com o vídeo; FUNDO (puxar p/ cima no fim) =
-// pesado/subtil. Só o fundo ficou suave.
-const MAX_STRETCH_TOP = 175;
-const DAMPING_TOP = 0.8; // Zerox: pagina reage mais rapido/visivel ao puxar
-const MAX_STRETCH_BOTTOM = 72;
-const DAMPING_BOTTOM = 0.42;
+// Física calma e controlada: sem puxões exagerados nem saltos repetidos.
+const MAX_STRETCH_TOP = 105;
+const DAMPING_TOP = 0.52;
+const MAX_STRETCH_BOTTOM = 48;
+const DAMPING_BOTTOM = 0.34;
 const DIRECTION_LOCK_PX = 6;
 
 export function rubberBand(delta: number) {
@@ -99,8 +93,8 @@ export function useClothTransform(y: MotionValue<number>) {
 // NUNCA passa do sítio — sem overshoot, os elementos do topo jamais sobem
 // acima do limite superior da tela para depois descerem.
 // TOP: damping 39 ≈ 2·√(420·0,9)=38,9 (crítico). CLOTH: 34 > 2·√(220·1,1)=31,1.
-export const CLOTH_SPRING = { type: "spring", stiffness: 360, damping: 25, mass: 1.0 } as const; // fundo: mola visivel, vai e volta e encaixa
-export const TOP_SPRING = { type: "spring", stiffness: 680, damping: 29, mass: 0.9 } as const; // topo: mola esticada e solta (subamortecida, vai-e-volta visivel); clamp y>=0 impede passar do topo
+export const CLOTH_SPRING = { type: "spring", stiffness: 360, damping: 38, mass: 1.0 } as const; // criticamente amortecido: volta firme sem oscilar
+export const TOP_SPRING = { type: "spring", stiffness: 420, damping: 40, mass: 0.9 } as const; // criticamente amortecido: assenta calmo sem piscar nem pular
 
 // Mãozinha da criatura — animação APROVADA na prévia (Zerox, 2026-12-25,
 // workspace/sar-scan/preview-hand/index.html), aplicada tal e qual em
@@ -205,147 +199,6 @@ export function PullHandVideo({
   );
 }
 
-// Gravidade/profundidade dos elementos (prévia aprovada): cada elemento
-// tem a sua mola — frente/topo (f=1) move mais rápido e para primeiro,
-// baixo/atrás (f→0,62) move mais lento, atrasa (fase) e assenta depois com
-// ligeiro bounce como se batesse no de cima. Posição limitada ao
-// deslocamento da mão: nenhum elemento ultrapassa a mão/tecido.
-type GravEl = {
-  el: HTMLElement;
-  f: number;
-  depth: number; // 0 topo/frente .. 1 fundo/atrás
-  delayMs: number; // atraso de fase: topo reage já, fundo depois
-  pos: number;
-  vel: number;
-  origTransform: string;
-  origWillChange: string;
-  weight: number;
-  top: number; // geometria original (sem transform de gravidade)
-  height: number;
-  left: number;
-  width: number;
-  lastOffset?: number;
-  parent?: GravEl; // aninhado: movimento relativo pequeno, nunca sai do card
-};
-
-function collectGravityElements(wrap: HTMLElement): GravEl[] {
-  // Desce por contentores de filho único até aos blocos da página.
-  let level: Element[] = Array.from(wrap.children).filter(
-    (c) => !(c as HTMLElement).dataset?.elasticSkeleton && !(c as HTMLElement).dataset?.elasticHand,
-  );
-  while (level.length === 1 && level[0].children.length > 1) {
-    level = Array.from(level[0].children);
-  }
-  // Por componente (Zerox): além dos blocos, cada card/título/item e
-  // elementos dentro dos cards movem soltos a velocidades diferentes.
-  const seen = new Set<Element>(level);
-  for (const el of wrap.querySelectorAll(
-    "[data-elastic-sticky],.glass-card,.search-card-in,.scroll-card-in,[class*='card'],section,article,li,button,[data-elastic-item],h1,h2,h3,p",
-  )) {
-    if (!seen.has(el)) { seen.add(el); level.push(el); }
-  }
-  const rects = new Map<HTMLElement, DOMRect>();
-  const els = level
-    .filter((c): c is HTMLElement => {
-      if (!(c instanceof HTMLElement)) return false;
-      const r = c.getBoundingClientRect();
-      if (r.height < 8 || r.width < 8) return false;
-      const pos = window.getComputedStyle(c).position;
-      const stickyUnit = c.hasAttribute("data-elastic-sticky");
-      if (pos === "fixed" || pos === "absolute") return false;
-      if (pos === "sticky" && !stickyUnit) return false;
-      // Descendentes do bloco sticky (input/categorias Busca) não entram:
-      // o bloco inteiro move como uma unidade própria, sem entrar nos cards.
-      if (!stickyUnit && c.closest("[data-elastic-sticky]")) return false;
-      if (c.closest("[data-no-elastic]")) return false;
-      rects.set(c, r);
-      return true;
-    })
-    .filter((c) => { const r = rects.get(c)!; return r.bottom > -160 && r.top < window.innerHeight + 320; })
-    .sort((a, b) => rects.get(a)!.top - rects.get(b)!.top)
-    .slice(0, getPerfTier() === "weak" ? 36 : 110); // fraco: menos corpos na física (ANR)
-  const vh = window.innerHeight || 800;
-  const scrollY = window.scrollY;
-  const collected = els.map((el) => {
-    const r = rects.get(el)!;
-    // Profundidade pela posição real: topo/frente f=1, fundo/atrás f→0,74.
-    const depth = Math.min(Math.max((r.top + r.height / 2) / vh, 0), 1.15) / 1.15;
-    // Peso natural: blocos grandes/pesados respondem mais devagar.
-    const weight = Math.min(Math.max((r.width * r.height) / (360 * 220), 0.55), 1.35); // cards grandes (Loja) não ficam duros
-    return {
-      el,
-      // Diferença clara (referência): topo move quase tudo, fundo ~62%.
-      f: 1.15 - 0.75 * depth,
-      depth,
-      // Fase: fundo começa ~45ms depois do topo — quando o topo já
-      // desce/assenta, o fundo ainda está a subir (efeito dinâmico).
-      delayMs: depth * 150,
-      pos: 0,
-      vel: 0,
-      origTransform: el.style.transform,
-      origWillChange: el.style.willChange,
-      weight,
-      top: r.top + scrollY,
-      height: r.height,
-      left: r.left,
-      width: r.width,
-    };
-  });
-  const sorted = collected.sort((a, b) => a.top - b.top || a.left - b.left);
-  // Pai aninhado mais próximo: texto/ícones dentro de um card movem só
-  // um diferencial pequeno face ao card — nunca somam o movimento inteiro
-  // outra vez nem ficam por cima/fora do card (Perfil).
-  for (const g of sorted) {
-    let best: GravEl | undefined;
-    for (const o of sorted) {
-      if (o !== g && o.el.contains(g.el) && (!best || best.el.contains(o.el))) best = o;
-    }
-    g.parent = best;
-  }
-  return sorted;
-}
-
-// Colisões entre elementos da gravidade: nunca se sobrepõem nem se
-// atravessam. Quando um toca no seguinte (mesma coluna, ordem vertical),
-// empurram-se devagar: correção de posição em passagens
-// alternadas e velocidades acopladas com perda (choque macio,
-// sem ressaltos agressivos). O gap original é o mínimo quando já é
-// pequeno; gaps grandes podem fechar só até 8px.
-function resolveCollisions(els: GravEl[], iters = 6) {
-  // Componentes aninhados (card + dentro do card) compõem transforms;
-  // colisão só entre irmãos não aninhados, senão anulava a diferença.
-  const n = els.length - 1;
-  if (n <= 0) return;
-  for (let iter = 0; iter < iters; iter++) {
-    // Passagens alternadas (cima->baixo / baixo->cima) sem alocar arrays por frame.
-    const forward = iter % 2 === 0;
-    for (let k = 0; k < n; k++) {
-      const i = forward ? k : n - 1 - k;
-      const a = els[i];
-      const b = els[i + 1];
-      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
-      // Só colidem se partilham coluna (sobreposição horizontal real).
-      const overlapX = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
-      if (overlapX < Math.min(a.width, b.width) * 0.25) continue;
-      const gap = b.top - (a.top + a.height);
-      if (gap < -Math.min(a.height, b.height) * 0.5) continue; // já sobrepostos no layout
-      const minGap = Math.min(gap, 8);
-      const gapNow = gap + (b.pos - a.pos);
-      const violation = minGap - gapNow;
-      if (violation <= 0) continue;
-      // Correção inteira no sentido da passagem: para a frente empurra
-      // o seguinte, para trás recua o anterior — a cadeia converge sem
-      // reabrir gaps nem atravessar.
-      if (forward) b.pos += violation;
-      else a.pos -= violation;
-      // Empurrão lento/natural: velocidades encontram-se (média pesada
-      // com perda), quem vinha rápido abranda e arrasta o outro.
-      const common = ((a.vel * a.weight + b.vel * b.weight) / (a.weight + b.weight)) * 0.92;
-      a.vel += (common - a.vel) * 0.55;
-      b.vel += (common - b.vel) * 0.55;
-    }
-  }
-}
 
 // Só estes bloqueiam o início do gesto: sliders/rodas com arrasto
 // vertical próprio. Cards/botões/links/vídeo/câmara/modais/ferramentas/
@@ -405,20 +258,25 @@ export function PageElastic({
   const [handMounted, setHandMounted] = useState(false);
   const [skeletonVisible, setSkeletonVisible] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const gravRef = useRef<GravEl[]>([]);
   // Clamp de topo: durante gesto/refresh de topo, y nunca fica negativo
-  // (página/elementos nunca acima do limite superior da tela).
+  // (página nunca sobe acima do limite superior da tela).
   const topClampRef = useRef(false);
-  const physRef = useRef<{ on: boolean; raf: number; last: number; hist: { t: number; v: number }[] }>({ on: false, raf: 0, last: 0, hist: [] });
-  const gestureActiveRef = useRef(false);
-  // Gelatina ao largar o pano (Zerox): impulso por elemento, fase por
-  // profundidade, decaimento rápido; clamp pos>=0 mantém topo no limite.
-  const jellyRef = useRef<{ start: number; amp: number } | null>(null);
-  const triggerJelly = (amp: number) => {
-    if (reducedMotion || amp <= 0) return;
-    ensureGravity();
-    jellyRef.current = { start: performance.now(), amp: Math.min(amp, 36) };
-    kickPhysics();
+  const settlingRef = useRef(false);
+  const scrollLockPrevRef = useRef<{ html: string; body: string } | null>(null);
+  const setScrollLock = (lock: boolean) => {
+    const html = document.documentElement;
+    const body = document.body;
+    if (lock) {
+      if (!scrollLockPrevRef.current) {
+        scrollLockPrevRef.current = { html: html.style.overflow, body: body.style.overflow };
+      }
+      html.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+    } else if (scrollLockPrevRef.current) {
+      html.style.overflow = scrollLockPrevRef.current.html;
+      body.style.overflow = scrollLockPrevRef.current.body;
+      scrollLockPrevRef.current = null;
+    }
   };
 
   // Transform direto no DOM do wrapper (sem hooks useTransform não usados).
@@ -456,157 +314,29 @@ export function PageElastic({
     el.style.transform = `translate3d(0, ${(v * (v >= 0 ? 0.86 : 0.58)).toFixed(2)}px, 0)`;
   };
 
-  // Física de gravidade: corre enquanto há gesto/refresh ou elementos a
-  // assentar; no fim repõe os transforms originais e para.
-  const kickPhysics = () => {
-    if (physRef.current.on || reducedMotion) return;
-    physRef.current.on = true;
-    physRef.current.last = performance.now();
-    const step = (now: number) => {
-      const dt = Math.min((now - physRef.current.last) / 1000 || 0.016, 0.033);
-      physRef.current.last = now;
-      const targetD = y.get();
-      // Histórico do alvo para o atraso de fase por profundidade.
-      const hist = physRef.current.hist;
-      hist.push({ t: now, v: targetD });
-      while (hist.length > 2 && now - hist[0].t > 240) hist.shift();
-      const delayedTarget = (delayMs: number) => {
-        const at = now - delayMs;
-        let v = hist[0]?.v ?? targetD;
-        for (const h of hist) { if (h.t <= at) v = h.v; else break; }
-        return v;
-      };
-      let moving = false;
-      for (const g of gravRef.current) {
-        // Gravidade/peso: frente rígida e quase criticamente amortecida
-        // (chega e para primeiro); atrás mais macia/pesada e subamortecida
-        // (atrasa, passa um pouco e assenta depois, como peso real).
-        const topDir = targetD >= 0;
-        const stiffness = (topDir ? 240 : 140) + (topDir ? 1150 : 560) * Math.max(g.f, 0.25); // gravidade: uns elementos bem mais rapidos que outros
-        // Amortecimento ~crítico: desaceleração progressiva equilibrada,
-        // sem passar do sítio (a profundidade vem do atraso de fase).
-        const dampingRatio = topDir ? 0.42 + 0.3 * g.depth : 0.6 + 0.2 * g.depth; // subamortecido: elástico visível, clamp mantém limites
-        let gTarget = (topDir ? (1.18 - 0.78 * g.depth) : (0.72 - 0.3 * g.depth)) * delayedTarget(topDir ? g.delayMs : g.delayMs * 0.55);
-        if (g.parent) {
-          // Dentro do card: segue o pai + diferencial elástico pequeno
-          // (máx ~10px), contido no card em todas as páginas como no Início.
-          const diff = Math.max(-0.1, Math.min(0.1, (g.depth - g.parent.depth) * -0.35));
-          gTarget = g.parent.pos + diff * delayedTarget(g.delayMs);
-        }
-        const jelly = jellyRef.current;
-        if (jelly && topDir && !g.parent) {
-          const jt = (now - jelly.start) / 1000;
-          if (jt < 0.95) {
-            // Página sobe, elementos descem um bocadinho e tremem mole:
-            // onda descendente por profundidade, só para baixo do sítio
-            // (sin positivo primeiro; clamp pos>=0 corta o resto).
-            gTarget += jelly.amp * (0.55 + 1.15 * g.depth) *
-              Math.exp(-2.6 * jt) * Math.sin(2 * Math.PI * 3.1 * jt - g.depth * 1.9);
-            moving = true;
-          } else jellyRef.current = null;
-        }
-        const damping = 2 * Math.sqrt(stiffness * g.weight) * dampingRatio;
-        // Subpassos: estável mesmo com frame lento, sem saltos.
-        const steps = getPerfTier() === "weak" ? 1 : 2;
-        const h = dt / steps;
-        for (let i = 0; i < steps; i++) {
-          const acc = (stiffness * (gTarget - g.pos) - damping * g.vel) / g.weight;
-          const vmax = topDir ? 3600 : 1100; g.vel = Math.max(-vmax, Math.min(vmax, g.vel + acc * h));
-          g.pos += g.vel * h;
-          // CLAMP sem overshoot além da origem (Zerox): no topo pos>=0
-          // SEMPRE — elemento do topo nunca sobe acima do limite
-          // superior da tela ao largar; no fundo, simétrico pos<=0.
-          // Só pode passar um toque além do alvo no sentido do pull.
-          const over = topDir ? 2 + 2 * g.depth : 1 + 1 * g.depth;
-          const capF = topDir ? 1 : 0.72;
-          const hi = topDir ? Math.max(0, targetD * capF) + over + (jellyRef.current ? jellyRef.current.amp * 1.8 : 0) : 0;
-          const lo = topDir ? 0 : Math.min(0, targetD * capF) - over;
-          if (g.pos > hi) { g.pos = hi; g.vel = Math.min(g.vel, 0); }
-          else if (g.pos < lo) { g.pos = lo; g.vel = Math.max(g.vel, 0); }
-        }
-        if (Math.abs(gTarget - g.pos) > 0.05 || Math.abs(g.vel) > 0.5)
-          moving = true;
-      }
-      // Colisões antes de desenhar: ordem/gaps sempre mantidos.
-      resolveCollisions(gravRef.current, getPerfTier() === "weak" ? 2 : 6);
-      // A passagem para trás das colisões também respeita o clamp:
-      // topo pos>=0, fundo pos<=0, sem velocidade para lá da origem.
-      for (const g of gravRef.current) {
-        if (targetD >= 0 && g.pos < 0) { g.pos = 0; g.vel = Math.max(g.vel, 0); }
-        if (targetD < 0 && g.pos > 0) { g.pos = 0; g.vel = Math.min(g.vel, 0); }
-      }
-      for (const g of gravRef.current) {
-        if (g.el.style.willChange !== "transform") g.el.style.willChange = "transform";
-        const offset = g.pos - (g.parent ? g.parent.pos : targetD * (targetD >= 0 ? 0.86 : 0.58));
-        // Sem escrita se o offset não mexeu (frame assentado): escrever
-        // transform igual invalida a camada na mesma.
-        if (Math.abs(offset - (g.lastOffset ?? Infinity)) < 0.01) continue;
-        g.lastOffset = offset;
-        // Compõe com transform original (motion/secções) em vez de apagar.
-        g.el.style.transform = g.origTransform
-          ? `${g.origTransform} translate3d(0, ${offset.toFixed(2)}px, 0)`
-          : `translate3d(0, ${offset.toFixed(2)}px, 0)`;
-      }
-      if (moving || refreshingRef.current || gestureActiveRef.current) {
-        physRef.current.raf = requestAnimationFrame(step);
-      } else {
-        physRef.current.on = false;
-        physRef.current.raf = 0;
-        for (const g of gravRef.current) {
-          g.el.style.transform = g.origTransform;
-          g.el.style.willChange = g.origWillChange;
-          g.pos = 0;
-          g.vel = 0;
-        }
-        gravRef.current = [];
-      }
-    };
-    physRef.current.raf = requestAnimationFrame(step);
-  };
-  const stopPhysics = () => {
-    if (physRef.current.raf) {
-      cancelAnimationFrame(physRef.current.raf);
-      physRef.current.raf = 0;
-    }
-    physRef.current.on = false;
-    for (const g of gravRef.current) {
-      g.el.style.transform = g.origTransform;
-      g.el.style.willChange = g.origWillChange;
-      g.pos = 0;
-      g.vel = 0;
-    }
-    gravRef.current = [];
-    physRef.current.hist.length = 0;
-  };
-  const ensureGravity = () => {
-    // Todas as páginas, inicial e chat incluídos: a gravidade compõe com
-    // o transform original de cada bloco (não o apaga), por isso secções
-    // motion já não lutam com o elástico. Fixed/absolute/sticky ficam fora.
-    void isInitialPage; void isChatPage;
-    if (reducedMotion || gravRef.current.length || !wrapRef.current) return;
-    gravRef.current = collectGravityElements(wrapRef.current);
-    kickPhysics();
-  };
+  // Movimento único e determinístico: só o contentor principal desliza;
+  // todos os cards e textos mantêm-se 100% rígidos e estáveis entre si.
+  void isInitialPage; void isChatPage;
 
   // Nova rota: nunca herdar esticão/gesto/loop da página anterior.
   useEffect(() => {
     gesture.current = null;
     controls.current?.stop();
     refreshGen.current++;
-    stopPhysics();
     setY(0);
     refreshingRef.current = false;
+    settlingRef.current = false;
+    setScrollLock(false);
     setRefreshing(false);
     topClampRef.current = false;
     hideHand();
     setSkeletonVisible(false);
-    gestureActiveRef.current = false;
   }, [resetKey, y]);
 
   useEffect(
     () => () => {
       refreshGen.current++;
-      stopPhysics();
+      setScrollLock(false);
     },
     [],
   );
@@ -691,8 +421,13 @@ export function PageElastic({
     };
 
     const onTouchStart = (e: TouchEvent) => {
+      // Bloqueia novo scroll/refresh enquanto a animação de refresh/assentamento decorre.
+      if (refreshingRef.current || settlingRef.current) {
+        gesture.current = null;
+        return;
+      }
       const scrollers =
-        e.touches.length === 1 && !refreshingRef.current
+        e.touches.length === 1
           ? collectGesture(e.target)
           : null;
       if (!scrollers) {
@@ -700,7 +435,6 @@ export function PageElastic({
         return;
       }
       controls.current?.stop();
-      gestureActiveRef.current = true;
       gesture.current = {
         startX: e.touches[0].clientX,
         startY: e.touches[0].clientY,
@@ -718,6 +452,10 @@ export function PageElastic({
     };
 
     const onTouchMove = (e: TouchEvent) => {
+      if (refreshingRef.current || settlingRef.current) {
+        e.preventDefault();
+        return;
+      }
       const g = gesture.current;
       if (!g || g.cancelled || e.touches.length !== 1) return;
       const touch = e.touches[0];
@@ -729,6 +467,11 @@ export function PageElastic({
         const dy = touch.clientY - g.startY;
         if (Math.max(Math.abs(dx), Math.abs(dy)) < DIRECTION_LOCK_PX) return;
         if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+          const target = e.target instanceof Element ? e.target : null;
+          if (target?.closest("[data-category-bar]")) {
+            g.cancelled = true;
+            return;
+          }
           // Horizontal por agora: NÃO cancela o gesto inteiro (era uma
           // das causas de "nunca engata") — repõe a origem aqui e volta
           // a avaliar; se virar vertical na extremidade, engata.
@@ -761,7 +504,6 @@ export function PageElastic({
           setHandMounted(true);
           void preloadPullHandVideo();
         }
-        ensureGravity();
         // Começou já na extremidade: excesso = dy inteiro. Chegou à
         // extremidade a meio do gesto (scroll mexeu): excesso só do
         // incremento atual — antes dy gigante prendia/cancelava tudo.
@@ -781,9 +523,6 @@ export function PageElastic({
           g.startY = touch.clientY;
           g.startScrollTop = scrollTop();
           setY(0);
-          jellyRef.current = null;
-          for (const g of gravRef.current) { g.pos = 0; g.vel = 0; g.el.style.transform = g.origTransform; g.el.style.willChange = g.origWillChange; }
-          gravRef.current = [];
           topClampRef.current = false;
           hideHand();
           return;
@@ -793,15 +532,12 @@ export function PageElastic({
       e.preventDefault(); // sem scroll/pull-refresh nativo enquanto estica
       g.moveCount++;
       if (g.dir > 0) g.maxRawPull = Math.max(g.maxRawPull, g.overscroll);
-      ensureGravity();
       setY(rubberBand(g.overscroll));
-      kickPhysics();
     };
 
     const endGesture = (allowRefresh: boolean) => {
       const g = gesture.current;
       gesture.current = null;
-      gestureActiveRef.current = false;
       if (!g?.engaged) return;
       if (Math.abs(g.overscroll) > 12) suppressClickUntil = Date.now() + 350;
       const engagedMs = g.engagedAt ? performance.now() - g.engagedAt : 0;
@@ -812,14 +548,12 @@ export function PageElastic({
         (engagedMs >= PULL_INTENT_MIN_MS || g.maxRawPull >= PULL_INTENT_FAST_RAW_PX);
       if (allowRefresh && intentionalPull) {
         refreshingRef.current = true;
+        settlingRef.current = true;
+        setScrollLock(true);
         setRefreshing(true);
         const gen = ++refreshGen.current;
         const releasedY = y.get();
-        ensureGravity();
-        // Dados já: perfil/assinatura + queries ativas, sem reload do
-        // navegador; barra intacta. Teto de 8s: rede lenta nunca prende.
         window.dispatchEvent(new Event("auth:refresh"));
-        // Pré-carrega já o chunk do sweep: no fim dispara sem esperar import.
         const sweepReady = handEnabled
           ? import("../lib/sweep-success").catch(() => null)
           : Promise.resolve(null);
@@ -832,49 +566,41 @@ export function PageElastic({
         void dataDone.then(() => { dataReady = true; });
         const finishRefresh = () => {
           if (refreshGen.current !== gen) return;
-          // Dados chegaram: skeleton sai e confirma em Liquid Glass
-          // real da biblioteca (sweepSuccess), sem flash de skeleton
-          // se os dados já tinham chegado durante a mão.
           setSkeletonVisible(false);
           window.dispatchEvent(new Event("sar:refresh-done"));
-          refreshingRef.current = false;
-          setRefreshing(false);
+          setY(0);
           topClampRef.current = false;
           hideHand();
-          // Página 100% assentada ANTES do sweep: em ee8fe3c o sweep
-          // disparava com elementos ainda deslocados pela gravidade e a
-          // fotografia da biblioteca saía desalinhada (texto duplicado/
-          // ghosting + véu azul a piscar sobre texto em movimento).
-          setY(0);
-          // Sweep logo, sem atraso (Zerox): chunk já pré-carregado e
-          // tune rápido em sweep-success. Gelatina continua por baixo
-          // com offsets pequenos descendentes, sem duplicar texto:
-          // snapshot com página em y=0 e elementos a assentar.
-          if (handEnabled)
-            void sweepReady.then((m) => {
-              if (refreshGen.current === gen) m?.sweepSuccess();
-            });
+          requestAnimationFrame(() => {
+            if (refreshGen.current !== gen) return;
+            refreshingRef.current = false;
+            settlingRef.current = false;
+            setScrollLock(false);
+            setRefreshing(false);
+            if (handEnabled) {
+              void sweepReady.then((m) => {
+                if (refreshGen.current === gen) m?.sweepSuccess();
+              });
+            }
+          });
         };
         const waitDataThenFinish = () => {
           if (dataReady) { finishRefresh(); return; }
-          setSkeletonVisible(true); // skeleton atrás da barra intacta
+          const showTimer = window.setTimeout(() => {
+            if (refreshGen.current === gen && !dataReady) setSkeletonVisible(true);
+          }, 180);
           void dataDone.then(() => {
+            window.clearTimeout(showTimer);
             finishRefresh();
           });
         };
 
         if (!handEnabled) {
-          // Reduced-motion: elástico simples, skeleton atrás.
-          setSkeletonVisible(true);
           controls.current = animate(y, 0, { ...TOP_SPRING, onUpdate: (v) => setY(v) });
           void dataDone.then(() => window.setTimeout(finishRefresh, 120));
           return;
         }
 
-        // Sequência da prévia: espera onde soltou até a mão agarrar
-        // (1,583s), sobe pegada 1:1 à mão, larga aos 3,250s e assenta
-        // calmo. Timeline por rAF+relógio com currentTime como correção
-        // (nunca só requestVideoFrameCallback, que pode não disparar).
         const video = videoRef.current;
         let startedAt: number | null = null;
         let done = false;
@@ -887,19 +613,14 @@ export function PageElastic({
           setHandVisible(false);
           video?.pause();
           if (video) { try { video.currentTime = 0; } catch { /* noop */ } }
-          // Largou o pano: gelatina nos elementos + assentamento rápido
-          // (430ms) para o sweep vir logo a seguir, sem espera.
-          triggerJelly(16 + releasedY * 0.22);
           const from = y.get();
           const t0 = performance.now();
           const stepSettle = (now: number) => {
             if (refreshGen.current !== gen) return;
-            const u = Math.min((now - t0) / 560, 1);
-            // Mola esticada e solta: desce rapido, passa um toque,
-            // volta e encaixa (clamp >=0: nunca acima do topo).
-            const e = 1 - Math.exp(-5.2 * u) * Math.cos(9.5 * u);
+            const u = Math.min((now - t0) / 320, 1);
+            // Curva monotónica suave (ease-out cúbica): desce e encaixa sem pular.
+            const e = 1 - Math.pow(1 - u, 3);
             setY(Math.max(0, from * (1 - e)));
-            kickPhysics();
             if (u < 1) requestAnimationFrame(stepSettle);
             else { setY(0); waitDataThenFinish(); }
           };
@@ -924,7 +645,6 @@ export function PageElastic({
             settle();
             return;
           }
-          kickPhysics();
           requestAnimationFrame(loop);
         };
         const begin = () => {
@@ -954,37 +674,38 @@ export function PageElastic({
         });
         return;
       }
-      // Release sem refresh: mola rígida criticamente amortecida +
-      // clamp y>=0 no topo (fundo simétrico y<=0), sem mão (11f1396).
-      if (g.dir > 0) { topClampRef.current = true; triggerJelly(11 + Math.abs(y.get()) * 0.16); }
+      // Release sem refresh: mola única criticamente amortecida, zero tremor.
+      if (g.dir > 0) { topClampRef.current = true; settlingRef.current = true; }
       controls.current = animate(y, 0, {
         ...(g.dir > 0 ? TOP_SPRING : CLOTH_SPRING),
         onUpdate: (v) => setY(g.dir > 0 ? Math.max(v, 0) : Math.min(v, 0)),
         onComplete: () => {
           setY(0);
           topClampRef.current = false;
+          settlingRef.current = false;
           hideHand();
         },
       });
-      kickPhysics();
     };
     const onTouchEnd = () => endGesture(true);
     const onTouchCancel = () => endGesture(false);
+    const onWheel = (e: WheelEvent) => {
+      if (refreshingRef.current || settlingRef.current) e.preventDefault();
+    };
 
-    // Listeners na JANELA, não só no conteúdo: dedo sobre barra inferior,
-    // padding do shell, modal em portal ou ferramenta fixa também engata
-    // (antes esses toques nunca chegavam ao wrapper — scanner incluído).
     window.addEventListener("click", onClickCapture, true);
     window.addEventListener("touchstart", onTouchStart, { passive: true });
     window.addEventListener("touchmove", onTouchMove, { passive: false });
     window.addEventListener("touchend", onTouchEnd, { passive: true });
     window.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    window.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       window.removeEventListener("click", onClickCapture, true);
       window.removeEventListener("touchstart", onTouchStart);
       window.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("touchend", onTouchEnd);
       window.removeEventListener("touchcancel", onTouchCancel);
+      window.removeEventListener("wheel", onWheel);
       html.style.overscrollBehaviorY = prevHtml;
       body.style.overscrollBehaviorY = prevBody;
     };
@@ -1013,7 +734,7 @@ export function PageElastic({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.14, ease: "easeOut" }}
-            className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[min(100%,100dvh)] overflow-hidden bg-white/[0.92]"
+            className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[min(100%,100dvh)] overflow-hidden bg-background/[0.96]"
           >
             <RoutePageSkeleton pathname={resetKey} className="h-full" />
           </motion.div>

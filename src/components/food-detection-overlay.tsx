@@ -38,9 +38,9 @@ export function FoodDetectionOverlay({ targets, onTargetClick }: Props) {
 
           {/* Gradiente de iluminação orgânica */}
           <linearGradient id="food-stroke-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#34d399" stopOpacity="1" />
-            <stop offset="50%" stopColor="#10b981" stopOpacity="0.9" />
-            <stop offset="100%" stopColor="#059669" stopOpacity="1" />
+            <stop offset="0%" stopColor="#aeff00" stopOpacity="1" />
+            <stop offset="50%" stopColor="#aeff00" stopOpacity="0.9" />
+            <stop offset="100%" stopColor="#96e000" stopOpacity="1" />
           </linearGradient>
         </defs>
 
@@ -98,7 +98,7 @@ export function FoodDetectionOverlay({ targets, onTargetClick }: Props) {
                   cx={target.center.x}
                   cy={target.center.y}
                   r="1.2"
-                  fill="#10b981"
+                  fill="#aeff00"
                   stroke="#ffffff"
                   strokeWidth="0.3"
                   filter="url(#food-silhouette-glow)"

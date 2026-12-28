@@ -80,21 +80,26 @@ const ROOT_ALLOWED_PATHS = new Set([
 // essa reconciliação síncrona no clique bloqueava a lente líquida.
 const PageArea = memo(function PageArea({ pathname, loading }: { pathname: string; loading: boolean }) {
   if (loading) return <RoutePageSkeleton pathname={pathname} />;
-  // Página a abrir molinha (slime só transform, 300ms); chat/scanner fora
-  // (fixed/câmara não podem ganhar um ancestral com transform).
-  const slime = !pathname.startsWith("/chat") && !pathname.startsWith("/scanner");
+  // Mesma transição fluida da Comunidade em TODAS as abas principais:
+  // opacity + deslocamento suave (180ms cubic-bezier 0.22, 1, 0.36, 1).
+  // Em /chat e /scanner só opacidade (nunca criar ancestral com transform
+  // em cima de elementos fixed/câmara/teclado).
+  const noTransform = pathname.startsWith("/chat") || pathname.startsWith("/scanner");
   return (
     <PageElastic resetKey={pathname}>
-      <div
+      <motion.div
         key={pathname}
-        className={`flex min-h-0 w-full flex-1 flex-col ${pathname.startsWith("/comunidade") ? "page-slime-soft" : slime ? "page-slime-in" : ""}`}
+        initial={noTransform ? { opacity: 0 } : { opacity: 0, y: 10 }}
+        animate={noTransform ? { opacity: 1 } : { opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        className="flex min-h-0 w-full flex-1 flex-col"
       >
         <div data-sar-wave-target="true" className="flex min-h-0 w-full flex-1 flex-col">
           <Suspense fallback={<RoutePageSkeleton pathname={pathname} />}>
             <Outlet />
           </Suspense>
         </div>
-      </div>
+      </motion.div>
     </PageElastic>
   );
 });
@@ -102,7 +107,7 @@ const PageArea = memo(function PageArea({ pathname, loading }: { pathname: strin
 function TabBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
-    <span className="pointer-events-none absolute -right-2.5 -top-1.5 flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-[#16a34a] px-1 text-[10px] font-extrabold leading-none text-white shadow-sm ring-1 ring-white">
+    <span className="pointer-events-none absolute -right-2.5 -top-1.5 flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-[#aeff00] px-1 text-[10px] font-extrabold leading-none text-[#0e1600] shadow-sm ring-1 ring-white">
       {count > 99 ? "99+" : count}
     </span>
   );
@@ -128,7 +133,7 @@ function AppLayoutInner() {
     pendingRunInvitesCount,
   } = useCommunityInbox();
   const { t } = useTranslation();
-  const { prepareCamera, prewarmCamera } = useCamera();
+  const { prepareCamera } = useCamera();
   const qc = useQueryClient();
   const loc = useLocation();
   const router = useRouter();
@@ -251,6 +256,7 @@ function AppLayoutInner() {
   };
   useEffect(() => {
     // Nova secção (e chat, onde a barra está escondida) começa expandida.
+    navPartsRef.current = null;
     navProgressRef.current = 0;
     applyNavProgress(0);
     if (isChatRoute) return;
@@ -459,7 +465,7 @@ function AppLayoutInner() {
         void (async () => {
           const people = await listPeopleByIds([msg.senderId]).catch(() => []);
           const person = people[0] as { displayName?: string; avatarUrl?: string } | undefined;
-          const sender = person?.displayName || "Nova mensagem";
+          const sender = person?.displayName || t("app.newMessage");
           await nativeCallPlugin()?.showMessage?.({
             sender, text: msg.text, conversationId: msg.conversationId,
             seq: String(msg.seq), senderId: msg.senderId, avatar: person?.avatarUrl || "",
@@ -472,8 +478,8 @@ function AppLayoutInner() {
           if (a.type === "reply" && a.conversationId && a.text) {
             try {
               await community.replyToConversation(user.id, a.conversationId, a.text);
-              toast.success("Resposta enviada.");
-            } catch { toast.error("Resposta não enviada. Abre a conversa e tenta outra vez."); }
+              toast.success(t("app.replySent"));
+            } catch { toast.error(t("app.replyFailed")); }
           } else if (a.type === "markSeen" && a.conversationId) {
             await community.markSeenByConversation(user.id, a.conversationId).catch(() => undefined);
           } else if (a.type === "openUrl" && a.url?.startsWith("/")) {
@@ -608,13 +614,13 @@ function AppLayoutInner() {
   const communityTabs = useMemo(
     () =>
       [
-        { value: "mensagens", label: "Mensagens", Icon: MessageCircle },
-        { value: "amigos", label: "Busca", Icon: UserPlus },
-        { value: "mapa", label: "Mapa", Icon: MapIcon },
-        { value: "corridas", label: "Corridas", Icon: Footprints },
-        { value: "voltar", label: "Voltar", Icon: House },
+        { value: "mensagens", label: t("app.tabMessages"), Icon: MessageCircle },
+        { value: "amigos", label: t("app.tabSearch"), Icon: UserPlus },
+        { value: "mapa", label: t("app.tabMap"), Icon: MapIcon },
+        { value: "corridas", label: t("app.tabRuns"), Icon: Footprints },
+        { value: "voltar", label: t("app.tabBack"), Icon: House },
       ] as const,
-    [],
+    [t],
   );
   // Só anima entrada ao trocar entre barra da app e da Comunidade;
   // mudar de aba dentro da mesma barra só atualiza strokeWidth sem
@@ -733,14 +739,16 @@ function AppLayoutInner() {
           startTransition(() => { navigate({ to: "/comunidade" }); });
         } else {
           gate.firstAt = now;
-          toast.info("Clica mais uma vez para entrar na Comunidade.");
+          toast.info(t("app.tapAgainCommunity"));
         }
       } else if (to !== loc.pathname) {
         setOptimisticTab(to);
-        startTransition(() => { navigate({ to: to as (typeof tabs)[number]["to"] }); });
+        requestAnimationFrame(() => {
+          startTransition(() => { navigate({ to: to as (typeof tabs)[number]["to"] }); });
+        });
       }
     },
-    [isCommunity, communitySection, loc.pathname, navigate],
+    [isCommunity, communitySection, loc.pathname, navigate, t],
   );
 
   if (!loading && !user) return <Navigate to="/login" replace />;
@@ -758,9 +766,9 @@ function AppLayoutInner() {
           Perfil sem blur. Blur só no chat, na Busca (input/categorias)
           e por baixo da barra de navegação inferior. */}
       {!isOnline && (
-        <div className="fixed inset-x-0 top-0 z-[96] flex justify-center pt-[max(0.5rem,var(--safe-top,0px))] pointer-events-none">
+        <div className="fixed inset-x-0 top-0 z-[38] flex justify-center pt-[max(0.5rem,var(--safe-top,0px))] pointer-events-none">
           <p className="rounded-full bg-black px-4 py-1.5 text-[13px] font-bold text-white shadow-lg">
-            Sem internet — a mostrar o que está guardado. Envia quando voltar.
+            {t("app.offlineBanner")}
           </p>
         </div>
       )}
@@ -774,14 +782,14 @@ function AppLayoutInner() {
             ? "0px"
             : "calc(var(--main-padding-bottom, 120px) + var(--safe-bottom, 0px))",
         }}
-        className={`flex-1 w-full max-w-[500px] bg-card ${
-          isChatRoute
-            ? "pt-0 border-none shadow-none min-h-0"
-            : "pt-4 sm:pt-6 border-x border-border shadow-xl min-h-screen"
-        } relative flex flex-col`}
+        className={`relative flex flex-1 w-full flex-col bg-background ${
+          isChatRoute ? "pt-0 min-h-0" : "pt-4 sm:pt-6 min-h-screen"
+        }`}
       >
         <div
-          className={`w-full flex-1 flex flex-col min-h-0 ${isChatRoute ? "px-0" : "px-3.5 sm:px-5"}`}
+          className={`flex w-full flex-1 flex-col min-h-0 ${
+            isChatRoute ? "px-0" : "px-5 sm:px-6 lg:px-8"
+          }`}
         >
           <PageArea pathname={loc.pathname} loading={loading} />
         </div>
@@ -795,7 +803,7 @@ function AppLayoutInner() {
         initial={false}
         animate={{ opacity: isNavVisible ? 1 : 0, pointerEvents: isNavVisible ? "auto" : "none" }}
         transition={{ type: "spring", stiffness: 560, damping: 38, mass: 0.45 }}
-        className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 isolate mx-auto w-full max-w-[500px] touch-manipulation transform-gpu px-3"
+        className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 isolate mx-auto w-full max-w-[560px] touch-manipulation transform-gpu px-4"
         style={{ paddingBottom: "calc(var(--android-nav-bottom, 12px) + var(--safe-bottom, 0px))" }}
       >
         {/* Fundo + blur ATRÁS da barra, fora do wrapper que escala (não
@@ -809,10 +817,10 @@ function AppLayoutInner() {
           <div
             aria-hidden="true"
             data-glass-skip=""
-            className="bottom-blur-veil pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[calc(100%+76px)]"
+            className="bottom-blur-veil pointer-events-none fixed inset-x-0 bottom-0 z-0 h-[calc(100px+var(--safe-bottom,0px))]"
             style={{
               backgroundImage:
-                "linear-gradient(to bottom, transparent 40%, color-mix(in oklab, var(--card) 55%, transparent) 62%, var(--card) 82%, var(--card) 100%)",
+                "linear-gradient(to bottom, transparent 15%, color-mix(in oklab, var(--background) 62%, transparent) 50%, var(--background) 80%, var(--background) 100%)",
             }}
           />
         )}
@@ -834,12 +842,12 @@ function AppLayoutInner() {
               if (isCommunity && idx === 4) {
                 e.preventDefault(); e.stopPropagation();
                 casinhaDownRef.current = true;
-                prewarmCamera("environment");
+                void prepareCamera();
                 return;
               }
               const to = isCommunity ? undefined : tabs[idx]?.to;
               if (to === "/scanner") {
-                prewarmCamera("environment");
+                void prepareCamera();
               } else if (to === "/chat") {
                 import("@/components/chat-markdown").catch(() => {});
               }
@@ -879,10 +887,10 @@ function AppLayoutInner() {
             }
           }}
           className="relative z-10 origin-bottom transform-gpu"
-          style={{ ["--tab-bar-accent" as string]: "#2E4A3B" }}
+          style={{ ["--tab-bar-accent" as string]: "#2f4a00" }}
         >
           <GlassTabBar
-            aria-label="Navegação"
+            aria-label={t("app.navAria")}
             solid
             lens="liquid"
             value={isCommunity ? communitySection : activeTab}

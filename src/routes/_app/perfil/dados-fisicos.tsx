@@ -5,28 +5,26 @@ import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { Slider } from "@/components/ui/slider";
-import { ArrowLeft, Cake, Flame, Loader2, Minus, Plus, Ruler, Weight } from "lucide-react";
+import { ArrowLeft, Cake, Flame, Loader2, Ruler, Weight } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { useTranslation } from "@/lib/strings";
 import { MASCOTE_CALIBRACAO } from "@/lib/mascote-poses";
 
 export const Route = createFileRoute("/_app/perfil/dados-fisicos")({ component: DadosPage });
 
-/** Rótulos só desta pré-visualização (sem mexer no strings.ts global). */
-const L = {
-  pt: { imc: "IMC", tmb: "TMB", meta: "Meta/dia", baixo: "Abaixo", normal: "Saudável", excesso: "Excesso", obesidade: "Obesidade", anos: "anos" },
-  en: { imc: "BMI", tmb: "BMR", meta: "Goal/day", baixo: "Under", normal: "Healthy", excesso: "Over", obesidade: "Obese", anos: "yrs" },
-  fr: { imc: "IMC", tmb: "MB", meta: "Objectif/j", baixo: "Insuffisant", normal: "Sain", excesso: "Surpoids", obesidade: "Obésité", anos: "ans" },
-} as const;
-
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const round1 = (v: number) => Math.round(v * 10) / 10;
+
+function parseLocaleDecimal(raw: string): number {
+  const cleaned = raw.replace(",", ".").replace(/[^0-9.]/g, "");
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
 
 /**
  * Dados físicos editados no sítio. `embedded` = expansão dentro do hub do
  * perfil (sem navegar ao guardar, sem card dentro de card); sem ele, é o
- * corpo da página /perfil/dados-fisicos.
- * Guardar/API iguais: update de idade/peso/altura em profiles.
+ * corpo da página /perfil/dados-fisicos com grade estrutural de 8 colunas.
  */
 export function DadosFisicosEditor({
   embedded = false,
@@ -36,8 +34,7 @@ export function DadosFisicosEditor({
   onSaved?: () => void;
 }) {
   const { user, profile, refresh } = useAuth();
-  const { t, lang } = useTranslation();
-  const l = L[lang] ?? L.pt;
+  const { t, formatDecimal, formatNumber } = useTranslation();
   const nav = useNavigate();
   const [idade, setIdade] = useState<number>(profile?.idade ?? 28);
   const [peso, setPeso] = useState<number>(Number(profile?.peso ?? 70));
@@ -57,7 +54,11 @@ export function DadosFisicosEditor({
     setSaving(true);
     const { error } = await supabase
       .from("profiles")
-      .update({ idade, peso, altura })
+      .update({
+        idade: clamp(Math.round(idade || 28), 10, 120),
+        peso: round1(clamp(peso || 70, 20, 350)),
+        altura: clamp(Math.round(altura || 170), 50, 250),
+      })
       .eq("id", user.id);
     setSaving(false);
     if (error) {
@@ -65,13 +66,13 @@ export function DadosFisicosEditor({
       return;
     }
     await refresh();
-    toast.success(t("subpages.physicalData.success")); sweepSuccess();
+    toast.success(t("subpages.physicalData.success"));
+    sweepSuccess();
     if (embedded) onSaved?.();
     else nav({ to: "/perfil" });
   };
 
   // Pré-visualização ao vivo (só leitura — não guarda nada).
-  // Mesma fórmula da página de metas: TMB Mifflin (+5) × 1,4 ± objetivo.
   const valid = idade > 0 && peso > 0 && altura > 0;
   const imc = valid ? peso / (altura / 100) ** 2 : null;
   const tmb = valid ? Math.round(10 * peso + 6.25 * altura - 5 * idade + 5) : null;
@@ -81,36 +82,62 @@ export function DadosFisicosEditor({
     imc === null
       ? null
       : imc < 18.5
-        ? { label: l.baixo, cls: "bg-sky-500/15 text-sky-700" }
+        ? { label: t("dadosFisicos.baixo"), cls: "bg-sky-500/15 text-sky-700" }
         : imc < 25
-          ? { label: l.normal, cls: "bg-emerald-500/15 text-emerald-700" }
+          ? { label: t("dadosFisicos.normal"), cls: "bg-[#aeff00]/25 text-[#2f4a00]" }
           : imc < 30
-            ? { label: l.excesso, cls: "bg-amber-500/20 text-amber-700" }
-            : { label: l.obesidade, cls: "bg-red-500/15 text-red-700" };
-  // Posição do marcador na escala IMC 14–40.
+            ? { label: t("dadosFisicos.excesso"), cls: "bg-amber-500/20 text-amber-700" }
+            : { label: t("dadosFisicos.obesidade"), cls: "bg-red-500/15 text-red-700" };
   const imcPos = imc === null ? 0 : clamp(((imc - 14) / 26) * 100, 0, 100);
 
   const fields = [
     {
-      key: "idade", Icon: Cake, label: t("subpages.physicalData.age"), unit: l.anos,
-      value: idade, set: setIdade, min: 10, max: 120, step: 1,
+      key: "idade",
+      Icon: Cake,
+      label: t("subpages.physicalData.age"),
+      unit: t("dadosFisicos.anos"),
+      value: idade,
+      set: setIdade,
+      min: 10,
+      max: 120,
+      step: 1,
+      decimals: 0,
     },
     {
-      key: "peso", Icon: Weight, label: t("subpages.physicalData.weight"), unit: "kg",
-      value: peso, set: setPeso, min: 20, max: 350, step: 0.5,
+      key: "peso",
+      Icon: Weight,
+      label: t("subpages.physicalData.weight"),
+      unit: t("common.kg"),
+      value: peso,
+      set: setPeso,
+      min: 20,
+      max: 350,
+      step: 0.5,
+      decimals: 1,
     },
     {
-      key: "altura", Icon: Ruler, label: t("subpages.physicalData.height"), unit: "cm",
-      value: altura, set: setAltura, min: 50, max: 250, step: 1,
+      key: "altura",
+      Icon: Ruler,
+      label: t("subpages.physicalData.height"),
+      unit: t("common.cm"),
+      value: altura,
+      set: setAltura,
+      min: 50,
+      max: 250,
+      step: 1,
+      decimals: 0,
     },
   ];
 
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [draftText, setDraftText] = useState<string>("");
+
   return (
     <div className="space-y-4">
-      <div className={embedded ? "space-y-4" : "glass-card space-y-4 p-5"}>
+      <div className={embedded ? "space-y-4" : "glass-card space-y-5 p-5 sm:p-6"}>
         {/* Mascote + pré-visualização ao vivo */}
-        <div className="flex items-stretch gap-3">
-          <div className="relative w-[104px] shrink-0 overflow-hidden rounded-[26px] bg-gradient-to-b from-emerald-100 via-lime-50 to-secondary/60">
+        <div className="grid grid-cols-8 items-stretch gap-3">
+          <div className="relative col-span-3 sm:col-span-2 overflow-hidden rounded-[26px] bg-gradient-to-b from-emerald-100 via-lime-50 to-secondary/60">
             <span aria-hidden className="absolute -right-4 -top-4 size-14 rounded-full bg-primary/10" />
             <span aria-hidden className="absolute -left-3 bottom-6 size-8 rounded-full bg-accent/20" />
             <img
@@ -121,12 +148,14 @@ export function DadosFisicosEditor({
             />
           </div>
 
-          <div className="min-w-0 flex-1 space-y-2.5">
+          <div className="col-span-5 sm:col-span-6 flex min-w-0 flex-col justify-between gap-2.5">
             <div className="flex items-end justify-between gap-2">
               <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.14em] text-primary/70">{l.imc}</p>
+                <p className="text-[10px] font-black uppercase tracking-[0.14em] text-primary/70">
+                  {t("dadosFisicos.imc")}
+                </p>
                 <p className="font-display text-[34px] font-black leading-none text-foreground">
-                  {imc === null ? "—" : imc.toFixed(1).replace(".", ",")}
+                  {imc === null ? "—" : formatDecimal(imc, 1)}
                 </p>
               </div>
               {imcInfo && (
@@ -145,79 +174,98 @@ export function DadosFisicosEditor({
             </div>
             <div className="grid grid-cols-2 gap-2 pt-0.5">
               <div className="rounded-2xl bg-secondary/50 px-3 py-2">
-                <p className="text-[9px] font-black uppercase tracking-[0.14em] text-muted-foreground">{l.tmb}</p>
+                <p className="text-[9px] font-black uppercase tracking-[0.14em] text-muted-foreground">
+                  {t("dadosFisicos.tmb")}
+                </p>
                 <p className="font-display text-base font-black leading-tight">
-                  {tmb ?? "—"} <span className="text-[10px] font-bold text-muted-foreground">kcal</span>
+                  {tmb === null ? "—" : formatNumber(tmb)}{" "}
+                  <span className="text-[10px] font-bold text-muted-foreground">{t("common.kcal")}</span>
                 </p>
               </div>
               <div className="rounded-2xl bg-primary/[0.08] px-3 py-2">
                 <p className="flex items-center gap-1 text-[9px] font-black uppercase tracking-[0.14em] text-primary/80">
-                  <Flame className="size-3" /> {l.meta}
+                  <Flame className="size-3" /> {t("dadosFisicos.meta")}
                 </p>
                 <p className="font-display text-base font-black leading-tight text-primary">
-                  {metaCal ?? "—"} <span className="text-[10px] font-bold opacity-70">kcal</span>
+                  {metaCal === null ? "—" : formatNumber(metaCal)}{" "}
+                  <span className="text-[10px] font-bold opacity-70">{t("common.kcal")}</span>
                 </p>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Steppers + sliders */}
-        {fields.map((f) => (
-          <div key={f.key} className="rounded-[24px] border border-border/50 bg-card/70 px-4 py-3.5">
-            <div className="flex items-center gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/[0.08] text-primary">
-                <f.Icon className="size-[18px]" strokeWidth={1.8} />
-              </span>
-              <span className="min-w-0 flex-1 truncate text-[11px] font-black uppercase tracking-[0.1em] text-black/55">
-                {f.label}
-              </span>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  aria-label="-"
-                  onClick={() => f.set(round1(clamp(f.value - f.step, f.min, f.max)))}
-                  className="grid size-9 place-items-center rounded-full border border-border/60 bg-secondary/50 text-foreground transition active:scale-90"
-                >
-                  <Minus className="size-4" />
-                </button>
-                <label className="flex w-[86px] items-baseline justify-center gap-1 rounded-full bg-secondary/60 px-2 py-1.5 focus-within:ring-2 focus-within:ring-primary/25">
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    aria-label={f.label}
-                    value={f.value || ""}
-                    onChange={(e) => f.set(+e.target.value)}
-                    onBlur={() => f.set(round1(clamp(f.value || f.min, f.min, f.max)))}
-                    className="w-full min-w-0 bg-transparent text-center font-display text-lg font-black outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                  />
-                  <span className="shrink-0 text-[10px] font-bold text-muted-foreground">{f.unit}</span>
-                </label>
-                <button
-                  type="button"
-                  aria-label="+"
-                  onClick={() => f.set(round1(clamp(f.value + f.step, f.min, f.max)))}
-                  className="grid size-9 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm transition active:scale-90"
-                >
-                  <Plus className="size-4" />
-                </button>
+        <p className="px-1 text-xs font-medium text-muted-foreground">
+          {t("dadosFisicos.hint")}
+        </p>
+
+        {/* Controles otimizados: leitura/edição direta + slider tátil proporcional (sem +/- redundantes) */}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {fields.map((f) => {
+            const isEditing = editingKey === f.key;
+            const displayVal =
+              f.decimals > 0 ? formatDecimal(f.value, f.decimals) : formatNumber(Math.round(f.value));
+            return (
+              <div
+                key={f.key}
+                className="rounded-[24px] border border-border/50 bg-card/80 px-4 py-4 transition-colors"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/[0.08] text-primary">
+                    <f.Icon className="size-[18px]" strokeWidth={1.8} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[11px] font-black uppercase tracking-[0.1em] text-black/55">
+                    {f.label}
+                  </span>
+                  <label className="flex min-w-[92px] shrink-0 items-baseline justify-center gap-1 rounded-2xl bg-secondary/70 px-3 py-1.5 focus-within:ring-2 focus-within:ring-primary/30">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label={f.label}
+                      value={isEditing ? draftText : displayVal}
+                      onFocus={() => {
+                        setEditingKey(f.key);
+                        setDraftText(displayVal);
+                      }}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setDraftText(raw);
+                        const parsed = parseLocaleDecimal(raw);
+                        if (parsed > 0) f.set(round1(parsed));
+                      }}
+                      onBlur={() => {
+                        const parsed = parseLocaleDecimal(draftText);
+                        f.set(round1(clamp(parsed || f.min, f.min, f.max)));
+                        setEditingKey(null);
+                      }}
+                      className="w-14 bg-transparent text-center font-display text-lg font-black text-foreground outline-none tabular-nums"
+                    />
+                    <span className="shrink-0 text-[10px] font-bold text-muted-foreground">
+                      {f.unit}
+                    </span>
+                  </label>
+                </div>
+                <Slider
+                  aria-label={f.label}
+                  className="mt-4 [&_[data-slot=slider-thumb]]:size-5"
+                  min={f.min}
+                  max={f.max}
+                  step={f.step}
+                  value={[clamp(f.value || f.min, f.min, f.max)]}
+                  onValueChange={([v]) => {
+                    setEditingKey(null);
+                    f.set(round1(v));
+                  }}
+                />
+                <div className="mt-1.5 flex justify-between text-[10px] font-bold text-muted-foreground/70 tabular-nums">
+                  <span>{formatNumber(f.min)}</span>
+                  <span>{formatNumber(Math.round((f.min + f.max) / 2))}</span>
+                  <span>{formatNumber(f.max)}</span>
+                </div>
               </div>
-            </div>
-            <Slider
-              aria-label={f.label}
-              className="mt-3 [&_[data-slot=slider-thumb]]:size-5"
-              min={f.min}
-              max={f.max}
-              step={f.step}
-              value={[clamp(f.value || f.min, f.min, f.max)]}
-              onValueChange={([v]) => f.set(round1(v))}
-            />
-            <div className="mt-1 flex justify-between text-[9px] font-bold text-muted-foreground/70">
-              <span>{f.min}</span>
-              <span>{f.max}</span>
-            </div>
-          </div>
-        ))}
+            );
+          })}
+        </div>
       </div>
 
       <GlassButton
@@ -242,20 +290,31 @@ function DadosPage() {
   const { t } = useTranslation();
 
   return (
-    <div className="space-y-7 pb-4 animate-in fade-in duration-[260ms]">
-      <header className="space-y-4 pt-1">
-        <GlassButton asChild aria-label={t("common.back")} className="text-neutral-900" style={{ width: 44, height: 44, padding: 0 }}>
+    <div className="sar-grid-8 -mx-5 sm:-mx-6 lg:-mx-8 space-y-6 pb-4 animate-in fade-in duration-[260ms]">
+      <header className="col-span-8 space-y-4 pt-1">
+        <GlassButton
+          asChild
+          aria-label={t("common.back")}
+          className="text-neutral-900"
+          style={{ width: 44, height: 44, padding: 0 }}
+        >
           <Link to="/perfil">
             <ArrowLeft className="size-5" />
           </Link>
         </GlassButton>
         <div>
-          <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">{t("subpages.physicalData.title")}</h1>
-          <p className="mt-1 text-[13px] font-medium text-muted-foreground">{t("subpages.physicalData.subtitle")}</p>
+          <h1 className="ios-large-title flex items-center gap-2.5 text-neutral-900">
+            {t("subpages.physicalData.title")}
+          </h1>
+          <p className="mt-1 text-[13px] font-medium text-muted-foreground">
+            {t("subpages.physicalData.subtitle")}
+          </p>
         </div>
       </header>
 
-      <DadosFisicosEditor />
+      <div className="col-span-8">
+        <DadosFisicosEditor />
+      </div>
     </div>
   );
 }

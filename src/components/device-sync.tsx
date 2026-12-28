@@ -13,6 +13,7 @@ import {
   type SyncState,
 } from "@/lib/device-sync";
 import { DotMatrixLoader } from "@/components/dot-matrix-loader";
+import { useTranslation } from "@/lib/strings";
 
 function SyncSheet({
   myId,
@@ -23,6 +24,7 @@ function SyncSheet({
   onClose: () => void;
   onDone?: () => void;
 }) {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<"choose" | "send" | "receive">("choose");
   const [state, setState] = useState<SyncState | null>(null);
   const [qr, setQr] = useState<string | null>(null);
@@ -78,7 +80,7 @@ function SyncSheet({
   const scanQr = async () => {
     if (scanStartingRef.current || scanStopRef.current) return;
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCamMsg("Este dispositivo não lê QR aqui — escreve o código de 6 letras/números.");
+      setCamMsg(t("syncExtra.qrUnsupported"));
       return;
     }
     scanStartingRef.current = true;
@@ -96,7 +98,7 @@ function SyncSheet({
           if (typeof req?.granted === "boolean") {
             osCamGranted = req.granted;
             if (!req.granted) {
-              setCamMsg("Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números.");
+              setCamMsg(t("syncExtra.noCamPerm"));
               return;
             }
           }
@@ -108,7 +110,7 @@ function SyncSheet({
             check = await Camera.requestPermissions({ permissions: ["camera"] });
           }
           if (check?.camera !== "granted") {
-            setCamMsg("Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números.");
+            setCamMsg(t("syncExtra.noCamPerm"));
             return;
           }
           osCamGranted = true;
@@ -296,8 +298,8 @@ function SyncSheet({
       const name = (e as Error)?.name;
       setCamMsg(
         name === "NotAllowedError" || name === "SecurityError"
-          ? "Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números."
-          : "Não consegui abrir a câmara traseira agora — escreve o código de 6 letras/números.",
+          ? t("syncExtra.noCamPerm")
+          : t("syncExtra.rearCamErr"),
       );
     } finally {
       scanStartingRef.current = false;
@@ -325,7 +327,7 @@ function SyncSheet({
       onTouchMove={(e) => e.stopPropagation()}
       onTouchEnd={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[90] flex h-[100dvh] w-[100dvw] items-end justify-center bg-black/35 sm:items-center"
+      className="fixed inset-0 z-[38] flex h-[100dvh] w-[100dvw] items-end justify-center bg-black/35 sm:items-center"
       style={{ top: 0, left: 0, right: 0, bottom: 0 }}
       onClick={() => { if (state?.phase === "transferring") return; cleanup(); onClose(); }}
     >
@@ -352,18 +354,16 @@ function SyncSheet({
         className="relative z-10 w-full max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[28px] bg-white px-5 pt-2 text-black sm:rounded-[28px]"
       >
         <div
-          aria-label="Arrastar para fechar"
+          aria-label={t("community.dragToClose")}
           onPointerDown={(e) => { e.stopPropagation(); dragControls.start(e); }}
           className="mx-auto mb-2 flex h-6 w-full cursor-grab touch-none items-center justify-center active:cursor-grabbing"
         >
           <span className="h-1.5 w-12 rounded-full bg-black/20" />
         </div>
-        <p className="mb-1 text-lg font-bold tracking-tight">Sincronizar dispositivos</p>
+        <p className="mb-1 text-lg font-bold tracking-tight">{t("community.syncTitle")}</p>
         <p className="mb-4 flex items-start gap-2 text-sm leading-snug text-black/55">
-          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#16a34a]" strokeWidth={1.8} />
-          Direto entre os teus dois dispositivos, encriptado, sem guardar
-          mensagens em nenhuma base de dados. Mesma conta e confirmação do
-          código nos dois ecrãs.
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#aeff00]" strokeWidth={1.8} />
+          {t("community.syncDesc")}
         </p>
 
         {mode === "choose" && (
@@ -373,9 +373,9 @@ function SyncSheet({
               onClick={() => start("send")}
               className="pressable w-full rounded-3xl bg-black px-5 py-4 text-left font-bold text-white"
             >
-              Mostrar QR e código
+              {t("community.syncShowQr")}
               <span className="block text-sm font-medium text-white/60">
-                Mostra o QR ou o código de 6 letras/números para o outro dispositivo
+                {t("community.syncShowQrHint")}
               </span>
             </button>
             <button
@@ -383,9 +383,9 @@ function SyncSheet({
               onClick={() => setMode("receive")}
               className="pressable w-full rounded-3xl bg-black/[0.05] px-5 py-4 text-left font-bold text-black"
             >
-              Escanear QR ou inserir código
+              {t("community.syncScanQr")}
               <span className="block text-sm font-medium text-black/50">
-                Abre a câmara traseira ou escreve o código do outro dispositivo
+                {t("community.syncScanQrHint")}
               </span>
             </button>
           </div>
@@ -394,15 +394,14 @@ function SyncSheet({
         {mode === "send" && state?.phase === "waiting" && (
           <div className="text-center">
             {qr ? (
-              <img src={qr} alt="Código QR de sincronização" className="mx-auto size-[240px] rounded-3xl" />
+              <img src={qr} alt={t("syncExtra.qrAlt")} className="mx-auto size-[240px] rounded-3xl" />
             ) : (
               <div className="mx-auto flex size-[240px] items-center justify-center rounded-3xl bg-black/[0.05]">
                 <QrCode className="size-10 text-black/30" strokeWidth={1.4} />
               </div>
             )}
             <p className="mt-3 text-sm text-black/55">
-              No outro dispositivo: pressiona 4 dedos na Comunidade → Escanear QR, e lê
-              este QR ou escreve o código:
+              {t("syncExtra.otherDeviceHint")}
             </p>
             <p className="mt-2 select-all text-3xl font-black tracking-[0.3em]">{state.code}</p>
           </div>
@@ -427,7 +426,7 @@ function SyncSheet({
                 (qrBox ? (
                   <span
                     aria-hidden
-                    className={`pointer-events-none absolute rounded-xl border-4 transition-all duration-150 ${qrBox.ok ? "border-[#22c55e] bg-[#22c55e]/15" : "border-amber-400 bg-amber-400/10"}`}
+                    className={`pointer-events-none absolute rounded-xl border-4 transition-all duration-150 ${qrBox.ok ? "border-[#aeff00] bg-[#aeff00]/15" : "border-amber-400 bg-amber-400/10"}`}
                     style={{ left: `${qrBox.x}%`, top: `${qrBox.y}%`, width: `${qrBox.w}%`, height: `${qrBox.h}%` }}
                   />
                 ) : (
@@ -440,7 +439,7 @@ function SyncSheet({
                 ))}
               {(camLive || qrBox?.ok) && (
                 <span className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-xs font-bold text-white">
-                  {qrBox?.ok ? "QR detetado — a ligar…" : "Aponta ao QR do outro dispositivo"}
+                  {qrBox?.ok ? t("syncExtra.qrDetected") : t("syncExtra.pointAtQr")}
                 </span>
               )}
             </div>
@@ -450,14 +449,14 @@ function SyncSheet({
                 onClick={() => void scanQr()}
                 className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black px-5 py-3 font-bold text-white"
               >
-                <QrCode className="size-5 text-[#4ade80]" strokeWidth={1.7} /> Tentar abrir câmara traseira
+                <QrCode className="size-5 text-[#aeff00]" strokeWidth={1.7} /> {t("syncExtra.tryOpenRearCam")}
               </button>
             )}
             <div className="flex gap-2">
               <input
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
-                placeholder="CÓDIGO"
+                placeholder={t("community.syncCodePlaceholder")}
                 maxLength={6}
                 className="min-w-0 flex-1 rounded-full bg-black/[0.05] px-5 py-3 text-center text-lg font-black tracking-[0.3em] outline-none placeholder:text-black/30"
               />
@@ -467,20 +466,20 @@ function SyncSheet({
                 onClick={() => start("receive", codeInput)}
                 className="pressable shrink-0 rounded-full bg-black px-5 py-3 font-bold text-white disabled:opacity-40"
               >
-                Ligar
+                {t("community.syncConnect")}
               </button>
             </div>
           </div>
         )}
 
         {state?.phase === "connecting" && (
-          <p className="py-8 text-center font-semibold text-black/60">A ligar ao outro dispositivo…</p>
+          <p className="py-8 text-center font-semibold text-black/60">{t("community.syncConnecting")}</p>
         )}
 
         {state?.phase === "confirm" && (
           <div className="text-center">
             <p className="text-sm text-black/55">
-              Mesma conta verificada. Confirma que este código é exatamente igual nos dois ecrãs:
+              {t("syncExtra.sameAccountConfirm")}
             </p>
             <p className="my-3 text-4xl font-black tracking-[0.25em]">
               {state.sas.slice(0, 3)} {state.sas.slice(3)}
@@ -488,46 +487,46 @@ function SyncSheet({
             <button
               type="button"
               onClick={() => void syncRef.current?.confirm()}
-              className="pressable mx-auto flex items-center gap-2 rounded-full bg-[#22c55e] px-6 py-3 font-bold text-white"
+              className="pressable mx-auto flex items-center gap-2 rounded-full bg-[#aeff00] px-6 py-3 font-bold text-[#0e1600]"
             >
-              <Check className="size-5" strokeWidth={2} /> É igual — confirmar e sincronizar
+              <Check className="size-5" strokeWidth={2} /> {t("syncExtra.confirmMatch")}
             </button>
             <p className="mt-2 text-xs text-black/45">
-              A sincronização começa assim que os dois dispositivos confirmarem. Se o código diferir, fecha.
+              {t("syncExtra.waitBothConfirm")}
             </p>
           </div>
         )}
 
         {state?.phase === "transferring" && (
           <div className="py-8 text-center" aria-live="polite">
-            <span className="mx-auto mb-4 flex size-16 animate-pulse items-center justify-center rounded-full bg-[#dcfce7]">
-              <RefreshCw className="size-8 animate-spin text-[#166534]" strokeWidth={1.8} />
+            <span className="mx-auto mb-4 flex size-16 animate-pulse items-center justify-center rounded-full bg-[#ecffbf]">
+              <RefreshCw className="size-8 animate-spin text-[#2f4a00]" strokeWidth={1.8} />
             </span>
-            <p className="font-bold">A sincronizar os dois dispositivos…</p>
+            <p className="font-bold">{t("community.syncTransferring")}</p>
             <p className="mt-1 text-sm font-semibold text-black/60">
-              {state.total ? Math.round((state.sent / state.total) * 100) : 0}% — não saias desta tela até terminar.
+              {t("syncExtra.progressText", { pct: state.total ? Math.round((state.sent / state.total) * 100) : 0 })}
             </p>
             <div className="mx-auto mt-4 h-2 w-full max-w-[280px] overflow-hidden rounded-full bg-black/[0.07]">
-              <div className="h-full rounded-full bg-[#22c55e] transition-all" style={{ width: `${state.total ? Math.round((state.sent / state.total) * 100) : 0}%` }} />
+              <div className="h-full rounded-full bg-[#aeff00] transition-all" style={{ width: `${state.total ? Math.round((state.sent / state.total) * 100) : 0}%` }} />
             </div>
           </div>
         )}
 
         {state?.phase === "done" && (
           <div className="py-4 text-center">
-            <span className="mx-auto mb-3 flex size-14 items-center justify-center rounded-full bg-[#dcfce7]">
-              <Check className="size-7 text-[#166534]" strokeWidth={2} />
+            <span className="mx-auto mb-3 flex size-14 items-center justify-center rounded-full bg-[#ecffbf]">
+              <Check className="size-7 text-[#2f4a00]" strokeWidth={2} />
             </span>
-            <p className="font-bold">Sincronizado</p>
+            <p className="font-bold">{t("community.syncDone")}</p>
             <p className="text-sm text-black/55">
-              {state.messages} mensagens · {state.conversations} conversas
+              {t("syncExtra.doneCounts", { msgs: state.messages, convs: state.conversations })}
             </p>
             <button
               type="button"
               onClick={() => { cleanup(); onClose(); }}
               className="pressable mt-4 rounded-full bg-black px-6 py-2.5 font-bold text-white"
             >
-              Fechar
+              {t("community.close")}
             </button>
           </div>
         )}
@@ -540,7 +539,7 @@ function SyncSheet({
               onClick={() => { cleanup(); setMode("choose"); setState(null); }}
               className="pressable mt-4 rounded-full bg-black px-6 py-2.5 font-bold text-white"
             >
-              Tentar outra vez
+              {t("community.syncRetry")}
             </button>
           </div>
         )}
@@ -566,42 +565,83 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
   const [open, setOpen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRef = useRef(false);
+  const multiActiveRef = useRef(false);
   openRef.current = open;
 
   useEffect(() => {
     if (!myId) return;
+    const win = window as unknown as { __sarMultiTouchAt?: number; __sarSyncGestureAt?: number };
+    const markMultiTouch = (isFourOrMore: boolean) => {
+      win.__sarMultiTouchAt = Date.now();
+      if (isFourOrMore) {
+        multiActiveRef.current = true;
+        win.__sarSyncGestureAt = Date.now();
+      }
+      window.dispatchEvent(new Event("sar:multitouch-cancel"));
+    };
     const clear = () => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
+      multiActiveRef.current = false;
       setPoints([]);
     };
     const onTouch = (e: TouchEvent) => {
       if (openRef.current) return;
-      if (document.body.dataset.syncGestureOff === "1") { clear(); return; }
+      if (e.touches.length >= 2) {
+        markMultiTouch(e.touches.length >= 4);
+      }
+      if (document.body.dataset.syncGestureOff === "1") {
+        clear();
+        return;
+      }
       const target = e.target as Element | null;
-      if (target?.closest?.("[data-no-sync-gesture]")) { clear(); return; }
-      if (e.touches.length === 4) {
-        setPoints(Array.from(e.touches).map((t) => ({ x: t.clientX, y: t.clientY })));
+      if (target?.closest?.("[data-no-sync-gesture]")) {
+        clear();
+        return;
+      }
+      if (e.touches.length >= 4) {
+        setPoints(
+          Array.from(e.touches)
+            .slice(0, 5)
+            .map((t) => ({ x: t.clientX, y: t.clientY })),
+        );
         if (!timer.current) {
           timer.current = setTimeout(() => {
             timer.current = null;
+            multiActiveRef.current = false;
+            win.__sarSyncGestureAt = Date.now();
             setPoints([]);
-            try { navigator.vibrate?.(120); } catch { /* sem vibração */ }
+            try {
+              navigator.vibrate?.(120);
+            } catch {
+              /* sem vibração */
+            }
             setOpen(true);
-          }, 900);
+          }, 700);
         }
-      } else clear();
+      } else {
+        clear();
+      }
     };
-    window.addEventListener("touchstart", onTouch, { passive: true });
-    window.addEventListener("touchmove", onTouch, { passive: true });
-    window.addEventListener("touchend", onTouch, { passive: true });
-    window.addEventListener("touchcancel", clear, { passive: true });
+    const onContextMenu = (e: MouseEvent) => {
+      const recentMulti = Date.now() - (win.__sarMultiTouchAt ?? 0) < 900;
+      if (multiActiveRef.current || recentMulti) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("touchstart", onTouch, { capture: true, passive: true });
+    window.addEventListener("touchmove", onTouch, { capture: true, passive: true });
+    window.addEventListener("touchend", onTouch, { capture: true, passive: true });
+    window.addEventListener("touchcancel", clear, { capture: true, passive: true });
+    window.addEventListener("contextmenu", onContextMenu, { capture: true });
     return () => {
       clear();
-      window.removeEventListener("touchstart", onTouch);
-      window.removeEventListener("touchmove", onTouch);
-      window.removeEventListener("touchend", onTouch);
-      window.removeEventListener("touchcancel", clear);
+      window.removeEventListener("touchstart", onTouch, { capture: true });
+      window.removeEventListener("touchmove", onTouch, { capture: true });
+      window.removeEventListener("touchend", onTouch, { capture: true });
+      window.removeEventListener("touchcancel", clear, { capture: true });
+      window.removeEventListener("contextmenu", onContextMenu, { capture: true });
     };
   }, [myId]);
 
@@ -611,7 +651,7 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
         <span
           key={i}
           aria-hidden
-          className="pointer-events-none fixed z-[95] size-16 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border-4 border-[#22c55e] bg-[#22c55e]/20"
+          className="pointer-events-none fixed z-[39] size-16 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border-4 border-[#aeff00] bg-[#aeff00]/20"
           style={{ left: pt.x, top: pt.y }}
         />
       ))}

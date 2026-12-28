@@ -35,8 +35,8 @@ export function FoodDetectionStatusBadge({ status, scanning }: Props) {
             className="relative flex size-2 items-center justify-center"
           >
             {/* Pulso Verde Compacto */}
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full size-2 bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#aeff00] opacity-75" />
+            <span className="relative inline-flex rounded-full size-2 bg-[#aeff00] shadow-[0_0_6px_#aeff00]" />
           </motion.div>
         ) : (
           <div className="size-2 rounded-full bg-zinc-400/40 transition-colors duration-200" />

@@ -58,7 +58,7 @@ export type GlassTabBarProps<T extends string> = {
 const ROW_IN = 5
 const PILL_OVER = 3
 
-type LensState = { x: number; v: number; lift: number; target: number; raf: number; last: number }
+type LensState = { x: number; v: number; lift: number; liftTarget: number; target: number; raf: number; last: number }
 
 export function GlassTabBar<T extends string>({
   items,
@@ -86,7 +86,7 @@ export function GlassTabBar<T extends string>({
   const hostWidthRef = useRef(0)
   const dragRectRef = useRef<{ left: number; width: number } | null>(null)
   const pointerHandledAtRef = useRef(0)
-  const lens = useRef<LensState>({ x: index, v: 0, lift: 0, target: index, raf: 0, last: 0 })
+  const lens = useRef<LensState>({ x: index, v: 0, lift: 0, liftTarget: 0, target: index, raf: 0, last: 0 })
   const drag = useRef<{ id: number; startX: number; moved: boolean } | null>(null)
   const indexRef = useRef(index)
   indexRef.current = index
@@ -94,7 +94,7 @@ export function GlassTabBar<T extends string>({
   countRef.current = items.length
 
   const resyncTimer = useRef(0)
-  const springToRef = useRef<(target: number, liftTarget?: number) => void>(() => undefined)
+  const movePillRef = useRef<(target: number, liftTarget?: number, instant?: boolean) => void>(() => undefined)
   const choose = useCallback(
     (next: T) => {
       if (value === undefined) setOwn(next)
@@ -103,7 +103,7 @@ export function GlassTabBar<T extends string>({
       // ao entrar na Comunidade — Busca tocada mas secção fica Mapa),
       // a lente volta sozinha à secção REAL em vez de ficar na tocada.
       window.clearTimeout(resyncTimer.current)
-      resyncTimer.current = window.setTimeout(() => springToRef.current(indexRef.current), 450)
+      resyncTimer.current = window.setTimeout(() => movePillRef.current(indexRef.current, 0), 180)
     },
     [value, chosen, onValueChange],
   )
@@ -126,7 +126,7 @@ export function GlassTabBar<T extends string>({
   }, [])
 
   /** Paint the lens at fractional tab position `x` (0 = first tab's centre). GPU-only: never reads offsetWidth or writes width. */
-  const paint = useCallback((x: number, velocity: number, lift: number) => {
+  const paint = useCallback((x: number, velocity: number, lift: number, instant = true) => {
     const pill = pillRef.current
     if (!pill) return
     const hostWidth = hostWidthRef.current
@@ -138,6 +138,12 @@ export function GlassTabBar<T extends string>({
     const stretch = Math.min(0.22, Math.abs(velocity) * 0.05)
     const sx = 1 + stretch + lift * 0.04
     const sy = 1 - stretch * 0.45 + lift * 0.1
+    const reduced =
+      typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    pill.style.transition =
+      instant || reduced
+        ? 'none'
+        : 'transform 280ms cubic-bezier(0.22, 1.16, 0.36, 1)'
     pill.style.transform =
       `translate3d(${(centre - width / 2).toFixed(2)}px,0,0) scale(${sx.toFixed(3)},${sy.toFixed(3)})`
     pill.style.opacity = count ? '1' : '0'
@@ -148,63 +154,43 @@ export function GlassTabBar<T extends string>({
     lens.current.raf = 0
   }, [])
 
-  /** Spring the lens to `target` (fractional while dragging, whole at rest). */
+  /** Move the lens smoothly on the GPU compositor thread so heavy route changes never freeze it. */
   const springTo = useCallback(
-    (target: number, liftTarget = 0) => {
+    (target: number, liftTarget = 0, instant = false) => {
       const s = lens.current
+      stop()
+      const delta = target - s.x
       s.target = target
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        s.x = target
-        s.v = 0
-        s.lift = liftTarget
-        paint(s.x, 0, s.lift)
-        return
-      }
-      if (s.raf) return
-      s.last = performance.now()
-      const tick = (now: number) => {
-        const dt = Math.min(0.032, Math.max(0.001, (now - s.last) / 1000))
-        s.last = now
-        // Critically-damped-ish spring (omega ~ 20, zeta ~ 0.85): a small
-        // overshoot, then centred exactly on the tab.
-        const omega = 20
-        const zeta = 0.85
-        const accel = omega * omega * (s.target - s.x) - 2 * zeta * omega * s.v
-        s.v += accel * dt
-        s.x += s.v * dt
-        s.lift += (liftTarget - s.lift) * Math.min(1, dt * 18)
-        const settled = Math.abs(s.target - s.x) < 0.001 && Math.abs(s.v) < 0.01
-        if (settled) {
-          s.x = s.target
-          s.v = 0
-          s.lift = liftTarget
-        }
-        paint(s.x, s.v, s.lift)
-        s.raf = settled && liftTarget === s.lift ? 0 : requestAnimationFrame(tick)
-        if (!s.raf) paint(s.x, 0, s.lift)
-      }
-      s.raf = requestAnimationFrame(tick)
+      s.liftTarget = liftTarget
+      s.x = target
+      s.lift = liftTarget
+      s.v = 0
+      // Ligeiro stretch direcional apenas no arrasto contínuo.
+      const velocityHint = instant ? Math.max(-2.5, Math.min(2.5, delta * 3)) : 0
+      paint(target, velocityHint, liftTarget, instant)
     },
-    [paint],
+    [paint, stop],
   )
 
-  springToRef.current = springTo
+  movePillRef.current = springTo
   // Follow the chosen tab (click, keyboard, route change) and resizes.
   useEffect(() => {
-    springTo(index)
+    window.clearTimeout(resyncTimer.current)
+    springTo(index, 0, false)
   }, [index, springTo])
   useLayoutEffect(() => {
     const host = hostRef.current
     if (!host) return
     syncPillWidth()
-    paint(lens.current.x, 0, lens.current.lift)
+    paint(lens.current.x, 0, lens.current.lift, true)
     const ro = new ResizeObserver(() => {
       syncPillWidth()
-      paint(lens.current.x, 0, lens.current.lift)
+      paint(lens.current.x, 0, lens.current.lift, true)
     })
     ro.observe(host)
     return () => {
       ro.disconnect()
+      window.clearTimeout(resyncTimer.current)
       stop()
     }
   }, [syncPillWidth, paint, stop, items.length])
@@ -233,14 +219,14 @@ export function GlassTabBar<T extends string>({
     }
     drag.current = { id: event.pointerId, startX: event.clientX, moved: false }
     host?.setPointerCapture?.(event.pointerId)
-    // The lens comes to the pressed tab at once and lifts under the finger.
-    springTo(tabAt(event.clientX), 1)
+    // Desliza pelo compositor até ao separador tocado com ligeiro lift.
+    springTo(tabAt(event.clientX), 1, false)
   }
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current
     if (!d || d.id !== event.pointerId) return
     if (Math.abs(event.clientX - d.startX) > 6) d.moved = true
-    if (d.moved) springTo(tabAt(event.clientX), 1)
+    if (d.moved) springTo(tabAt(event.clientX), 1, true)
   }
   const endDrag = (event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
     const d = drag.current
@@ -249,16 +235,16 @@ export function GlassTabBar<T extends string>({
     const at = Math.round(tabAt(event.clientX))
     dragRectRef.current = null
     if (cancelled) {
-      springTo(indexRef.current)
+      springTo(indexRef.current, 0, false)
       return
     }
     const item = itemsRef.current[at]
     if (item && !item.disabled) {
       pointerHandledAtRef.current = Date.now()
-      springTo(at)
+      springTo(at, 0, false)
       chooseRef.current(item.value)
     } else {
-      springTo(indexRef.current)
+      springTo(indexRef.current, 0, false)
     }
   }
 

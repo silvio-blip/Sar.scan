@@ -103,11 +103,13 @@ function LoginPage() {
         aria-hidden="true"
         initial={{ opacity: 0, scale: 1.03 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
         style={{ willChange: "transform, opacity" }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
         <PlanetBackground />
+        {/* Brilho subtil verde-limão no horizonte do planeta */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-[14%] mx-auto h-px w-[72%] max-w-md bg-gradient-to-r from-transparent via-[#aeff00]/35 to-transparent blur-[1px]" />
       </motion.div>
 
       <motion.main
@@ -119,19 +121,29 @@ function LoginPage() {
         {/* Planeta e meio livres: nada aqui */}
         <div className="min-h-[34dvh] flex-1" />
 
-        {/* Título grande + subtítulo pequeno, no terço inferior */}
-        <header className="mb-9 text-center">
-          <motion.div
-            initial={{ opacity: 0, y: 12, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.222, ease: [0.22, 1, 0.36, 1] }}
-            className="mb-4 flex justify-center"
-          >
-            <SarLogoMark className="size-[clamp(2.5rem,12vw,3.5rem)]" />
-          </motion.div>
+        {/* Logo com aura verde-limão + título grande + subtítulo, no terço inferior */}
+        <header className="relative mb-9 flex flex-col items-center text-center">
+          <div className="relative mb-4 flex items-center justify-center">
+            <motion.div
+              aria-hidden="true"
+              initial={{ opacity: 0, scale: 0.7 }}
+              animate={{ opacity: [0.45, 0.75, 0.45], scale: [0.95, 1.08, 0.95] }}
+              transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
+              className="pointer-events-none absolute size-28 rounded-full bg-[#aeff00]/22 blur-[36px]"
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.88 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              className="relative drop-shadow-[0_0_22px_rgba(174,255,0,0.45)]"
+            >
+              <SarLogoMark className="size-[clamp(2.9rem,13vw,3.85rem)]" />
+            </motion.div>
+          </div>
+
           <h1
             aria-label="Sar Scan"
-            className="text-5xl font-extrabold leading-none tracking-tight sm:text-6xl"
+            className="text-5xl font-extrabold leading-none tracking-tight text-white sm:text-6xl"
             style={{ fontFamily: "'Plus Jakarta Sans', 'Montserrat', sans-serif" }}
           >
             {"Sar Scan".split("").map((ch, i) => (
@@ -141,40 +153,53 @@ function LoginPage() {
                 className="inline-block"
                 initial={{ opacity: 0, y: 12, rotate: -3 }}
                 animate={{ opacity: 1, y: 0, rotate: 0 }}
-                transition={{ duration: 0.22, delay: 0.03 + i * 0.035, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.24, delay: 0.03 + i * 0.032, ease: [0.22, 1, 0.36, 1] }}
               >
                 {ch === " " ? "\u00A0" : ch}
               </motion.span>
             ))}
           </h1>
+
+          <motion.div
+            aria-hidden="true"
+            initial={{ scaleX: 0, opacity: 0 }}
+            animate={{ scaleX: 1, opacity: 1 }}
+            transition={{ duration: 0.35, delay: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="mt-3.5 h-[2px] w-10 rounded-full bg-[#aeff00] shadow-[0_0_12px_rgba(174,255,0,0.7)]"
+          />
+
           <motion.p
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.224, delay: 0.34, ease: [0.22, 1, 0.36, 1] }}
-            className="mt-3 text-sm font-medium text-white/55"
+            transition={{ duration: 0.24, delay: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            className="mt-3 max-w-[260px] text-sm font-medium leading-relaxed text-white/62"
           >
             {t("auth.loginTitle")}
           </motion.p>
         </header>
 
-        {/* Só botão principal: Google.
-            "Continuar com e-mail" é apenas texto clicável, abaixo deles. */}
+        {/* Botão principal: Google + opção discreta para e-mail */}
         <div className="flex w-full max-w-sm flex-col items-center">
-          <motion.div initial={{ opacity: 0, y: 26 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.224, delay: 0.4, ease: [0.22, 1, 0.36, 1] }} className="w-full">
+          <motion.div
+            initial={{ opacity: 0, y: 22 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.26, delay: 0.38, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full"
+          >
             <GoogleSignInButton label={t("auth.continueWithGoogle")} onError={(m) => toast.error(m)} />
           </motion.div>
 
-
           <motion.button
             type="button"
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.224, delay: 0.48, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.24, delay: 0.45, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => setEmailOpen((v) => !v)}
             aria-expanded={emailOpen}
-            className="mt-5 text-sm font-semibold text-white/70 underline-offset-4 transition hover:text-white hover:underline"
+            className="mt-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-5 py-2 text-sm font-semibold text-white/75 transition hover:border-[#aeff00]/45 hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
           >
-            {t("auth.continueWithEmail")}
+            <Mail className="size-3.5 text-[#aeff00]" />
+            <span>{t("auth.continueWithEmail")}</span>
           </motion.button>
 
           <AnimatePresence initial={false}>
@@ -184,13 +209,13 @@ function LoginPage() {
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.22, ease: "easeOut" }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                 onSubmit={onSubmit}
                 className="w-full overflow-hidden"
               >
-                <div className="space-y-3 pt-4">
-                  <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 focus-within:border-white/40">
-                    <Mail className="size-4.5 shrink-0 text-white/50" />
+                <div className="mt-4 space-y-3 rounded-[28px] border border-white/12 bg-black/55 p-4 backdrop-blur-xl shadow-[0_24px_60px_rgba(0,0,0,0.48)]">
+                  <label className="flex items-center gap-3 rounded-2xl border border-white/14 bg-white/[0.07] px-4 py-3.5 transition focus-within:border-[#aeff00]/70 focus-within:bg-white/[0.1] focus-within:ring-2 focus-within:ring-[#aeff00]/20">
+                    <Mail className="size-4.5 shrink-0 text-white/45" />
                     <input
                       type="email"
                       required
@@ -198,11 +223,11 @@ function LoginPage() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder={t("auth.emailPlaceholder")}
-                      className="w-full min-w-0 bg-transparent text-sm font-medium text-white outline-none placeholder:text-white/40"
+                      className="w-full min-w-0 bg-transparent text-sm font-medium text-white outline-none placeholder:text-white/38"
                     />
                   </label>
-                  <label className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 focus-within:border-white/40">
-                    <Lock className="size-4.5 shrink-0 text-white/50" />
+                  <label className="flex items-center gap-3 rounded-2xl border border-white/14 bg-white/[0.07] px-4 py-3.5 transition focus-within:border-[#aeff00]/70 focus-within:bg-white/[0.1] focus-within:ring-2 focus-within:ring-[#aeff00]/20">
+                    <Lock className="size-4.5 shrink-0 text-white/45" />
                     <input
                       type={show ? "text" : "password"}
                       required
@@ -210,22 +235,28 @@ function LoginPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={t("auth.passwordPlaceholder")}
-                      className="w-full min-w-0 bg-transparent text-sm font-medium text-white outline-none placeholder:text-white/40"
+                      className="w-full min-w-0 bg-transparent text-sm font-medium text-white outline-none placeholder:text-white/38"
                     />
                     <button
                       type="button"
                       onClick={() => setShow(!show)}
                       aria-label={show ? "Ocultar senha" : "Mostrar senha"}
-                      className="shrink-0 text-white/50 transition hover:text-white"
+                      className="shrink-0 text-white/50 transition hover:text-[#aeff00]"
                     >
                       {show ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
                     </button>
                   </label>
-                  <div className="flex items-center justify-between px-1 text-xs">
-                    <Link to="/forgot-password" className="font-semibold text-white/60 hover:text-white">
+                  <div className="flex items-center justify-between px-1 pt-0.5 text-xs">
+                    <Link
+                      to="/forgot-password"
+                      className="font-semibold text-white/60 transition hover:text-white"
+                    >
                       {t("auth.forgotPasswordLink")}
                     </Link>
-                    <Link to="/signup" className="font-semibold text-white/60 hover:text-white">
+                    <Link
+                      to="/signup"
+                      className="font-bold text-[#aeff00] transition hover:text-[#c8ff45]"
+                    >
                       {t("auth.createAccount")}
                     </Link>
                   </div>
@@ -235,7 +266,7 @@ function LoginPage() {
                     onConfirm={signIn}
                     pendingLabel={t("common.loading")}
                     successLabel={t("auth.welcomeBack")}
-                    fillClassName="bg-emerald-500 text-white"
+                    fillClassName="bg-[#aeff00] text-[#0e1600]"
                     className="w-full"
                   >
                     {t("auth.slideLogin")}
@@ -249,15 +280,15 @@ function LoginPage() {
           <motion.p
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 0.224, delay: 0.52, ease: "easeOut" }}
-            className="mt-7 max-w-[280px] text-center text-[10px] leading-relaxed text-white/35"
+            transition={{ duration: 0.24, delay: 0.5, ease: "easeOut" }}
+            className="mt-7 max-w-[280px] text-center text-[10px] leading-relaxed text-white/38"
           >
             {t("auth.termsAgreement")}{" "}
-            <Link to="/termos" className="underline underline-offset-2 hover:text-white/70">
+            <Link to="/termos" className="underline underline-offset-2 hover:text-[#aeff00]/90">
               {t("auth.termsOnly")}
             </Link>{" "}
             ·{" "}
-            <Link to="/politica" className="underline underline-offset-2 hover:text-white/70">
+            <Link to="/politica" className="underline underline-offset-2 hover:text-[#aeff00]/90">
               {t("auth.privacyOnly")}
             </Link>
           </motion.p>

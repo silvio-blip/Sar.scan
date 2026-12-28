@@ -13,7 +13,7 @@ import { useTranslation } from "@/lib/strings";
 export const Route = createFileRoute("/_app/perfil/recompensas")({ component: RecompensasPage });
 
 function RecompensasPage() {
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -41,8 +41,11 @@ function RecompensasPage() {
         ? ((data[0] as { scans_added?: number })?.scans_added ?? bonus)
         : bonus;
       toast.success(added > 0 ? `🎉 +${added} scans` : "Recompensa reivindicada!");
-      qc.invalidateQueries({ queryKey: ["rewards", user?.id] });
-      qc.invalidateQueries({ queryKey: ["scan_usage"] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["rewards", user?.id] }),
+        qc.invalidateQueries({ queryKey: ["scan_usage"] }),
+        refresh(),
+      ]);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Erro ao reivindicar";
       toast.error(msg);

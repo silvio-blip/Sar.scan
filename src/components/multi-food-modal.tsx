@@ -180,7 +180,7 @@ export function MultiFoodModal({
               <span className="size-2 rounded-full bg-sage" /> {t("scanner.recentScans")}
             </h2>
             {calibratedByHand && (
-              <span className="text-[10px] font-bold tracking-wider uppercase bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm">
+              <span className="text-[10px] font-bold tracking-wider uppercase bg-[#aeff00]/25 text-[#2f4a00] border border-[#aeff00]/50 px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm">
                 🖐️ {t("calibration.profileActive")}
               </span>
             )}
@@ -188,7 +188,7 @@ export function MultiFoodModal({
           {items && items.length > 0 && (
             <div className="flex flex-wrap gap-1.5" aria-label={t("scanner.detected")}>
               {items.map((it, idx) => (
-                <span key={idx} className="rounded-full bg-emerald-600/10 px-2.5 py-1 text-[11px] font-bold text-zinc-900">
+                <span key={idx} className="rounded-full bg-[#aeff00]/20 px-2.5 py-1 text-[11px] font-bold text-zinc-900">
                   {translateFoodName(it.nome, lang)}{it.quantidade ? ` · ${it.quantidade}` : ""}
                 </span>
               ))}

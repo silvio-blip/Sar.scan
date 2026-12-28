@@ -2,17 +2,12 @@ import { useEffect, type RefObject } from "react";
 import { getPerfTier } from "@/lib/perf-tier";
 
 /**
- * Vida dos cards SCRUBBED pelo scroll (Zerox, 2026-12-26): a animação
- * acontece conforme o utilizador rola — a posição do scroll manda,
- * não um relógio. Parar o scroll a meio deixa o card exatamente a
- * meio; rolar para trás desfaz ao contrário, frame a frame.
- *
- * Cada card: entra GRANDE (1.10, opacity .38) por baixo e encolhe/
- * agrupa para o lugar (1, opacity 1) à medida que sobe no ecrã;
- * ao sair por cima encolhe para .94 e esbate. Função contínua da
- * posição do card no viewport, escrita direta de transform/opacity
- * (sem transição CSS, sem setState), leituras de rect em lote antes
- * das escritas, no máximo 1x por frame e só com scroll/resize.
+ * Scroll-linked enter & exit card animations (compositor-only: transform + opacity).
+ * Tracks scroll position 1:1 with zero CSS transition lag:
+ * - `.search-card-in` (Search food cards): crisp, clearly visible glide-in from the
+ *   bottom and graceful shrink/fade-out right beneath the sticky Search/Category bar.
+ * - `.scroll-card-in` (Home / Scanner sections): softer, subtle motion matching the
+ *   calm feel of Camera & Profile.
  */
 export function useScrollCardLife(
   containerRef: RefObject<HTMLElement | null>,
@@ -35,13 +30,16 @@ export function useScrollCardLife(
     }
 
     const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+    const isSearchList = cards[0].classList.contains("search-card-in");
+    const stickyEl = isSearchList
+      ? document.querySelector<HTMLElement>("[data-elastic-sticky]")
+      : null;
+
     let raf = 0;
-    // Só os cards perto do ecrã entram no frame (IntersectionObserver com
-    // margem larga): ler rect de TODOS os cards a cada frame de scroll
-    // pesava em listas longas. Longe do ecrã ficam no estado final.
     const schedule = () => {
       if (!raf) raf = window.requestAnimationFrame(apply);
     };
+
     const near = new Set<HTMLElement>(cards);
     const io = new IntersectionObserver(
       (entries) => {
@@ -51,68 +49,126 @@ export function useScrollCardLife(
         }
         schedule();
       },
-      { rootMargin: getPerfTier() === "weak" ? "15% 0px 15% 0px" : "60% 0px 60% 0px" },
+      { rootMargin: getPerfTier() === "weak" ? "20% 0px 20% 0px" : "60% 0px 60% 0px" },
     );
     for (const el of cards) io.observe(el);
-    // Geometria em cache (topo no documento + altura, via offsetTop):
-    // getBoundingClientRect por card a cada frame de scroll forçava
-    // layout depois das escritas de transform do frame anterior.
-    // offsetTop ignora transforms (elástico/scale do card), por isso a
-    // posição no documento é estável; recalcula só em resize/mudança
-    // de altura da raiz (imagens/dados que chegam).
-    type Geo = { top: number; height: number; state: string };
+
+    type Geo = { top: number; height: number; state: string; isSearch: boolean };
     const geo = new Map<HTMLElement, Geo>();
+    let stickyBottom = 0;
+
     const measure = () => {
+      if (stickyEl) {
+        stickyBottom = stickyEl.getBoundingClientRect().bottom;
+      } else {
+        stickyBottom = 0;
+      }
+      const sy = window.scrollY;
+      // Temporarily read offsetTop without forced reflow per write:
+      // offsetTop ignores CSS transforms, so positions stay rock-solid.
       for (const el of cards) {
         let top = 0;
         let node: HTMLElement | null = el;
-        while (node) { top += node.offsetTop; node = node.offsetParent as HTMLElement | null; }
+        while (node) {
+          top += node.offsetTop;
+          node = node.offsetParent as HTMLElement | null;
+        }
         const prev = geo.get(el);
-        geo.set(el, { top, height: el.offsetHeight, state: prev?.state ?? "" });
+        const h = el.offsetHeight || 76;
+        // Fallback safety if nested inside a CSS-transformed ancestor where offsetParent ended early
+        const docTop = Number.isFinite(top) ? top : el.getBoundingClientRect().top + sy;
+        geo.set(el, {
+          top: docTop,
+          height: h,
+          state: prev?.state ?? "",
+          isSearch: el.classList.contains("search-card-in"),
+        });
       }
     };
+
     measure();
     let measureRaf = 0;
-    const ro = typeof ResizeObserver !== "undefined"
-      ? new ResizeObserver(() => {
-          if (!measureRaf) measureRaf = window.requestAnimationFrame(() => { measureRaf = 0; measure(); schedule(); });
-        })
-      : null;
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (!measureRaf) {
+              measureRaf = window.requestAnimationFrame(() => {
+                measureRaf = 0;
+                measure();
+                schedule();
+              });
+            }
+          })
+        : null;
     ro?.observe(root);
+    if (stickyEl && ro) ro.observe(stickyEl);
+
     const apply = () => {
       raf = 0;
       const vh = window.innerHeight || 1;
       const sy = window.scrollY;
-      // Iterar o Set diretamente: sem array/objeto novos por frame.
+      // Dynamic top exit boundary: just below the sticky search/category bar on Search
+      const topZoneEnd = stickyEl ? Math.max(stickyBottom, vh * 0.14) : vh * 0.16;
+      const topZoneSpan = Math.max(84, vh * 0.13);
+      // Bottom enter boundary: clear of bottom nav bar so cards animate visibly as they enter
+      const bottomStart = vh * 1.02;
+      const bottomSpan = Math.max(110, vh * 0.22);
+
       for (const el of near) {
         const g = geo.get(el);
         if (!g) continue;
         const top = g.top - sy;
         const bottom = top + g.height;
-        // Entrada: topo do card de 108% do ecrã -> 82% = progresso 0->1
-        // (assenta com ~21% menos rolagem; scrub direto, sem atraso).
-        const enter = clamp01((vh * 1.08 - top) / (vh * 0.26));
-        // Saída por cima: fundo do card de 18% do ecrã -> 0% = 0->1.
-        const exit = clamp01((vh * 0.18 - bottom) / (vh * 0.18));
+
+        // Enter: 0 (below bottom edge) -> 1 (settled comfortably in viewport)
+        const enter = clamp01((bottomStart - top) / bottomSpan);
+        // Exit: 0 (in viewport) -> 1 (gone above the sticky header / top edge)
+        const exit = clamp01((topZoneEnd + 28 - bottom) / topZoneSpan);
+
         let scaleX: number;
         let scaleY: number;
+        let translateY: number;
         let opacity: number;
+
         if (exit > 0) {
-          // Slime a sair por cima: achata e alarga (volume conservado).
-          scaleY = 1 - 0.06 * exit;
-          scaleX = 1 + 0.015 * exit;
-          opacity = 1 - 0.62 * exit;
+          // Ease-in subtly so cards start easing smoothly as they pass under the blur veil
+          const ex = exit * exit * (3 - 2 * exit);
+          if (g.isSearch) {
+            scaleX = 1 - 0.065 * ex;
+            scaleY = 1 - 0.065 * ex;
+            translateY = -14 * ex;
+            opacity = 1 - 0.82 * ex;
+          } else {
+            scaleX = 1 - 0.03 * ex;
+            scaleY = 1 - 0.03 * ex;
+            translateY = -8 * ex;
+            opacity = 1 - 0.55 * ex;
+          }
         } else {
-          // ease-out suave sobre o progresso do scroll (continua scrub).
-          // Slime a entrar: vem esticado na vertical, assenta firme.
-          const e = 1 - (1 - enter) * (1 - enter);
-          scaleY = 1.07 - 0.07 * e;
-          scaleX = 0.985 + 0.015 * e;
-          opacity = 0.5 + 0.5 * e;
+          // Cubic ease-out so cards land with soft, velvety momentum
+          const inv = 1 - enter;
+          const en = 1 - inv * inv * inv;
+          if (g.isSearch) {
+            scaleX = 0.925 + 0.075 * en;
+            scaleY = 0.925 + 0.075 * en;
+            translateY = 22 * (1 - en);
+            opacity = 0.16 + 0.84 * en;
+          } else {
+            scaleX = 0.97 + 0.03 * en;
+            scaleY = 0.97 + 0.03 * en;
+            translateY = 12 * (1 - en);
+            opacity = 0.5 + 0.5 * en;
+          }
         }
-        const settled = enter >= 1 && exit === 0;
-        // Classes só quando o estado muda (toggle x3/card/frame pesava).
-        const state = settled || (enter > 0.5 && exit < 0.5) ? "in" : exit >= 1 ? "top" : enter === 0 ? "bottom" : "mid";
+
+        const settled = enter >= 0.999 && exit <= 0.001;
+        const state = settled
+          ? "in"
+          : exit >= 0.95
+            ? "top"
+            : enter <= 0.05
+              ? "bottom"
+              : "mid";
         if (g.state !== state) {
           g.state = state;
           el.classList.toggle("is-in", state === "in");
@@ -121,21 +177,27 @@ export function useScrollCardLife(
         }
         const transform = settled
           ? ""
-          : `translate3d(0,0,0) scale3d(${scaleX.toFixed(4)},${scaleY.toFixed(4)},1)`;
+          : `translate3d(0,${translateY.toFixed(2)}px,0) scale3d(${scaleX.toFixed(4)},${scaleY.toFixed(4)},1)`;
         if (el.style.transform !== transform) el.style.transform = transform;
         const op = settled ? "" : opacity.toFixed(3);
         if (el.style.opacity !== op) el.style.opacity = op;
       }
     };
+
+    const onResize = () => {
+      measure();
+      schedule();
+    };
+
     apply();
     window.addEventListener("scroll", schedule, { passive: true, capture: true });
-    window.addEventListener("resize", schedule, { passive: true });
+    window.addEventListener("resize", onResize, { passive: true });
     return () => {
       io.disconnect();
       ro?.disconnect();
       if (measureRaf) window.cancelAnimationFrame(measureRaf);
       window.removeEventListener("scroll", schedule, { capture: true });
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", onResize);
       if (raf) window.cancelAnimationFrame(raf);
       for (const el of cards) {
         el.style.transform = "";

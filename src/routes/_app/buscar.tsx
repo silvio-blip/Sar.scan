@@ -38,19 +38,19 @@ const today = () => new Date().toISOString().slice(0, 10);
 type Food = NutritionFood & { porcao?: string };
 
 interface FoodListItemProps {
-  index: number;
   food: Food;
   onSelect: (food: Food, origin: GlassDetailOrigin) => void;
-  lang: string;
-  translateFoodName: (name: string, lang: string) => string;
+  translateFoodName: (name: string) => string;
+  formatNumber: (v: number) => string;
+  macroLabels: { p: string; c: string; g: string };
 }
 
 const FoodListItem = memo(function FoodListItem({
-  index,
   food,
   onSelect,
-  lang,
   translateFoodName,
+  formatNumber,
+  macroLabels,
 }: FoodListItemProps) {
   const handleClick = useCallback(
     (e: ReactMouseEvent<HTMLButtonElement>) => {
@@ -61,13 +61,12 @@ const FoodListItem = memo(function FoodListItem({
     [food, onSelect],
   );
 
-  const displayName = translateFoodName(food.nome, lang);
+  const displayName = translateFoodName(food.nome);
 
   return (
     <button
       onClick={handleClick}
-      style={{ ["--card-delay" as string]: `${Math.min(index, 6) * 12}ms` }}
-      className="search-card-in content-auto-item group-hover:z-10 pressable group w-full px-5 py-4 hover:bg-black/[0.03] active:bg-black/[0.12] transition-colors flex items-center gap-4 text-left"
+      className="search-card-in group-hover:z-10 pressable group flex w-full items-center gap-4 rounded-[22px] border border-black/[0.045] bg-white/90 px-4 py-3.5 text-left shadow-[0_6px_20px_rgba(0,0,0,0.045)] transition-colors hover:bg-white active:bg-black/[0.04]"
     >
       <div className="size-12 shrink-0 rounded-2xl bg-white/65 shadow-[0_8px_20px_rgba(0,0,0,0.06)] flex items-center justify-center text-2xl transition-transform duration-200 group-hover:scale-105">
         <FoodIcon name={food.nome} sizeClassName="text-2xl" />
@@ -78,12 +77,15 @@ const FoodListItem = memo(function FoodListItem({
           {displayName}
         </span>
         <span className="text-sm text-black/55 block mt-0.5 truncate">
-          P{Math.round(food.prot)}g · C{Math.round(food.carb)}g · G{Math.round(food.gord)}g
+          {macroLabels.p}
+          {formatNumber(Math.round(food.prot))}g · {macroLabels.c}
+          {formatNumber(Math.round(food.carb))}g · {macroLabels.g}
+          {formatNumber(Math.round(food.gord))}g
         </span>
       </div>
 
       <span className="shrink-0 rounded-[16px] px-3 py-1.5 text-center bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)]">
-        <span className="block font-semibold text-black">{Math.round(food.cal)}</span>
+        <span className="block font-semibold text-black">{formatNumber(Math.round(food.cal))}</span>
         <span className="block text-xs text-black/55">kcal</span>
       </span>
       <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-transform duration-200 group-hover:translate-x-0.5"><ChevronRight className="size-4 text-black/45" /></span>
@@ -119,7 +121,15 @@ function FoodListSkeleton({ rows = 5 }: { rows?: number }) {
 
 export function BuscarPage() {
   const { user } = useAuth();
-  const { t, lang, translateFoodName } = useTranslation();
+  const { t, translateFoodName, formatNumber } = useTranslation();
+  const macroLabels = useMemo(
+    () => ({
+      p: t("searchExtras.macroP"),
+      c: t("searchExtras.macroC"),
+      g: t("searchExtras.macroG"),
+    }),
+    [t],
+  );
   const qc = useQueryClient();
   const [q, setQ] = useState("");
   const deferredQ = useDeferredValue(q);
@@ -152,7 +162,7 @@ export function BuscarPage() {
         .order("nome")
         .limit(1000);
       if (cached && cached.length > 0)
-        return cached.map((c) => ({ ...c, porcao: "1 porção" })) as Food[];
+        return cached.map((c) => ({ ...c, porcao: t("searchExtras.onePortion") })) as Food[];
 
       return WORLD_FOOD_DATABASE as Food[];
     },
@@ -192,10 +202,10 @@ export function BuscarPage() {
       allFoods.map((f) => ({
         food: f,
         nameNorm: normalize(f.nome),
-        translatedNorm: normalize(translateFoodName(f.nome, lang)),
+        translatedNorm: normalize(translateFoodName(f.nome)),
         portionNorm: normalize(f.porcao ?? ""),
       })),
-    [allFoods, lang, translateFoodName, normalize],
+    [allFoods, translateFoodName, normalize],
   );
 
   const filtered = useMemo(() => {
@@ -249,6 +259,25 @@ export function BuscarPage() {
   const visibleList = useMemo(() => {
     return showList.slice(0, displayLimit);
   }, [showList, displayLimit]);
+
+  const hasMoreFoods = displayLimit < showList.length;
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!hasMoreFoods) return;
+    const sentinel = loadMoreRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setDisplayLimit((prev) => Math.min(prev + 18, showList.length));
+        }
+      },
+      { rootMargin: "360px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMoreFoods, showList.length, displayLimit]);
 
   const adicionar = async (food: NutritionFood, p: number, fotoUrl?: string | null) => {
     if (!user) return false;
@@ -309,7 +338,7 @@ export function BuscarPage() {
 
       const data = await response.json();
 
-      if (!response.ok || data.error) throw new Error(data.error || "Erro ao realizar busca");
+      if (!response.ok || data.error) throw new Error(data.error || t("searchExtras.searchError"));
 
       const alimentos = (data.alimentos ?? []) as Food[];
       if (alimentos.length === 0) {
@@ -422,18 +451,20 @@ export function BuscarPage() {
       </header>
 
       {/* Sticky search, categories and AI action */}
-      <div data-elastic-sticky className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 isolate space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-[260ms] [animation-delay:25ms] [animation-fill-mode:backwards]">
+      <div
+        data-elastic-sticky
+        className="sticky top-[max(0.75rem,var(--safe-top,env(safe-area-inset-top,0px)))] z-30 isolate space-y-3"
+      >
         {/* Blur atrás da pesquisa + categorias, igual ao de trás da barra
             de navegação: sem cor/linha, mascarado em gradiente — sobe até
-            ao topo do ecrã (cobre o respiro do sticky) e estende-se 48px
-            para lá da secção a esvanecer, por isso os alimentos passam
-            por baixo desfocados e a secção lê-se perfeitamente. Sangra
-            até às bordas da página (-mx igual ao padding do shell). */}
+            ao topo do ecrã (cobre o respiro do sticky) e estende-se 64px
+            para lá da secção a esvanecer. Sangra até às bordas da página
+            (-inset-x igual ao padding do shell). */}
         <div
           aria-hidden="true"
           data-glass-skip=""
-          style={{ top: "calc(-1 * max(0.75rem, env(safe-area-inset-top)))" }}
-          className="search-blur-veil pointer-events-none absolute -inset-x-3.5 -bottom-16 z-0 transform-gpu sm:-inset-x-5"
+          style={{ top: "calc(-1 * max(0.75rem, var(--safe-top, env(safe-area-inset-top, 0px))))" }}
+          className="search-blur-veil pointer-events-none absolute -inset-x-5 -bottom-28 z-0 transform-gpu sm:-inset-x-6 lg:-inset-x-8"
         />
         <GlassInput
           size="lg"
@@ -443,7 +474,7 @@ export function BuscarPage() {
             setVariants(null);
           }}
           placeholder={t("search.placeholder")}
-          clearLabel="Limpar pesquisa"
+          clearLabel={t("searchExtras.clearLabel")}
           start={<Search className="size-5" strokeWidth={2.2} />}
           className="relative z-10 mt-0! w-full"
         />
@@ -455,7 +486,7 @@ export function BuscarPage() {
           data-no-swipe="true"
           data-category-bar="true"
           role="group"
-          aria-label="Categorias"
+          aria-label={t("searchExtras.categoriesAria")}
           onPointerDown={onCategoryPointerDown}
           onPointerMove={onCategoryPointerMove}
           onPointerUp={endCategoryDrag}
@@ -466,13 +497,10 @@ export function BuscarPage() {
               e.stopPropagation();
             }
           }}
-          className="relative z-10 no-swipe -mx-3.5 flex cursor-grab items-center gap-2 overflow-x-auto overflow-y-hidden overscroll-contain px-3.5 py-1.5 no-scrollbar [touch-action:pan-x] active:cursor-grabbing sm:-mx-5 sm:px-5"
+          className="relative z-10 no-swipe -mx-5 -mt-1 -mb-4 flex cursor-grab items-center gap-2 overflow-x-auto overscroll-x-contain px-5 pt-2 pb-6 no-scrollbar [touch-action:pan-x] active:cursor-grabbing sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
         >
           {FOOD_CATEGORIES.map((cat) => {
             const active = selectedCategory === cat.id;
-            // Todos os telemóveis: vidro CSS/SVG (.glass-pill +
-            // .glass-refract, ativo tingido) indistinguível do Liquid
-            // Glass — 10 chips sem 10 instâncias WebGL. Altura 44px.
             return (
               <button
                 key={cat.id}
@@ -480,7 +508,7 @@ export function BuscarPage() {
                 aria-pressed={active}
                 onClick={(e) => selectCategory(cat.id, e.currentTarget)}
                 className={`glass-pill glass-refract pressable flex h-11 shrink-0 touch-pan-x items-center gap-2 px-4 text-sm font-semibold ${
-                  active ? "glass-pill-tinted text-white" : "text-black"
+                  active ? "glass-pill-tinted text-[#0e1600]" : "text-black"
                 }`}
               >
                 <span className="text-sm leading-none">{cat.emoji}</span>
@@ -498,7 +526,7 @@ export function BuscarPage() {
             disabled={aiBusy}
             icon={<Sparkles className="size-5" />}
             iconPosition="start"
-            className="relative z-10 w-full bg-primary text-white animate-in fade-in slide-in-from-bottom-2"
+            className="relative z-10 w-full bg-primary text-[#0e1600] animate-in fade-in slide-in-from-bottom-2"
           >
             {t("search.aiSearch")}: "{q}"
           </GlassButton>
@@ -518,31 +546,31 @@ export function BuscarPage() {
       {aiBusy && visibleList.length === 0 && <FoodListSkeleton rows={3} />}
 
       {visibleList.length > 0 && (
-        <div ref={listRef} key={`${selectedCategory}|${q}|${variants ? "ai" : ""}|${replay}`} className="glass-card overflow-visible">
-          <div className="divide-y divide-black/[0.07]">
-            {visibleList.map((f, i) => (
-              <FoodListItem
-                index={i}
-                key={`${f.nome}-${i}`}
-                food={f}
-                onSelect={openDetail}
-                lang={lang}
-                translateFoodName={translateFoodName}
-              />
-            ))}
-          </div>
+        <div
+          ref={listRef}
+          key={`${selectedCategory}|${q}|${variants ? "ai" : ""}|${replay}`}
+          className="space-y-2.5 overflow-visible"
+        >
+          {visibleList.map((f, i) => (
+            <FoodListItem
+              key={`${f.nome}-${i}`}
+              food={f}
+              onSelect={openDetail}
+              translateFoodName={translateFoodName}
+              formatNumber={formatNumber}
+              macroLabels={macroLabels}
+            />
+          ))}
         </div>
       )}
 
-      {displayLimit < showList.length && (
-        <div className="text-center">
-          <GlassButton
-            size="lg"
-            className="animate-in fade-in duration-[260ms]"
-            onClick={() => setDisplayLimit((prev) => prev + 18)}
-          >
-            {t("search.loadMore", { count: showList.length - displayLimit })}
-          </GlassButton>
+      {hasMoreFoods && (
+        <div
+          ref={loadMoreRef}
+          aria-hidden="true"
+          className="flex items-center justify-center py-4"
+        >
+          <span className="size-5 animate-spin rounded-full border-2 border-[#aeff00] border-t-transparent" />
         </div>
       )}
 

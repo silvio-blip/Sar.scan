@@ -59,7 +59,7 @@ function DeferredGlassButton(props: GlassButtonProps) {
   // partilhada), sem borda branca nem blur cortado durante a abertura.
   const surfaceCls =
     material === "tinted"
-      ? "glass-pill-tinted glass-refract text-white"
+      ? "glass-pill-tinted glass-refract text-[#0e1600]"
       : "glass-pill glass-refract text-neutral-900";
   return (
     <button
@@ -311,7 +311,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
             )}
 
             {photoUrl && (
-              <div className="absolute left-4 top-4 z-20 flex items-center gap-1.5 rounded-full bg-primary/90 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white shadow-md">
+              <div className="absolute left-4 top-4 z-20 flex items-center gap-1.5 rounded-full bg-primary/95 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-[#0e1600] shadow-md">
                 <span className="size-1.5 animate-pulse rounded-full bg-white" />
                 {t("common.success")}
               </div>

@@ -70,7 +70,7 @@ function PickerSheet({ open, mode, title, draft, onDraftChange, onConfirm, onCan
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[90] flex items-end justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:items-center"
+          className="fixed inset-0 z-[38] flex items-end justify-center p-4 pb-[calc(var(--main-padding-bottom,92px)+var(--safe-bottom,0px)+12px)] sm:items-center"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

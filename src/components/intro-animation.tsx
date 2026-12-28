@@ -92,14 +92,14 @@ export function IntroAnimation({ onDone }: { onDone: () => void }) {
         }
         className="relative z-10 flex flex-col items-center gap-4 p-8 rounded-[36px] bg-white/10 dark:bg-zinc-900/80 shadow-[0_25px_60px_rgba(0,0,0,0.8)] text-center max-w-sm mx-4"
       >
-        <div className="size-20 rounded-2xl bg-emerald-500 flex items-center justify-center shadow-[0_0_30px_rgba(16,185,129,0.5)]">
-          <span className="text-4xl font-black text-white">s</span>
+        <div className="size-20 rounded-2xl bg-[#aeff00] flex items-center justify-center shadow-[0_0_30px_rgba(174,255,0,0.55)]">
+          <span className="text-4xl font-black text-[#0e1600]">s</span>
         </div>
         <div className="space-y-1">
           <div className="text-4xl md:text-5xl font-black text-white tracking-tighter">
-            sar<span className="text-emerald-400">.</span>scan
+            sar<span className="text-[#aeff00]">.</span>scan
           </div>
-          <p className="text-xs uppercase tracking-[0.25em] text-emerald-400/90 font-extrabold">
+          <p className="text-xs uppercase tracking-[0.25em] text-[#aeff00]/90 font-extrabold">
             Nutrição Inteligente
           </p>
         </div>

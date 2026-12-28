@@ -1,4 +1,4 @@
-import { supabaseAdmin } from "../integrations/supabase/client.server.js";
+import { supabaseAdmin, hasServiceRoleKey } from "../integrations/supabase/client.server.js";
 import { loadEnv } from "./env-loader.server.js";
 
 loadEnv();
@@ -7,9 +7,10 @@ loadEnv();
  * Chaves de IA guardadas na base de dados (só servidor).
  * Fonte principal: tabela privada private.ai_provider_keys, lida via RPC
  * get_ai_provider_keys() apenas com service-role (RLS fechada, sem grants
- * a anon/authenticated). Fallback: variáveis de ambiente do servidor.
- * Nunca expor ao cliente/APK: este módulo é .server e as chaves nunca
- * são devolvidas em respostas HTTP.
+ * a anon/authenticated).
+ * Fallback seguro: variáveis de ambiente do servidor (process.env, nunca VITE_*),
+ * usado quando a service-role não está configurada no ambiente de execução ou
+ * quando uma chave específica não está presente na BD.
  */
 export type AiKeyName =
   | "MISTRAL_API_KEY"
@@ -36,6 +37,9 @@ let inflight: Promise<Record<string, string>> | null = null;
 const TTL_MS = 60 * 1000;
 
 async function loadDbKeys(): Promise<Record<string, string>> {
+  if (!hasServiceRoleKey()) {
+    return {};
+  }
   if (cache && Date.now() - cache.at < TTL_MS) return cache.keys;
   if (inflight) return inflight;
 
@@ -52,8 +56,6 @@ async function loadDbKeys(): Promise<Record<string, string>> {
       console.log("[AI Keys] chaves na BD:", Object.keys(keys).sort().join(",") || "(nenhuma)");
       return keys;
     } catch (err: any) {
-      // NUNCA silencioso: sem isto a rotação caía só para GEMINI_API_KEY
-      // antiga do ambiente e parecia que as chaves novas não existiam.
       console.error("[AI Keys] RPC get_ai_provider_keys falhou:", err?.message || err);
       cache = { keys: {}, at: Date.now() - TTL_MS + 5000 };
       return {};
@@ -67,5 +69,7 @@ async function loadDbKeys(): Promise<Record<string, string>> {
 
 export async function getAiKey(name: AiKeyName): Promise<string | null> {
   const db = await loadDbKeys();
-  return clean(db[name]); // regra Zerox: nenhuma chave em env/Vercel, só BD privada
+  const fromDb = clean(db[name]);
+  if (fromDb) return fromDb;
+  return clean(process.env[name]);
 }

@@ -1348,7 +1348,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             startVibration();
           }}
           aria-label={`Abrir chamada de ${otherUser?.nome || "utilizador"}`}
-          className="fixed inset-x-0 top-0 z-[120] flex items-center justify-center gap-2 bg-[#14532d] px-4 py-2.5 text-sm font-bold text-white shadow-lg"
+          className="fixed inset-x-0 top-0 z-[120] flex items-center justify-center gap-2 bg-[#2b4500] px-4 py-2.5 text-sm font-bold text-white shadow-lg"
           style={{ paddingTop: "max(10px, var(--safe-top, 10px))" }}
         >
           <Phone className="size-4" strokeWidth={1.8} />
@@ -1358,7 +1358,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         <button
           onClick={() => setMinimized(false)}
           aria-label="Reabrir chamada"
-          className="fixed inset-x-0 top-0 z-[120] flex items-center justify-center gap-2 bg-[#14532d] px-4 py-2.5 text-sm font-bold text-white shadow-lg"
+          className="fixed inset-x-0 top-0 z-[120] flex items-center justify-center gap-2 bg-[#2b4500] px-4 py-2.5 text-sm font-bold text-white shadow-lg"
           style={{ paddingTop: "max(10px, var(--safe-top, 10px))" }}
         >
           <Phone className="size-4" strokeWidth={1.8} />
@@ -1401,7 +1401,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             {!(callVideo && status.type === "connected") && (
               <>
                 <span className="relative">
-                  <span className={`absolute inset-0 rounded-full bg-[#4ade80]/30 ${status.type === "calling" ? "animate-ping" : ""}`} />
+                  <span className={`absolute inset-0 rounded-full bg-[#aeff00]/30 ${status.type === "calling" ? "animate-ping" : ""}`} />
                   <Avatar className="relative size-28 ring-4 ring-white/20">
                     <AvatarImage src={otherUser?.avatar_url ?? undefined} alt="" />
                     <AvatarFallback className="bg-white/15 text-4xl font-bold text-white">
@@ -1513,7 +1513,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 {status.type === "busy" && "Em outra chamada"}
               </p>
             </div>
-            <span className={`size-2.5 shrink-0 rounded-full ${status.type === "connected" ? "bg-[#4ade80]" : "animate-pulse bg-[#4ade80]"}`} />
+            <span className={`size-2.5 shrink-0 rounded-full ${status.type === "connected" ? "bg-[#aeff00]" : "animate-pulse bg-[#aeff00]"}`} />
             {status.type !== "ringing" && (
               <button
                 aria-label="Minimizar chamada"
@@ -1530,7 +1530,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 <button
                   onClick={() => void answerCall()}
                   aria-label="Atender"
-                  className="pressable flex items-center gap-2 rounded-full bg-[#4ade80] px-6 py-3 font-bold text-black"
+                  className="pressable flex items-center gap-2 rounded-full bg-[#aeff00] px-6 py-3 font-bold text-black"
                 >
                   <Phone className="size-5" strokeWidth={1.8} /> Atender
                 </button>
@@ -1587,7 +1587,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                           resetCall();
                           setTimeout(() => void startCall(target.id, { video, name: target.nome, avatarUrl: target.avatar_url }), 450);
                         }}
-                        className="pressable flex items-center gap-2 rounded-full bg-[#4ade80] px-5 py-3 font-bold text-black"
+                        className="pressable flex items-center gap-2 rounded-full bg-[#aeff00] px-5 py-3 font-bold text-black"
                       >
                         <Phone className="size-5" strokeWidth={1.8} /> Tentar outra vez
                       </button>

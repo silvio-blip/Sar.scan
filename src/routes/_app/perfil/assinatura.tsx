@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-context";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { GlassBadge } from "@/components/liquid-glass/glass-badge";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import {
@@ -39,8 +41,24 @@ export const Route = createFileRoute("/_app/perfil/assinatura")({
 });
 
 export function AssinaturaPage() {
-  const { session, subscription, refresh } = useAuth();
+  const { user, session, subscription, refresh } = useAuth();
   const { t, lang } = useTranslation();
+  const { data: todayUsage } = useQuery({
+    queryKey: ["scan_usage", user?.id],
+    enabled: !!user,
+    staleTime: 15_000,
+    queryFn: async () => {
+      const todayStr = new Date().toISOString().split("T")[0];
+      const { data } = await supabase
+        .from("scan_usage")
+        .select("count, bonus")
+        .eq("user_id", user!.id)
+        .eq("data", todayStr)
+        .maybeSingle();
+      return data ?? { count: 0, bonus: 0 };
+    },
+  });
+  const totalAvailableScans = (subscription?.scans_credits ?? 0) + (todayUsage?.bonus ?? 0);
   const [cancelling, setCancelling] = useState(false);
   const [reactivating, setReactivating] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -297,7 +315,7 @@ export function AssinaturaPage() {
         <div className="flex items-start justify-between gap-4 relative z-10">
           <div className="space-y-1">
             {isTrial && (
-              <GlassBadge className="!w-[104px] bg-primary text-[11px] uppercase text-white">
+              <GlassBadge className="!w-[104px] bg-primary text-[11px] uppercase text-[#0e1600]">
                 {t("shop.freeTrialBadge")}
               </GlassBadge>
             )}
@@ -344,7 +362,7 @@ export function AssinaturaPage() {
               {t("home.remainingScans")}
             </div>
             <div className="text-[15px] font-semibold text-neutral-900">
-              {subscription?.scans_credits ?? 0} scans
+              {totalAvailableScans} scans
             </div>
           </div>
 

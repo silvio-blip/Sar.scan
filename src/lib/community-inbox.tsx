@@ -31,6 +31,7 @@ import {
 } from "./community";
 import { toPerson, type Person } from "./community-person";
 import { toast, triggerTopWave } from "./toast";
+import { useTranslation } from "./strings";
 
 type InAppBanner = {
   id: string;
@@ -108,6 +109,7 @@ export function CommunityInboxProvider({
   userId: string | undefined;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
   const [loaded, setLoaded] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [friends, setFriends] = useState<Person[]>([]);
@@ -356,7 +358,7 @@ export function CommunityInboxProvider({
           ...cur,
           lastSeq: Math.max(cur.lastSeq, msg.seq),
           lastMessageAt: msg.createdAt,
-          lastMessagePreview: msg.deleted ? "Mensagem apagada" : msg.text,
+          lastMessagePreview: msg.deleted ? t("inboxBanner.deleted") : msg.text,
           unread: msg.mine || isViewing ? 0 : (cur.unread || 0) + 1,
         };
         const list = [next, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
@@ -375,7 +377,7 @@ export function CommunityInboxProvider({
       if (document.visibilityState !== "visible") return;
 
       void (async () => {
-        let senderName = "Nova mensagem";
+        let senderName = t("inboxBanner.newMessage");
         let senderAvatar: string | null = null;
         const localFriend = friendsRef.current.find((f) => f.id === msg.senderId);
         if (localFriend) {
@@ -394,9 +396,9 @@ export function CommunityInboxProvider({
         const displaySender =
           isGroup && conv?.title ? `${senderName} · ${conv.title}` : senderName;
         const text = msg.text.startsWith("SARLOC:")
-          ? "📍 Localização partilhada"
+          ? t("inboxBanner.sharedLocation")
           : msg.text.startsWith("__SAR_CALL_LOG__")
-            ? "Registo de chamada"
+            ? t("inboxBanner.callLog")
             : msg.text;
         if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
         triggerTopWave();
@@ -582,6 +584,7 @@ export function useCommunityInbox() {
  * sem sair da página onde o utilizador está. */
 export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
   const { banner, dismissBanner } = useCommunityInbox();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
@@ -597,11 +600,11 @@ export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
     setSending(true);
     try {
       await replyToConversation(userId, banner.conversationId, text);
-      toast.success(`Respondido a ${banner.senderName.split(" ")[0]}`);
+      toast.success(t("inboxBanner.repliedTo", { name: banner.senderName.split(" ")[0] }));
       setReply("");
       dismissBanner();
     } catch {
-      toast.error("Não deu para enviar agora.");
+      toast.error(t("inboxBanner.sendError"));
     } finally {
       setSending(false);
     }
@@ -654,7 +657,7 @@ export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
             </button>
             <button
               type="button"
-              aria-label="Fechar notificação"
+              aria-label={t("inboxBanner.closeAria")}
               onClick={dismissBanner}
               className="pressable flex size-7 shrink-0 items-center justify-center rounded-full bg-white/12 text-white/80"
             >
@@ -668,15 +671,15 @@ export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
               onKeyDown={(e) => {
                 if (e.key === "Enter") void sendQuickReply();
               }}
-              placeholder="Responder sem sair desta página…"
+              placeholder={t("inboxBanner.placeholder")}
               className="min-w-0 flex-1 rounded-full bg-white/12 px-3.5 py-2 text-[13px] text-white outline-none placeholder:text-white/45"
             />
             <button
               type="button"
-              aria-label="Enviar resposta rápida"
+              aria-label={t("inboxBanner.sendAria")}
               disabled={!reply.trim() || sending}
               onClick={() => void sendQuickReply()}
-              className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-[#4ade80] text-black disabled:opacity-40"
+              className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-[#aeff00] text-black disabled:opacity-40"
             >
               <Send className="size-4" strokeWidth={1.9} />
             </button>

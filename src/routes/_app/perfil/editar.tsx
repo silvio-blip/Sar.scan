@@ -393,7 +393,7 @@ function EditarPerfil() {
           aria-label="Perfil público"
           disabled={publicProfile === null}
           onClick={() => setPublicProfile((v) => !v)}
-          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] disabled:opacity-40 ${publicProfile ? "bg-[#22c55e]" : "bg-black/22"}`}
+          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] disabled:opacity-40 ${publicProfile ? "bg-[#aeff00]" : "bg-black/22"}`}
         >
           <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200 ease-out ${publicProfile ? "translate-x-6" : "translate-x-0"}`} />
         </button>
@@ -414,7 +414,7 @@ function EditarPerfil() {
           aria-checked={showOnlineStatus}
           aria-label="Mostrar estado online"
           onClick={() => setShowOnlineStatus((v) => !v)}
-          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] ${showOnlineStatus ? "bg-[#22c55e]" : "bg-black/22"}`}
+          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] ${showOnlineStatus ? "bg-[#aeff00]" : "bg-black/22"}`}
         >
           <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200 ease-out ${showOnlineStatus ? "translate-x-6" : "translate-x-0"}`} />
         </button>
@@ -435,7 +435,7 @@ function EditarPerfil() {
           aria-checked={showReadReceipts}
           aria-label="Confirmações de leitura"
           onClick={() => setShowReadReceipts((v) => !v)}
-          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] ${showReadReceipts ? "bg-[#22c55e]" : "bg-black/22"}`}
+          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] ${showReadReceipts ? "bg-[#aeff00]" : "bg-black/22"}`}
         >
           <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200 ease-out ${showReadReceipts ? "translate-x-6" : "translate-x-0"}`} />
         </button>

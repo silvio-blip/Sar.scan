@@ -186,14 +186,25 @@ export function PremiumPage() {
   const [showExternalRedirectOverlay, setShowExternalRedirectOverlay] = useState(false);
   const [fragments, setFragments] = useState<number>(0);
   const [redeeming, setRedeeming] = useState(false);
+  const [todayBonus, setTodayBonus] = useState(0);
   useEffect(() => {
     if (!user) return;
-    void supabase
-      .from("scan_wallets")
-      .select("fragments")
-      .eq("user_id", user.id)
-      .maybeSingle()
-      .then(({ data }) => setFragments(Number((data as { fragments?: number } | null)?.fragments ?? 0)));
+    const todayStr = new Date().toISOString().split("T")[0];
+    void Promise.all([
+      supabase
+        .from("scan_wallets")
+        .select("fragments")
+        .eq("user_id", user.id)
+        .maybeSingle()
+        .then(({ data }) => setFragments(Number((data as { fragments?: number } | null)?.fragments ?? 0))),
+      supabase
+        .from("scan_usage")
+        .select("bonus")
+        .eq("user_id", user.id)
+        .eq("data", todayStr)
+        .maybeSingle()
+        .then(({ data }) => setTodayBonus(Number(data?.bonus ?? 0))),
+    ]);
   }, [user]);
   const redeemFragments = async (amount: number) => {
     if (redeeming || amount <= 0) return;
@@ -203,6 +214,7 @@ export function PremiumPage() {
       if (error) throw error;
       const row = Array.isArray(data) ? data[0] : data;
       setFragments(Number((row as { fragments_left?: number })?.fragments_left ?? 0));
+      setTodayBonus((prev) => prev + amount);
       toast.success(`+${amount} scans resgatados dos fragmentos — sem pagamento.`);
       void refresh?.();
     } catch {
@@ -827,7 +839,7 @@ export function PremiumPage() {
               {subscription?.plan
                 ? displayPlans.find((p) => p.id === subscription.plan)?.label || subscription.plan
                 : "Premium"}{" "}
-              · {subscription?.scans_credits ?? 0} {t("shop.totalScansAvailable")}
+              · {(subscription?.scans_credits ?? 0) + todayBonus} {t("shop.totalScansAvailable")}
               {subscription?.current_period_end && (
                 <span className="mt-0.5 block text-xs text-black/45">
                   {t("shop.validUntil")}{" "}
@@ -843,7 +855,7 @@ export function PremiumPage() {
       {/* Fragmentos das corridas: resgatar por scans sem pagamento */}
       <div className="glass-card p-5">
         <div className="flex items-center gap-4">
-          <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-[#dcfce7] text-[#166534]">
+          <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-[#ecffbf] text-[#2f4a00]">
             <Gift className="size-7" strokeWidth={2} />
           </div>
           <div className="min-w-0 flex-1">
@@ -921,7 +933,7 @@ export function PremiumPage() {
                           {t("shop.activePlan")}
                         </GlassBadge>
                       ) : p.badge ? (
-                        <GlassBadge className="!w-[92px] bg-primary text-[10px] uppercase text-white">
+                        <GlassBadge className="!w-[92px] bg-primary text-[10px] uppercase text-[#0e1600]">
                           {p.badge}
                         </GlassBadge>
                       ) : null}

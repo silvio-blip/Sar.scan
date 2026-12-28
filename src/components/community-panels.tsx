@@ -15,9 +15,11 @@ import {
   Coins,
   Flag,
   Footprints,
+  Loader2,
   Lock,
   MapPin,
   MoreHorizontal,
+  Pencil,
   PhoneMissed,
   PhoneIncoming,
   PhoneOutgoing,
@@ -77,6 +79,7 @@ import {
   isSessionExpired,
   subscribeInbox,
   subscribeTombstones,
+  syncConversationMessages,
   unblockUser,
   type Bet,
   type CommunityProfile,
@@ -95,6 +98,7 @@ import { listLocalMessages } from "@/lib/community-local";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { getApiUrl } from "@/lib/utils";
 import type { PrivacySettings, SafeZone, VisibilityMode } from "./community-map";
+import { useTranslation } from "@/lib/strings";
 
 // ---------- leitura defensiva (a lib é de outro agente; integração ajusta) ----------
 type Rec = Record<string, unknown>;
@@ -151,7 +155,7 @@ export function Avatar({ person, size = 48 }: { person: Person; size?: number })
 export function EmptyCard({ title, text }: { title: string; text: string }) {
   return (
     <div className="glass-card px-5 py-8 text-center">
-      <span className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-black text-[#4ade80]">
+      <span className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-black text-[#aeff00]">
         <Users className="size-6" strokeWidth={1.5} />
       </span>
       <p className="font-bold text-black">{title}</p>
@@ -163,27 +167,26 @@ export function EmptyCard({ title, text }: { title: string; text: string }) {
 export function ServerCard({ onRetry, detail, sessionExpired }: {
   onRetry: () => void; detail?: string | null; sessionExpired?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="glass-card px-5 py-8 text-center">
-      <span className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-black text-[#4ade80]">
+      <span className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-black text-[#aeff00]">
         <ShieldCheck className="size-6" strokeWidth={1.5} />
       </span>
-      <p className="font-bold text-black">{sessionExpired ? "Sessão expirada" : "Comunidade ainda a ativar"}</p>
+      <p className="font-bold text-black">{sessionExpired ? t("community.sessionExpired") : t("community.serverActivating")}</p>
       <p className="mx-auto mt-1 max-w-[300px] text-sm leading-snug text-black/55">
-        {sessionExpired
-          ? "A tua sessão neste dispositivo terminou. Entra outra vez para voltar à Comunidade — nada se perdeu."
-          : "O servidor da comunidade ainda não respondeu. Nada se perdeu — tenta outra vez daqui a pouco."}
+        {sessionExpired ? t("community.sessionExpiredDesc") : t("community.serverActivatingDesc")}
       </p>
       {detail && <p className="mx-auto mt-2 max-w-[320px] break-words text-[11px] leading-snug text-black/35">{detail}</p>}
       {sessionExpired ? (
         <button onClick={() => { window.location.href = "/login"; }}
           className="pressable mt-4 rounded-full bg-black px-5 py-2.5 font-bold text-white">
-          Entrar outra vez
+          {t("community.signInAgain")}
         </button>
       ) : (
         <button onClick={onRetry}
           className="pressable mt-4 rounded-full bg-black px-5 py-2.5 font-bold text-white">
-          Tentar outra vez
+          {t("community.retry")}
         </button>
       )}
     </div>
@@ -194,42 +197,72 @@ export function ServerCard({ onRetry, detail, sessionExpired }: {
  *  (sem vídeo — Zerox), bloquear/desbloquear, denunciar com motivo. */
 export function ProfileSheet({
   person,
+  nickname = "",
   isFriend,
   isBlocked,
   onClose,
   onMessage,
   onCall,
+  onSaveNickname,
   onToggleBlock,
   onReport,
   onRemoveFriend,
 }: {
   person: Person;
+  nickname?: string;
   isFriend: boolean;
   isBlocked: boolean;
   onClose: () => void;
   onMessage?: (p: Person) => void;
   onCall?: (p: Person, video?: boolean) => void;
+  onSaveNickname?: (nickname: string) => Promise<void>;
   onToggleBlock: (p: Person, blocked: boolean) => void;
   onReport: (p: Person, reason: string) => void;
   onRemoveFriend?: (p: Person) => void;
 }) {
+  const { t } = useTranslation();
   // Denunciar pede o motivo primeiro (Zerox): formulário dentro da
   // própria folha, enviar só com motivo escrito.
   const [reporting, setReporting] = useState(false);
   const [reportReason, setReportReason] = useState("");
+  const [editingNick, setEditingNick] = useState(false);
+  const [nickDraft, setNickDraft] = useState(nickname);
+  const [savingNick, setSavingNick] = useState(false);
+
+  useEffect(() => {
+    setNickDraft(nickname);
+  }, [nickname, person.id]);
+
+  const cleanNick = nickname.trim();
+  const displayName = cleanNick || person.name;
+
+  const submitNick = async (value: string) => {
+    if (!onSaveNickname) return;
+    setSavingNick(true);
+    try {
+      await onSaveNickname(value);
+      toast.success(value.trim() ? t("groupSheets.nickSaved") : t("groupSheets.nickRemoved"));
+      setEditingNick(false);
+    } catch {
+      toast.error(t("groupSheets.nickSaveErr"));
+    } finally {
+      setSavingNick(false);
+    }
+  };
+
   if (reporting) {
     return (
       <Sheet onClose={onClose}>
-        <p className="text-lg font-bold text-black">Denunciar {person.name}</p>
+        <p className="text-lg font-bold text-black">{t("community.reportTitle", { name: displayName })}</p>
         <p className="mt-1 text-sm leading-snug text-black/60">
-          Diz o motivo da denúncia. A equipa Sar Scan vai rever esta conta e a pessoa não sabe que denunciaste.
+          {t("community.reportDesc")}
         </p>
         <textarea
           value={reportReason}
           onChange={(e) => setReportReason(e.target.value)}
           rows={4}
           autoFocus
-          placeholder="Motivo da denúncia…"
+          placeholder={t("community.reportPlaceholder")}
           className="mt-3 w-full resize-none rounded-3xl bg-black/[0.04] px-4 py-3 text-black outline-none placeholder:text-black/40"
         />
         <div className="mt-3 flex gap-2">
@@ -237,14 +270,14 @@ export function ProfileSheet({
             onClick={() => setReporting(false)}
             className="pressable flex-1 rounded-full bg-black/[0.06] py-3 font-semibold text-black"
           >
-            Cancelar
+            {t("community.cancel")}
           </button>
           <button
             disabled={!reportReason.trim()}
             onClick={() => onReport(person, reportReason.trim())}
             className="pressable flex-1 rounded-full bg-black py-3 font-bold text-white disabled:opacity-35"
           >
-            Enviar denúncia
+            {t("community.reportSend")}
           </button>
         </div>
       </Sheet>
@@ -254,27 +287,108 @@ export function ProfileSheet({
     <Sheet onClose={onClose}>
       <div className="flex flex-col items-center text-center">
         <Avatar person={person} size={88} />
-        <p className="mt-3 text-xl font-bold tracking-tight text-black">{person.name}</p>
+        <p className="mt-3 text-xl font-bold tracking-tight text-black">{displayName}</p>
+        {cleanNick && (
+          <p className="mt-0.5 text-xs font-semibold text-black/50">
+            {t("groupSheets.originalName", { name: person.name })}
+          </p>
+        )}
         {person.username && <p className="text-sm text-black/50">@{person.username}</p>}
         <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-black/45">
-          <span className={`size-2 rounded-full ${isBlocked ? "bg-red-500" : "bg-[#22c55e]"}`} />
-          {isBlocked ? "Bloqueado por ti" : isFriend ? "Amigo · Comunidade Sar Scan" : "Comunidade Sar Scan"}
+          <span className={`size-2 rounded-full ${isBlocked ? "bg-red-500" : "bg-[#aeff00]"}`} />
+          {isBlocked ? t("community.blockedByYou") : isFriend ? t("community.friendBadge") : t("community.memberBadge")}
         </p>
       </div>
-      <div className="mt-5 grid grid-cols-2 gap-2">
+
+      {onSaveNickname && (
+        <div className="mt-4">
+          {editingNick ? (
+            <div className="space-y-2.5 rounded-3xl bg-black/[0.04] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold uppercase tracking-wide text-black/50">
+                  {t("groupSheets.nickLabel")}
+                </label>
+                <button
+                  type="button"
+                  aria-label={t("community.cancel")}
+                  onClick={() => {
+                    setNickDraft(nickname);
+                    setEditingNick(false);
+                  }}
+                  className="pressable flex size-6 items-center justify-center rounded-full bg-black/[0.06] text-black/60"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+              <input
+                value={nickDraft}
+                onChange={(e) => setNickDraft(e.target.value)}
+                maxLength={40}
+                autoFocus
+                placeholder={person.name}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void submitNick(nickDraft);
+                  } else if (e.key === "Escape") {
+                    setNickDraft(nickname);
+                    setEditingNick(false);
+                  }
+                }}
+                className="w-full rounded-2xl bg-white px-4 py-2.5 text-sm font-semibold text-black outline-none ring-1 ring-black/[0.08] placeholder:text-black/35 focus:ring-2 focus:ring-[#aeff00]"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={savingNick}
+                  onClick={() => void submitNick(nickDraft)}
+                  className="pressable flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[#aeff00] py-2.5 text-sm font-bold text-[#0e1600] disabled:opacity-50"
+                >
+                  {savingNick ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" strokeWidth={2.5} />}
+                  {t("groupSheets.save")}
+                </button>
+                {cleanNick && (
+                  <button
+                    type="button"
+                    disabled={savingNick}
+                    onClick={() => void submitNick("")}
+                    className="pressable rounded-full bg-red-50 px-4 py-2.5 text-sm font-bold text-red-600 disabled:opacity-50"
+                  >
+                    {t("groupSheets.clear")}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setNickDraft(nickname);
+                setEditingNick(true);
+              }}
+              className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.05] px-4 py-2.5 text-sm font-bold text-black"
+            >
+              <Pencil className="size-4" strokeWidth={1.8} />
+              {cleanNick ? t("groupSheets.editNick") : t("groupSheets.setNick")}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="mt-4 grid grid-cols-2 gap-2">
         <button
           onClick={() => { onClose(); onMessage?.(person); }}
           disabled={!isFriend || isBlocked}
           className="pressable flex flex-col items-center gap-1.5 rounded-3xl bg-black py-3.5 text-sm font-bold text-white disabled:opacity-35"
         >
-          <MessageCircle className="size-5 text-[#4ade80]" strokeWidth={1.6} /> Mensagem
+          <MessageCircle className="size-5 text-[#aeff00]" strokeWidth={1.6} /> {t("community.message")}
         </button>
         <button
           onClick={() => { onClose(); onCall?.(person, false); }}
           disabled={!isFriend || isBlocked}
           className="pressable flex flex-col items-center gap-1.5 rounded-3xl bg-black/[0.05] py-3.5 text-sm font-bold text-black disabled:opacity-35"
         >
-          <Phone className="size-5" strokeWidth={1.6} /> Chamada
+          <Phone className="size-5" strokeWidth={1.6} /> {t("community.call")}
         </button>
       </div>
       <div className="mt-2 space-y-2">
@@ -284,21 +398,23 @@ export function ProfileSheet({
             className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.05] py-3 font-bold text-black"
           >
             <Users className="size-4.5" strokeWidth={1.7} />
-            Remover amigo
+            {t("community.removeFriend")}
           </button>
         )}
         <button
           onClick={() => onToggleBlock(person, isBlocked)}
-          className={`pressable flex w-full items-center justify-center gap-2 rounded-full py-3 font-bold ${isBlocked ? "bg-[#dcfce7] text-[#166534]" : "bg-red-50 text-red-600"}`}
+          className={`pressable flex w-full items-center justify-center gap-2 rounded-full py-3 font-bold ${isBlocked ? "bg-[#ecffbf] text-[#2f4a00]" : "bg-red-50 text-red-600"}`}
         >
           <Ban className="size-4.5" strokeWidth={1.7} />
-          {isBlocked ? `Desbloquear ${person.name.split(" ")[0]}` : `Bloquear ${person.name.split(" ")[0]}`}
+          {isBlocked
+            ? t("community.unblockName", { name: person.name.split(" ")[0] })
+            : t("community.blockName", { name: person.name.split(" ")[0] })}
         </button>
         <button
           onClick={() => setReporting(true)}
           className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.05] py-3 font-semibold text-black"
         >
-          <Flag className="size-4.5" strokeWidth={1.7} /> Denunciar
+          <Flag className="size-4.5" strokeWidth={1.7} /> {t("community.report")}
         </button>
       </div>
     </Sheet>
@@ -349,6 +465,8 @@ export function FriendsPanel({
   onCall: (p: Person, video?: boolean) => void;
   onFriendsChange?: (friends: Person[], incomingCount?: number) => void;
 }) {
+  const { t } = useTranslation();
+  const { nicknames, setNickname } = useCommunityInbox();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Person[]>([]);
   const [friends, setFriends] = useState<Person[]>([]);
@@ -452,7 +570,7 @@ export function FriendsPanel({
       toast.success(ok);
       await load();
     } catch {
-      toast.error("Não deu agora. Tenta outra vez.");
+      toast.error(t("community.tryAgainLater"));
     }
   };
 
@@ -460,19 +578,19 @@ export function FriendsPanel({
 
   const requestRow = ({ entry, person }: { entry: FriendEntry; person: Person }) => (
     <div key={entryId(entry) || person.id} className="flex items-center gap-3 px-4 py-3">
-      <button aria-label={`Ver perfil de ${person.name}`} onClick={() => setProfileOf(person)} className="pressable shrink-0 rounded-full"><Avatar person={person} /></button>
+      <button aria-label={t("community.viewProfileOf", { name: person.name })} onClick={() => setProfileOf(person)} className="pressable shrink-0 rounded-full"><Avatar person={person} /></button>
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold text-black">{person.name}</p>
-        <p className="truncate text-sm text-black/50">Quer ser teu amigo</p>
+        <p className="truncate text-sm text-black/50">{t("community.wantsFriend")}</p>
       </div>
       <button
-        onClick={() => void act(() => respondFriendRequest(entryId(entry), true), `${person.name} é agora teu amigo. Já podes enviar mensagens.`)}
+        onClick={() => void act(() => respondFriendRequest(entryId(entry), true), t("community.requestAccepted", { name: person.name }))}
         className="pressable rounded-full bg-black px-4 py-2 text-sm font-bold text-white"
-      >Aceitar</button>
+      >{t("community.accept")}</button>
       <button
-        onClick={() => void act(() => respondFriendRequest(entryId(entry), false), "Pedido recusado.")}
+        onClick={() => void act(() => respondFriendRequest(entryId(entry), false), t("community.requestDeclined"))}
         className="pressable rounded-full bg-black/[0.06] px-4 py-2 text-sm font-semibold text-black"
-      >Recusar</button>
+      >{t("community.decline")}</button>
     </div>
   );
 
@@ -480,7 +598,7 @@ export function FriendsPanel({
     <div className="space-y-5">
       {incoming.length === 1 && (
         <section>
-          <h2 className="section-label mb-2 px-1">Pedido recebido</h2>
+          <h2 className="section-label mb-2 px-1">{t("community.incomingOne")}</h2>
           <div className="glass-card overflow-hidden">{requestRow(incoming[0])}</div>
         </section>
       )}
@@ -489,21 +607,21 @@ export function FriendsPanel({
           onClick={() => setRequestsOpen(true)}
           className="pressable flex w-full items-center gap-3 rounded-3xl bg-black px-5 py-4 text-left font-bold text-white"
         >
-          <Users className="size-5 text-[#4ade80]" strokeWidth={1.7} />
-          <span className="flex-1">Pedidos recebidos</span>
-          <span className="flex size-7 items-center justify-center rounded-full bg-[#22c55e] text-sm font-black text-black">{incoming.length}</span>
+          <Users className="size-5 text-[#aeff00]" strokeWidth={1.7} />
+          <span className="flex-1">{t("community.incomingMany")}</span>
+          <span className="flex size-7 items-center justify-center rounded-full bg-[#aeff00] text-sm font-black text-black">{incoming.length}</span>
         </button>
       )}
-      <label className="flex items-center gap-2.5 rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.10)]">
+      <label className="flex items-center gap-2.5 rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.08)]">
         <Search className="size-5 shrink-0 text-black/40" strokeWidth={1.6} />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Pesquisar pelo nome ou @username…"
+          placeholder={t("community.searchPeoplePlaceholder")}
           className="min-w-0 flex-1 bg-transparent text-black outline-none placeholder:text-black/40"
         />
         {query && (
-          <button aria-label="Limpar" onClick={() => setQuery("")}>
+          <button aria-label={t("community.clear")} onClick={() => setQuery("")}>
             <X className="size-4 text-black/40" strokeWidth={1.7} />
           </button>
         )}
@@ -511,13 +629,13 @@ export function FriendsPanel({
 
       {query.trim().length >= 2 && (
         <section>
-          <h2 className="section-label mb-2 px-1">Resultados</h2>
+          <h2 className="section-label mb-2 px-1">{t("community.results")}</h2>
           {searching ? (
-            <div className="glass-card px-5 py-8 text-center text-sm text-black/50">A pesquisar…</div>
+            <div className="glass-card px-5 py-8 text-center text-sm text-black/50">{t("community.searching")}</div>
           ) : searchError ? (
-            <EmptyCard title="Pesquisa falhou" text="Não deu para pesquisar agora. Confirma a ligação e tenta outra vez." />
+            <EmptyCard title={t("community.searchFailedTitle")} text={t("community.searchFailedDesc")} />
           ) : results.length === 0 ? (
-            <EmptyCard title="Ninguém encontrado" text="Perfis públicos aparecem na pesquisa; perfil privado só pelo nome ou @username exato." />
+            <EmptyCard title={t("community.nobodyFoundTitle")} text={t("community.nobodyFoundDesc")} />
           ) : (
             <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
               {results.filter((p) => !friendIds.has(p.id)).map((p) => (
@@ -527,24 +645,24 @@ export function FriendsPanel({
                     ? {
                         role: "button",
                         tabIndex: 0,
-                        "aria-label": `Conversar com ${p.name}`,
+                        "aria-label": t("community.chatWith", { name: p.name }),
                         onClick: () => onMessage(p),
                         onKeyDown: (e: React.KeyboardEvent) => e.key === "Enter" && onMessage(p),
                       }
                     : {})}
                   className={`flex items-center gap-3 px-4 py-3 ${friendIds.has(p.id) ? "pressable cursor-pointer" : ""}`}
                 >
-                  <button aria-label={`Ver perfil de ${p.name}`} onClick={(e) => { e.stopPropagation(); setProfileOf(p); }} className="pressable shrink-0 rounded-full"><Avatar person={p} /></button>
+                  <button aria-label={t("community.viewProfileOf", { name: p.name })} onClick={(e) => { e.stopPropagation(); setProfileOf(p); }} className="pressable shrink-0 rounded-full"><Avatar person={p} /></button>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-black">{p.name}</p>
                     {p.username && <p className="truncate text-sm text-black/50">@{p.username}</p>}
                   </div>
                   {friendIds.has(p.id) ? (
                     <>
-                      <span className="flex items-center gap-1 rounded-full bg-[#dcfce7] px-3 py-1.5 text-xs font-bold text-[#166534]">
-                        <Check className="size-3.5" strokeWidth={2} /> Amigo
+                      <span className="flex items-center gap-1 rounded-full bg-[#ecffbf] px-3 py-1.5 text-xs font-bold text-[#2f4a00]">
+                        <Check className="size-3.5" strokeWidth={2} /> {t("community.friend")}
                       </span>
-                      <IconBtn label={`Mensagem para ${p.name}`} onClick={() => onMessage(p)}>
+                      <IconBtn label={t("community.messageTo", { name: p.name })} onClick={() => onMessage(p)}>
                         <MessageCircle className="size-5" strokeWidth={1.6} />
                       </IconBtn>
                     </>
@@ -553,23 +671,23 @@ export function FriendsPanel({
                       onClick={() =>
                         void act(
                           () => respondFriendRequest(entryId(incomingById.get(p.id)), true),
-                          `${p.name} é agora teu amigo. Já podes enviar mensagens.`,
+                          t("community.requestAccepted", { name: p.name }),
                         )
                       }
                       className="pressable rounded-full bg-black px-4 py-2 text-sm font-bold text-white"
                     >
-                      Aceitar pedido
+                      {t("community.acceptRequest")}
                     </button>
                   ) : outgoingIds.has(p.id) ? (
                     <span className="rounded-full bg-black/[0.06] px-3 py-1.5 text-xs font-semibold text-black/55">
-                      Pedido enviado
+                      {t("community.requestSent")}
                     </span>
                   ) : (
                     <button
-                      onClick={() => void act(() => sendFriendRequest(myId, p.id), `Pedido enviado a ${p.name}.`)}
+                      onClick={() => void act(() => sendFriendRequest(myId, p.id), t("community.friendReqSent", { name: p.name }))}
                       className="pressable flex items-center gap-1.5 rounded-full bg-black px-3.5 py-2 text-sm font-bold text-white"
                     >
-                      <UserPlus className="size-4" strokeWidth={1.7} /> Adicionar
+                      <UserPlus className="size-4" strokeWidth={1.7} /> {t("community.add")}
                     </button>
                   )}
                 </div>
@@ -581,13 +699,13 @@ export function FriendsPanel({
 
       {query.trim().length < 2 && (
         <section>
-          <h2 className="section-label mb-2 px-1">Sugestões</h2>
+          <h2 className="section-label mb-2 px-1">{t("community.suggestions")}</h2>
           {loading ? (
-            <div className="glass-card px-5 py-8 text-center text-sm text-black/50">A carregar sugestões…</div>
+            <div className="glass-card px-5 py-8 text-center text-sm text-black/50">{t("community.loadingSuggestions")}</div>
           ) : suggestions.filter((p) => !friendIds.has(p.id) && !incomingById.has(p.id) && !outgoingIds.has(p.id)).length === 0 ? (
             <EmptyCard
-              title="Sem sugestões agora"
-              text="Só aparecem aqui perfis públicos. Pesquisa pelo nome exato para encontrar quem tem perfil privado."
+              title={t("community.noSuggestionsTitle")}
+              text={t("community.noSuggestionsDesc")}
             />
           ) : (
             <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
@@ -595,16 +713,16 @@ export function FriendsPanel({
                 .filter((p) => !friendIds.has(p.id) && !incomingById.has(p.id) && !outgoingIds.has(p.id))
                 .map((p) => (
                   <div key={p.id} className="flex items-center gap-3 px-4 py-3">
-                    <button aria-label={`Ver perfil de ${p.name}`} onClick={() => setProfileOf(p)} className="pressable shrink-0 rounded-full"><Avatar person={p} /></button>
+                    <button aria-label={t("community.viewProfileOf", { name: p.name })} onClick={() => setProfileOf(p)} className="pressable shrink-0 rounded-full"><Avatar person={p} /></button>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold text-black">{p.name}</p>
                       {p.username && <p className="truncate text-sm text-black/50">@{p.username}</p>}
                     </div>
                     <button
-                      onClick={() => void act(() => sendFriendRequest(myId, p.id), `Pedido enviado a ${p.name}.`)}
+                      onClick={() => void act(() => sendFriendRequest(myId, p.id), t("community.friendReqSent", { name: p.name }))}
                       className="pressable flex items-center gap-1.5 rounded-full bg-black px-3.5 py-2 text-sm font-bold text-white"
                     >
-                      <UserPlus className="size-4" strokeWidth={1.7} /> Adicionar
+                      <UserPlus className="size-4" strokeWidth={1.7} /> {t("community.add")}
                     </button>
                   </div>
                 ))}
@@ -615,22 +733,22 @@ export function FriendsPanel({
 
       {blocked.length > 0 && (
         <section>
-          <h2 className="section-label mb-2 px-1">Bloqueados · {blocked.length}</h2>
+          <h2 className="section-label mb-2 px-1">{t("community.blockedCount", { count: blocked.length })}</h2>
           <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
             {blocked.map((p) => (
               <div key={p.id} className="flex items-center gap-3 px-4 py-3">
-                <button aria-label={`Ver perfil de ${p.name}`} onClick={() => setProfileOf(p)} className="pressable shrink-0 rounded-full">
+                <button aria-label={t("community.viewProfileOf", { name: p.name })} onClick={() => setProfileOf(p)} className="pressable shrink-0 rounded-full">
                   <Avatar person={p} />
                 </button>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold text-black">{p.name}</p>
-                  <p className="truncate text-sm text-red-500">Bloqueado por ti</p>
+                  <p className="truncate text-sm text-red-500">{t("community.blockedByYou")}</p>
                 </div>
                 <button
-                  onClick={() => void act(() => unblockUser(myId, p.id), `${p.name} desbloqueado.`)}
-                  className="pressable rounded-full bg-[#dcfce7] px-4 py-2 text-sm font-bold text-[#166534]"
+                  onClick={() => void act(() => unblockUser(myId, p.id), t("community.unblockedToast", { name: p.name }))}
+                  className="pressable rounded-full bg-[#ecffbf] px-4 py-2 text-sm font-bold text-[#2f4a00]"
                 >
-                  Desbloquear
+                  {t("community.unblock")}
                 </button>
               </div>
             ))}
@@ -641,7 +759,7 @@ export function FriendsPanel({
       <AnimatePresence>
         {requestsOpen && (
           <Sheet onClose={() => setRequestsOpen(false)}>
-            <p className="text-lg font-bold text-black">Pedidos recebidos · {incoming.length}</p>
+            <p className="text-lg font-bold text-black">{t("communityExtra.requestsCount", { n: incoming.length })}</p>
             <div className="mt-3 divide-y divide-black/[0.05] overflow-hidden rounded-3xl bg-black/[0.03]">
               {incoming.map(requestRow)}
             </div>
@@ -653,19 +771,21 @@ export function FriendsPanel({
         {profileOf && (
           <ProfileSheet
             person={profileOf}
+            nickname={nicknames[profileOf.id] || ""}
             isFriend={friendIds.has(profileOf.id)}
             isBlocked={blocked.some((b) => b.id === profileOf.id)}
             onClose={() => setProfileOf(null)}
             onMessage={onMessage}
             onCall={onCall}
+            onSaveNickname={(nick) => setNickname(profileOf.id, nick)}
             onToggleBlock={(person, isBlocked) => {
               setProfileOf(null);
-              if (isBlocked) void act(() => unblockUser(myId, person.id), `${person.name} desbloqueado.`);
+              if (isBlocked) void act(() => unblockUser(myId, person.id), t("community.unblockedToast", { name: person.name }));
               else setConfirm({ kind: "block", person });
             }}
             onReport={(person, reason) => {
               setProfileOf(null);
-              void act(() => reportUser(myId, person.id, reason), "Denúncia enviada. Obrigado.");
+              void act(() => reportUser(myId, person.id, reason), t("community.reportSent"));
             }}
           />
         )}
@@ -674,26 +794,26 @@ export function FriendsPanel({
       <AnimatePresence>
         {confirm && (
           <Sheet onClose={() => setConfirm(null)}>
-            <p className="text-lg font-bold text-black">Bloquear {confirm.person.name}?</p>
+            <p className="text-lg font-bold text-black">{t("community.blockConfirmTitle", { name: confirm.person.name })}</p>
             <p className="mt-1 text-sm leading-snug text-black/60">
-              Deixa de te ver no mapa, de te enviar mensagens e de te ligar. Podes desbloquear depois.
+              {t("community.blockConfirmDesc")}
             </p>
             <div className="mt-4 flex gap-2">
               <button
                 onClick={() => setConfirm(null)}
                 className="pressable flex-1 rounded-full bg-black/[0.06] py-3 font-semibold text-black"
               >
-                Cancelar
+                {t("community.cancel")}
               </button>
               <button
                 onClick={() => {
                   const { person } = confirm;
                   setConfirm(null);
-                  void act(() => blockUser(myId, person.id), `${person.name} bloqueado.`);
+                  void act(() => blockUser(myId, person.id), t("community.blockedToast", { name: person.name }));
                 }}
                 className="pressable flex-1 rounded-full bg-black py-3 font-bold text-white"
               >
-                Bloquear
+                {t("community.block")}
               </button>
             </div>
           </Sheet>
@@ -776,6 +896,7 @@ export function MessagesPanel({
   /** Localização partilhada abre DENTRO da app (mapa próprio + rota a pé). */
   onOpenLocation?: (loc: { lat: number; lng: number }, label: string) => void;
 }) {
+  const { t, locale } = useTranslation();
   const {
     conversations: cachedConvs,
     friends: cachedFriends,
@@ -821,6 +942,8 @@ export function MessagesPanel({
   const pressTimerRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   const longPressFiredRef = useRef(false);
+  const optionsOpenedAtRef = useRef(0);
+  const activeTouchCountRef = useRef(0);
 
   // Dentro da conversa/perfil/modais: 4 dedos nunca abre a sincronização.
   useSyncGestureOff(
@@ -906,6 +1029,11 @@ export function MessagesPanel({
         setConvId(id || null);
         if (id) {
           await refreshMsgs(id);
+          void syncConversationMessages(myId, id)
+            .then(() => {
+              if (convRef.current === id) void refreshMsgs(id);
+            })
+            .catch(() => undefined);
           const curConv = cachedConvs.find((c) => c.id === id);
           if (curConv && curConv.lastSeq > 0) void markRead(id, curConv.lastSeq);
         }
@@ -926,9 +1054,14 @@ export function MessagesPanel({
       setReadStates({});
       setError(null);
       await refreshMsgs(group.id);
+      void syncConversationMessages(myId, group.id)
+        .then(() => {
+          if (convRef.current === group.id) void refreshMsgs(group.id);
+        })
+        .catch(() => undefined);
       if (group.lastSeq > 0) void markRead(group.id, group.lastSeq);
     },
-    [refreshMsgs, markRead],
+    [myId, refreshMsgs, markRead],
   );
 
   // Atualiza estado Online/Visto do contacto na conversa direta (privacidade recíproca).
@@ -1105,15 +1238,31 @@ export function MessagesPanel({
       if (result?.noKeyFor?.length) {
         toast.info(
           active
-            ? `${getDisplayName(active.id, active.name).split(" ")[0]} ainda não ativou as mensagens seguras.`
-            : "Alguns membros ainda não ativaram as mensagens seguras.",
+            ? t("community.noKeysInfo", { name: getDisplayName(active.id, active.name).split(" ")[0] })
+            : t("communityExtra.someMembersNoKeys"),
+        );
+      }
+      if (result?.seq) {
+        const sent: LocalMsg = {
+          seq: result.seq,
+          senderId: myId,
+          text,
+          ts: Date.now(),
+          mine: true,
+          deleted: false,
+        };
+        setMsgs((prev) =>
+          prev.some((x) => x.seq === sent.seq)
+            ? prev
+            : [...prev, sent].sort((a, b) => a.ts - b.ts),
         );
       }
       await refreshMsgs(id);
+      void refreshAll(true);
     } catch (err) {
       console.warn("[Comunidade] mensagem não enviada:", err);
       setDraft(text);
-      toast.error(err instanceof Error && err.message ? err.message : "Mensagem não enviada. Tenta outra vez.");
+      toast.error(err instanceof Error && err.message ? err.message : t("community.msgSendFailed"));
     } finally {
       setSending(false);
     }
@@ -1122,7 +1271,7 @@ export function MessagesPanel({
   const shareLocation = async () => {
     if ((!active && !activeGroup) || !convId || sending) return;
     if (!("geolocation" in navigator)) {
-      toast.error("Este dispositivo não tem GPS.");
+      toast.error(t("community.noGps"));
       return;
     }
     setSending(true);
@@ -1136,7 +1285,7 @@ export function MessagesPanel({
       );
     } catch {
       setSending(false);
-      toast.error("Sem permissão de localização. Ativa-a nas definições do telemóvel.");
+      toast.error(t("community.noLocationPerm"));
       return;
     }
     try {
@@ -1145,16 +1294,32 @@ export function MessagesPanel({
       if (result?.noKeyFor?.length) {
         toast.info(
           active
-            ? `${getDisplayName(active.id, active.name).split(" ")[0]} ainda não ativou as mensagens seguras.`
-            : "Alguns membros ainda não ativaram as mensagens seguras.",
+            ? t("community.noKeysInfo", { name: getDisplayName(active.id, active.name).split(" ")[0] })
+            : t("communityExtra.someMembersNoKeys"),
         );
       } else {
-        toast.success("Localização partilhada (encriptada).");
+        toast.success(t("community.locationShared"));
+      }
+      if (result?.seq) {
+        const sent: LocalMsg = {
+          seq: result.seq,
+          senderId: myId,
+          text,
+          ts: Date.now(),
+          mine: true,
+          deleted: false,
+        };
+        setMsgs((prev) =>
+          prev.some((x) => x.seq === sent.seq)
+            ? prev
+            : [...prev, sent].sort((a, b) => a.ts - b.ts),
+        );
       }
       await refreshMsgs(id);
+      void refreshAll(true);
     } catch (err) {
       console.warn("[Comunidade] partilhar localização falhou:", err);
-      toast.error(err instanceof Error && err.message ? err.message : "Localização não enviada. Tenta outra vez.");
+      toast.error(err instanceof Error && err.message ? err.message : t("community.locationSendFailed"));
     } finally {
       setSending(false);
     }
@@ -1167,9 +1332,9 @@ export function MessagesPanel({
       if (everyone) await deleteMessageEveryone(convId, m.seq);
       else await deleteMessageMine(convId, m.seq);
       await refreshMsgs(convId);
-      toast.success(everyone ? "Apagada para todos." : "Apagada só para ti.");
+      toast.success(everyone ? t("community.deletedForAll") : t("community.deletedForMe"));
     } catch {
-      toast.error("Não deu para apagar agora.");
+      toast.error(t("community.deleteFailed"));
     }
   };
 
@@ -1178,32 +1343,76 @@ export function MessagesPanel({
     try {
       await respondGroupInvite(myId, conv.id, accept);
       await refreshAll(true);
-      toast.success(accept ? `Entraste no grupo "${conv.title || "Grupo"}"!` : "Convite recusado.");
+      toast.success(
+        accept
+          ? t("communityExtra.joinedGroup", { name: conv.title || t("communityExtra.groupFallback") })
+          : t("community.requestDeclined"),
+      );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Não deu para responder ao convite.");
+      toast.error(e instanceof Error ? e.message : t("communityExtra.inviteRespondErr"));
     } finally {
       setBusyInviteId(null);
     }
   };
 
-  const clearPressTimer = () => {
+  const clearPressTimer = useCallback(() => {
     if (pressTimerRef.current) {
       window.clearTimeout(pressTimerRef.current);
       pressTimerRef.current = null;
     }
     pressStartRef.current = null;
-  };
+  }, []);
+
+  useEffect(() => {
+    const cancelAllPress = () => {
+      clearPressTimer();
+      longPressFiredRef.current = false;
+      // Se optionsFor abriu por corrida milissegundos antes do 2.º/4.º dedo, fecha já.
+      if (Date.now() - optionsOpenedAtRef.current < 450) {
+        setOptionsFor(null);
+      }
+    };
+    const trackTouches = (e: TouchEvent) => {
+      activeTouchCountRef.current = e.touches.length;
+      if (e.touches.length >= 2) {
+        cancelAllPress();
+      }
+    };
+    window.addEventListener("sar:multitouch-cancel", cancelAllPress);
+    window.addEventListener("touchstart", trackTouches, { capture: true, passive: true });
+    window.addEventListener("touchend", trackTouches, { capture: true, passive: true });
+    window.addEventListener("touchcancel", trackTouches, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener("sar:multitouch-cancel", cancelAllPress);
+      window.removeEventListener("touchstart", trackTouches, { capture: true });
+      window.removeEventListener("touchend", trackTouches, { capture: true });
+      window.removeEventListener("touchcancel", trackTouches, { capture: true });
+    };
+  }, [clearPressTimer]);
 
   const startLongPress = (
     e: React.TouchEvent,
     payload: NonNullable<typeof optionsFor>,
   ) => {
+    const win = window as unknown as { __sarMultiTouchAt?: number };
+    activeTouchCountRef.current = e.touches.length;
+    if (e.touches.length !== 1 || Date.now() - (win.__sarMultiTouchAt ?? 0) < 600) {
+      clearPressTimer();
+      longPressFiredRef.current = false;
+      return;
+    }
     clearPressTimer();
     longPressFiredRef.current = false;
-    const t = e.touches[0];
-    pressStartRef.current = { x: t.clientX, y: t.clientY };
+    const touch = e.touches[0];
+    pressStartRef.current = { x: touch.clientX, y: touch.clientY };
     pressTimerRef.current = window.setTimeout(() => {
+      pressTimerRef.current = null;
+      if (activeTouchCountRef.current !== 1 || Date.now() - (win.__sarMultiTouchAt ?? 0) < 800) {
+        longPressFiredRef.current = false;
+        return;
+      }
       longPressFiredRef.current = true;
+      optionsOpenedAtRef.current = Date.now();
       setOptionsFor(payload);
       try {
         navigator.vibrate?.(18);
@@ -1214,10 +1423,16 @@ export function MessagesPanel({
   };
 
   const moveLongPress = (e: React.TouchEvent) => {
+    activeTouchCountRef.current = e.touches.length;
+    if (e.touches.length !== 1) {
+      clearPressTimer();
+      longPressFiredRef.current = false;
+      return;
+    }
     if (!pressStartRef.current) return;
-    const t = e.touches[0];
+    const touch = e.touches[0];
     if (
-      Math.hypot(t.clientX - pressStartRef.current.x, t.clientY - pressStartRef.current.y) > 10
+      Math.hypot(touch.clientX - pressStartRef.current.x, touch.clientY - pressStartRef.current.y) > 10
     ) {
       clearPressTimer();
     }
@@ -1265,13 +1480,15 @@ export function MessagesPanel({
         key: `g:${c.id}`,
         convId: c.id,
         conv: c,
-        displayName: c.title || "Grupo",
+        displayName: c.title || t("communityExtra.groupFallback"),
         preview: c.lastMessagePreview?.startsWith("SARLOC:")
-          ? "📍 Localização partilhada"
+          ? t("community.sharedLocationEmoji")
           : c.lastMessagePreview?.startsWith("__SAR_CALL_LOG__")
-            ? "Registo de chamada"
+            ? t("inboxBanner.callLog")
             : c.lastMessagePreview ||
-              (c.groupStatus === "pending" ? "Aguardando aceitação" : `${c.memberIds.length} membros`),
+              (c.groupStatus === "pending"
+                ? t("communityExtra.waitingAcceptance")
+                : t("communityExtra.membersCount", { n: c.memberIds.length })),
         unread: c.unread || 0,
         archived: archivedIds.has(c.id),
         pendingCreation: c.groupStatus === "pending",
@@ -1282,7 +1499,7 @@ export function MessagesPanel({
         const person =
           allFriends.find((f) => f.id === pid) ??
           peerProfiles[pid] ??
-          ({ id: pid, name: c.title || "Utilizador Sar Scan", avatarUrl: null, username: null } as Person);
+          ({ id: pid, name: c.title || t("community.sarUser"), avatarUrl: null, username: null } as Person);
         return {
           kind: "direct" as const,
           key: `d:${c.id}`,
@@ -1290,10 +1507,10 @@ export function MessagesPanel({
           person,
           displayName: getDisplayName(person.id, person.name),
           preview: c.lastMessagePreview?.startsWith("SARLOC:")
-            ? "📍 Localização partilhada"
+            ? t("community.sharedLocationEmoji")
             : c.lastMessagePreview?.startsWith("__SAR_CALL_LOG__")
-              ? "Registo de chamada"
-              : c.lastMessagePreview || "Toca para conversar",
+              ? t("inboxBanner.callLog")
+              : c.lastMessagePreview || t("community.tapToChat"),
           unread: c.unread || 0,
           archived: archivedIds.has(c.id),
           lastAt: c.lastMessageAt ? Date.parse(c.lastMessageAt) : 0,
@@ -1307,7 +1524,7 @@ export function MessagesPanel({
           convId: null,
           person,
           displayName: getDisplayName(person.id, person.name),
-          preview: "Toca para conversar",
+          preview: t("community.tapToChat"),
           unread: 0,
           archived: false,
           lastAt: 0,
@@ -1343,7 +1560,7 @@ export function MessagesPanel({
           key={r.key}
           role="button"
           tabIndex={0}
-          aria-label={`Conversar com ${r.displayName}`}
+          aria-label={t("community.chatWith", { name: r.displayName })}
           onClick={() => {
             if (longPressFiredRef.current) {
               longPressFiredRef.current = false;
@@ -1360,6 +1577,11 @@ export function MessagesPanel({
           }}
           onContextMenu={(e) => {
             e.preventDefault();
+            const win = window as unknown as { __sarMultiTouchAt?: number };
+            if (activeTouchCountRef.current > 1 || Date.now() - (win.__sarMultiTouchAt ?? 0) < 900) {
+              return;
+            }
+            optionsOpenedAtRef.current = Date.now();
             setOptionsFor(payload);
           }}
           onTouchStart={(e) => startLongPress(e, payload)}
@@ -1378,7 +1600,7 @@ export function MessagesPanel({
             </span>
           ) : (
             <button
-              aria-label={`Ver perfil de ${r.displayName}`}
+              aria-label={t("community.viewProfileOf", { name: r.displayName })}
               onClick={(e) => {
                 e.stopPropagation();
                 setProfileOf(r.person);
@@ -1393,7 +1615,7 @@ export function MessagesPanel({
               <span className="truncate font-semibold text-black">{r.displayName}</span>
               {r.kind === "group" && r.pendingCreation && (
                 <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                  Aguardando
+                  {t("communityExtra.waiting")}
                 </span>
               )}
             </span>
@@ -1401,7 +1623,7 @@ export function MessagesPanel({
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
             {r.unread > 0 ? (
-              <span className="flex size-6 items-center justify-center rounded-full bg-black text-xs font-bold text-[#4ade80]">
+              <span className="flex size-6 items-center justify-center rounded-full bg-black text-xs font-bold text-[#aeff00]">
                 {r.unread}
               </span>
             ) : (
@@ -1409,7 +1631,7 @@ export function MessagesPanel({
             )}
             <button
               type="button"
-              aria-label={`Opções de ${r.displayName}`}
+              aria-label={t("communityExtra.optionsOf", { name: r.displayName })}
               onClick={(e) => {
                 e.stopPropagation();
                 setOptionsFor(payload);
@@ -1425,20 +1647,19 @@ export function MessagesPanel({
 
     return (
       <div className="flex min-h-[52dvh] flex-col space-y-4">
-        {/* Pesquisa de conversas + botão criar grupo */}
         <div className="flex items-center gap-2">
           <label className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.14)]">
             <Search className="size-5 shrink-0 text-black/40" strokeWidth={1.6} />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Pesquisar conversas…"
-              aria-label="Pesquisar conversas"
+              placeholder={t("community.searchChatsPlaceholder")}
+              aria-label={t("community.searchChatsAria")}
               className="min-w-0 flex-1 bg-transparent text-black outline-none placeholder:text-black/40"
             />
             {query && (
               <button
-                aria-label="Limpar pesquisa"
+                aria-label={t("communityExtra.clearSearch")}
                 onClick={() => setQuery("")}
                 className="pressable flex size-7 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black"
               >
@@ -1448,10 +1669,10 @@ export function MessagesPanel({
           </label>
           <button
             type="button"
-            aria-label="Criar grupo"
-            title="Criar grupo"
+            aria-label={t("communityExtra.createGroup")}
+            title={t("communityExtra.createGroup")}
             onClick={() => setShowCreateGroup(true)}
-            className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-black text-[#4ade80] shadow-[0_10px_24px_rgba(0,0,0,0.18)]"
+            className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-black text-[#aeff00] shadow-[0_10px_24px_rgba(0,0,0,0.18)]"
           >
             <Users className="size-5" strokeWidth={1.85} />
           </button>
@@ -1461,7 +1682,7 @@ export function MessagesPanel({
           {pendingGroupInvites.length > 0 && (
             <div className="space-y-2">
               <p className="px-1 text-xs font-bold uppercase tracking-wider text-black/50">
-                Convites de grupo ({pendingGroupInvites.length})
+                {t("communityExtra.groupInvites", { n: pendingGroupInvites.length })}
               </p>
               <div className="glass-card liquid-pop divide-y divide-black/[0.05] overflow-hidden">
                 {pendingGroupInvites.map((g) => (
@@ -1474,9 +1695,9 @@ export function MessagesPanel({
                       )}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold text-black">{g.title || "Grupo"}</p>
+                      <p className="truncate font-semibold text-black">{g.title || t("communityExtra.groupFallback")}</p>
                       <p className="text-xs text-black/50">
-                        Convite pendente · {g.memberIds.length} pessoas
+                        {t("communityExtra.pendingInvitePeople", { n: g.memberIds.length })}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -1486,15 +1707,15 @@ export function MessagesPanel({
                         onClick={() => void handleGroupInvite(g, false)}
                         className="pressable rounded-full bg-black/[0.07] px-3 py-1.5 text-xs font-bold text-black/70 disabled:opacity-50"
                       >
-                        Recusar
+                        {t("community.decline")}
                       </button>
                       <button
                         type="button"
                         disabled={busyInviteId === g.id}
                         onClick={() => void handleGroupInvite(g, true)}
-                        className="pressable rounded-full bg-black px-3 py-1.5 text-xs font-bold text-[#4ade80] disabled:opacity-50"
+                        className="pressable rounded-full bg-black px-3 py-1.5 text-xs font-bold text-[#aeff00] disabled:opacity-50"
                       >
-                        Aceitar
+                        {t("community.accept")}
                       </button>
                     </div>
                   </div>
@@ -1506,14 +1727,14 @@ export function MessagesPanel({
           <div className="flex items-center justify-between gap-3 px-1">
             <p className="flex items-center gap-2 text-sm text-black/55">
               <Lock className="size-4 shrink-0" strokeWidth={1.6} />
-              Guardadas neste dispositivo e sincronizadas temporariamente.
+              {t("community.encryptedHint")}
             </p>
           </div>
 
           {activeRows.length === 0 && archivedRows.length === 0 ? (
             <EmptyCard
-              title="Sem conversas ainda"
-              text="Adiciona amigos no separador Busca: assim que o pedido for aceite, a pessoa aparece aqui para conversarem ou criares um grupo."
+              title={t("community.noChatsTitle")}
+              text={t("communityExtra.noChatsDescGroup")}
             />
           ) : (
             <>
@@ -1532,7 +1753,7 @@ export function MessagesPanel({
                   >
                     <span className="flex items-center gap-2">
                       <Archive className="size-4" strokeWidth={1.7} />
-                      Arquivadas ({archivedRows.length})
+                      {t("community.archivedRuns", { count: archivedRows.length })}
                     </span>
                     <ChevronDown
                       className={`size-4 transition-transform ${showArchived ? "rotate-180" : ""}`}
@@ -1554,30 +1775,36 @@ export function MessagesPanel({
           {profileOf && (
             <ProfileSheet
               person={profileOf}
+              nickname={nicknames[profileOf.id] || ""}
               isFriend={allFriends.some((f) => f.id === profileOf.id)}
               isBlocked={blockedIds.has(profileOf.id)}
               onClose={() => setProfileOf(null)}
               onMessage={(person) => void open(person)}
               onCall={onCall}
+              onSaveNickname={(nick) => setNickname(profileOf.id, nick)}
               onToggleBlock={(person, isBlocked) => {
                 setProfileOf(null);
                 void (isBlocked ? unblockUser(myId, person.id) : blockUser(myId, person.id))
                   .then(() =>
-                    toast.success(isBlocked ? `${person.name} desbloqueado.` : `${person.name} bloqueado.`),
+                    toast.success(
+                      isBlocked
+                        ? t("community.unblockedToast", { name: person.name })
+                        : t("community.blockedToast", { name: person.name }),
+                    ),
                   )
-                  .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+                  .catch(() => toast.error(t("community.tryAgainLater")));
               }}
               onRemoveFriend={(person) => {
                 setProfileOf(null);
                 void removeFriend(myId, person.id)
-                  .then(() => toast.success(`${person.name} removido dos amigos.`))
-                  .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+                  .then(() => toast.success(t("community.friendRemoved", { name: person.name })))
+                  .catch(() => toast.error(t("community.tryAgainLater")));
               }}
               onReport={(person, reason) => {
                 setProfileOf(null);
                 void reportUser(myId, person.id, reason)
-                  .then(() => toast.success("Denúncia enviada. Obrigado."))
-                  .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+                  .then(() => toast.success(t("community.reportSent")))
+                  .catch(() => toast.error(t("community.tryAgainLater")));
               }}
             />
           )}
@@ -1603,7 +1830,7 @@ export function MessagesPanel({
                 if (!targetConvId && optionsFor.isDirect && optionsFor.targetUserId) {
                   targetConvId = str(await getOrCreateDirectConversation(myId, optionsFor.targetUserId));
                 }
-                if (!targetConvId) throw new Error("Conversa não encontrada.");
+                if (!targetConvId) throw new Error(t("community.tryAgainLater"));
                 await toggleArchive(targetConvId, nextArchived);
               }}
               onViewProfile={
@@ -1634,7 +1861,7 @@ export function MessagesPanel({
   // Conversa aberta (direta ou grupo)
   const isGroupChat = Boolean(activeGroup);
   const headerName = activeGroup
-    ? activeGroup.title || "Grupo"
+    ? activeGroup.title || t("communityExtra.groupFallback")
     : getDisplayName(active!.id, active!.name);
   const activeFirstName = headerName.split(" ")[0];
 
@@ -1642,7 +1869,7 @@ export function MessagesPanel({
     <div
       data-no-elastic="1"
       style={{ bottom: "calc(64px + var(--android-nav-bottom, 12px) + var(--safe-bottom, 0px))" }}
-      className="fixed inset-x-0 top-0 z-30 mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-white text-black"
+      className="fixed inset-x-0 top-0 z-30 flex w-full flex-col overflow-hidden bg-background text-foreground"
     >
       <header
         style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top, 24px))" }}
@@ -1651,10 +1878,10 @@ export function MessagesPanel({
         <div
           aria-hidden="true"
           data-glass-skip=""
-          className="top-blur-veil pointer-events-none absolute -inset-x-4 top-0 -bottom-16 z-0 transform-gpu"
+          className="top-blur-veil pointer-events-none absolute -inset-x-4 top-0 -bottom-14 z-0 transform-gpu"
         />
         <button
-          aria-label="Voltar às conversas"
+          aria-label={t("community.backToChats")}
           onClick={() => {
             setActive(null);
             setActiveGroup(null);
@@ -1667,7 +1894,7 @@ export function MessagesPanel({
 
         {activeGroup ? (
           <button
-            aria-label={`Definições do grupo ${headerName}`}
+            aria-label={t("communityExtra.groupSettingsOf", { name: headerName })}
             onClick={() => setShowGroupSettings(true)}
             className="pressable relative z-10 flex min-w-0 flex-1 items-center gap-3 text-left"
           >
@@ -1685,18 +1912,18 @@ export function MessagesPanel({
               <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-black/55">
                 <span
                   className={`size-2 shrink-0 rounded-full ${
-                    activeGroup.groupStatus === "pending" ? "bg-amber-400" : "bg-[#22c55e]"
+                    activeGroup.groupStatus === "pending" ? "bg-amber-400" : "bg-[#aeff00]"
                   }`}
                 />
                 {activeGroup.groupStatus === "pending"
-                  ? "Aguardando aceitação"
-                  : `${activeGroup.memberIds.length} membros · Toca para gerir`}
+                  ? t("communityExtra.waitingAcceptance")
+                  : t("communityExtra.membersManage", { n: activeGroup.memberIds.length })}
               </span>
             </span>
           </button>
         ) : (
           <button
-            aria-label={`Ver perfil de ${headerName}`}
+            aria-label={t("community.viewProfileOf", { name: headerName })}
             onClick={() => setProfileOf(active!)}
             className="pressable relative z-10 flex min-w-0 flex-1 items-center gap-3 text-left"
           >
@@ -1710,28 +1937,30 @@ export function MessagesPanel({
                 const isOnlineNow = canShow && (onlineIds.has(active!.id) || Boolean(peerPresence?.online));
                 const lastSeenLabel =
                   canShow && !isOnlineNow && peerPresence?.lastSeenAt
-                    ? `Visto às ${new Date(peerPresence.lastSeenAt).toLocaleTimeString("pt-PT", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}`
+                    ? t("communityExtra.lastSeenAt", {
+                        time: new Date(peerPresence.lastSeenAt).toLocaleTimeString(locale, {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }),
+                      })
                     : null;
                 const statusText = !canShow
                   ? active!.username
                     ? `@${active!.username}`
-                    : "Conversa encriptada"
+                    : t("communityExtra.encryptedChat")
                   : isOnlineNow
-                    ? "Online"
-                    : lastSeenLabel || "Offline";
+                    ? t("communityExtra.online")
+                    : lastSeenLabel || t("communityExtra.offline");
                 return (
                   <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-black/55">
                     {canShow && (
                       <span
                         className={`size-2 shrink-0 rounded-full ${
-                          isOnlineNow ? "bg-[#22c55e]" : "bg-black/25"
+                          isOnlineNow ? "bg-[#aeff00]" : "bg-black/25"
                         }`}
                       />
                     )}
-                    <span className={isOnlineNow ? "font-semibold text-[#16a34a]" : ""}>
+                    <span className={isOnlineNow ? "font-semibold text-[#aeff00]" : ""}>
                       {statusText}
                     </span>
                   </span>
@@ -1744,7 +1973,7 @@ export function MessagesPanel({
         {activeGroup ? (
           <button
             type="button"
-            aria-label="Definições do grupo"
+            aria-label={t("communityExtra.groupSettings")}
             onClick={() => setShowGroupSettings(true)}
             className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black/[0.06] text-black"
           >
@@ -1753,10 +1982,10 @@ export function MessagesPanel({
         ) : (
           <button
             type="button"
-            aria-label={`Ligar a ${headerName}`}
-            title={`Ligar a ${headerName}`}
+            aria-label={t("community.callTo", { name: headerName })}
+            title={t("community.callTo", { name: headerName })}
             onClick={() => onCall(active!, false)}
-            className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#4ade80]"
+            className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#aeff00]"
           >
             <Phone className="size-5" strokeWidth={1.6} />
           </button>
@@ -1774,16 +2003,18 @@ export function MessagesPanel({
           }}
         />
       ) : (
-        <>
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           {activeGroup?.groupStatus === "pending" && (
-            <div className="mx-3.5 mb-1 rounded-2xl bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
-              Aguardando que pelo menos 1 pessoa aceite o convite para o grupo ficar ativo.
+            <div className="relative z-10 mx-3.5 mb-1 rounded-2xl bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
+              {t("communityExtra.pendingGroupBanner")}
             </div>
           )}
-          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pb-3 pt-1">
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pb-24 pt-1">
             {msgs.length === 0 && (
               <p className="py-10 text-center text-sm text-black/50">
-                Ainda sem mensagens. Diz olá{isGroupChat ? " ao grupo" : ` a ${activeFirstName}`}.
+                {isGroupChat
+                  ? t("communityExtra.noMessagesGroup")
+                  : t("community.noMessagesYet", { name: activeFirstName })}
               </p>
             )}
             {msgs.map((m) => {
@@ -1798,17 +2029,19 @@ export function MessagesPanel({
                       : PhoneIncoming;
                 const label =
                   log.outcome === "atendida"
-                    ? `Chamada ${log.video ? "de vídeo" : "de voz"} atendida`
+                    ? t("community.callAnswered", {
+                        kind: log.video ? t("community.video") : t("community.voice"),
+                      })
                     : log.outcome === "recusada"
-                      ? "Chamada recusada"
-                      : "Chamada perdida";
+                      ? t("community.callDeclined")
+                      : t("community.callMissed");
                 return (
                   <div key={m.seq} className="flex justify-center">
                     <div className="flex items-center gap-3 rounded-[22px] bg-black/[0.05] px-4 py-3">
                       <span
                         className={`flex size-10 shrink-0 items-center justify-center rounded-full ${
                           log.outcome === "atendida"
-                            ? "bg-[#dcfce7] text-[#166534]"
+                            ? "bg-[#ecffbf] text-[#2f4a00]"
                             : "bg-[#fee2e2] text-[#b91c1c]"
                         }`}
                       >
@@ -1819,10 +2052,12 @@ export function MessagesPanel({
                           {label}
                         </span>
                         <span className="block text-[12px] leading-tight text-black/50">
-                          {mine ? "Ligaste tu" : `${log.callerName} ligou`}
+                          {mine
+                            ? t("community.youCalled")
+                            : t("community.theyCalled", { name: log.callerName })}
                           {log.durationSec > 0 ? ` · ${fmtDuration(log.durationSec)}` : ""}
                           {" · "}
-                          {new Date(m.ts).toLocaleString("pt-PT", {
+                          {new Date(m.ts).toLocaleString(locale, {
                             day: "2-digit",
                             month: "2-digit",
                             hour: "2-digit",
@@ -1832,9 +2067,9 @@ export function MessagesPanel({
                       </span>
                       <button
                         type="button"
-                        aria-label="Ligar outra vez"
+                        aria-label={t("community.callAgain")}
                         onClick={() => onCall(active, false)}
-                        className="pressable flex size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#4ade80]"
+                        className="pressable flex size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#aeff00]"
                       >
                         {log.video ? (
                           <Video className="size-4" strokeWidth={1.8} />
@@ -1849,7 +2084,7 @@ export function MessagesPanel({
               const senderPerson = !m.mine && m.senderId ? membersMap[m.senderId] : null;
               const senderLabel =
                 isGroupChat && !m.mine && !m.deleted && m.senderId
-                  ? getDisplayName(m.senderId, senderPerson?.name || "Membro")
+                  ? getDisplayName(m.senderId, senderPerson?.name || t("communityExtra.memberFallback"))
                   : null;
               return (
                 <div key={m.seq} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
@@ -1866,16 +2101,16 @@ export function MessagesPanel({
                     } ${m.deleted ? "italic opacity-60" : ""}`}
                   >
                     {senderLabel && (
-                      <span className="mb-0.5 block text-[11px] font-bold text-[#166534]">
+                      <span className="mb-0.5 block text-[11px] font-bold text-[#2f4a00]">
                         {senderLabel}
                       </span>
                     )}
                     {m.deleted ? (
-                      "Mensagem apagada"
+                      t("community.messageDeleted")
                     ) : parseLocation(m.text) ? (
                       <span className="block">
                         <span className="flex items-center gap-1.5 font-bold">
-                          <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> Localização partilhada
+                          <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> {t("community.sharedLocation")}
                         </span>
                         <span
                           role="button"
@@ -1885,10 +2120,10 @@ export function MessagesPanel({
                             onOpenLocation?.(parseLocation(m.text)!, headerName);
                           }}
                           className={`mt-1 inline-block font-semibold underline ${
-                            m.mine ? "text-[#4ade80]" : "text-[#166534]"
+                            m.mine ? "text-[#aeff00]" : "text-[#2f4a00]"
                           }`}
                         >
-                          Abrir no mapa da app · rota a pé
+                          {t("community.openInMapRoute")}
                         </span>
                       </span>
                     ) : (
@@ -1900,7 +2135,7 @@ export function MessagesPanel({
                       }`}
                     >
                       <span>
-                        {new Date(m.ts).toLocaleTimeString("pt-PT", {
+                        {new Date(m.ts).toLocaleTimeString(locale, {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}
@@ -1912,15 +2147,15 @@ export function MessagesPanel({
                         const seen = showReadReceipts && peerMaxRead >= m.seq;
                         return seen ? (
                           <CheckCheck
-                            className="size-3.5 text-[#4ade80]"
+                            className="size-3.5 text-[#aeff00]"
                             strokeWidth={2.2}
-                            aria-label="Visto"
+                            aria-label={t("communityExtra.seen")}
                           />
                         ) : (
                           <Check
                             className="size-3.5 text-white/55"
                             strokeWidth={2}
-                            aria-label="Enviada"
+                            aria-label={t("communityExtra.sent")}
                           />
                         );
                       })()}
@@ -1932,67 +2167,78 @@ export function MessagesPanel({
             <div ref={bottomRef} />
           </div>
           <div
-            style={{ paddingBottom: "0.25rem" }}
-            className="flex w-full shrink-0 items-center gap-2 px-4 pt-2"
+            aria-hidden="true"
+            data-glass-skip=""
+            className="bottom-blur-veil pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-[112px] transform-gpu"
+          />
+          <div
+            style={{ paddingBottom: "0.35rem" }}
+            className="absolute inset-x-0 bottom-0 z-10 flex w-full items-center gap-2 px-4 pt-2"
           >
             <button
-              aria-label="Partilhar a minha localização"
-              title="Partilhar a minha localização"
+              aria-label={t("community.shareMyLocation")}
+              title={t("community.shareMyLocation")}
               onClick={() => void shareLocation()}
               disabled={sending}
-              className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black disabled:opacity-40"
+              className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-white/85 text-black ring-1 ring-black/[0.06] disabled:opacity-40"
             >
               <MapPin className="size-5" strokeWidth={1.7} />
             </button>
-            <label className="flex flex-1 items-center rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.12)]">
+            <label className="flex flex-1 items-center rounded-full bg-white/95 px-4 py-3 ring-1 ring-black/[0.06]">
               <input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && void send()}
-                placeholder="Mensagem…"
+                placeholder={t("community.msgPlaceholder")}
                 className="min-w-0 flex-1 bg-transparent text-black outline-none placeholder:text-black/40"
               />
             </label>
             <button
-              aria-label="Enviar"
+              aria-label={t("community.send")}
               onClick={() => void send()}
               disabled={!draft.trim()}
-              className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-black text-[#4ade80] disabled:opacity-40"
+              className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-black text-[#aeff00] disabled:opacity-40"
             >
               <Send className="size-5" strokeWidth={1.7} />
             </button>
           </div>
-        </>
+        </div>
       )}
 
       <AnimatePresence>
         {profileOf && (
           <ProfileSheet
             person={profileOf}
+            nickname={nicknames[profileOf.id] || ""}
             isFriend={allFriends.some((f) => f.id === profileOf.id)}
             isBlocked={blockedIds.has(profileOf.id)}
             onClose={() => setProfileOf(null)}
             onMessage={() => setProfileOf(null)}
             onCall={onCall}
+            onSaveNickname={(nick) => setNickname(profileOf.id, nick)}
             onToggleBlock={(person, isBlocked) => {
               setProfileOf(null);
               void (isBlocked ? unblockUser(myId, person.id) : blockUser(myId, person.id))
                 .then(() =>
-                  toast.success(isBlocked ? `${person.name} desbloqueado.` : `${person.name} bloqueado.`),
+                  toast.success(
+                    isBlocked
+                      ? t("community.unblockedToast", { name: person.name })
+                      : t("community.blockedToast", { name: person.name }),
+                  ),
                 )
-                .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+                .catch(() => toast.error(t("community.tryAgainLater")));
             }}
             onRemoveFriend={(person) => {
               setProfileOf(null);
               void removeFriend(myId, person.id)
-                .then(() => toast.success(`${person.name} removido dos amigos.`))
-                .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+                .then(() => toast.success(t("community.friendRemoved", { name: person.name })))
+                .catch(() => toast.error(t("community.tryAgainLater")));
             }}
             onReport={(person, reason) => {
               setProfileOf(null);
               void reportUser(myId, person.id, reason)
-                .then(() => toast.success("Denúncia enviada. Obrigado."))
-                .catch(() => toast.error("Não deu agora. Tenta outra vez."));
+                .then(() => toast.success(t("community.reportSent")))
+                .catch(() => toast.error(t("community.tryAgainLater")));
             }}
           />
         )}
@@ -2020,30 +2266,30 @@ export function MessagesPanel({
       <AnimatePresence>
         {menuFor && (
           <Sheet onClose={() => setMenuFor(null)}>
-            <p className="font-bold text-black">Apagar mensagem</p>
+            <p className="font-bold text-black">{t("community.deleteMsgTitle")}</p>
             <p className="mt-1 truncate text-sm text-black/55">
-              “{parseLocation(menuFor.text) ? "Localização partilhada" : menuFor.text}”
+              “{parseLocation(menuFor.text) ? t("community.sharedLocation") : menuFor.text}”
             </p>
             <div className="mt-4 space-y-2">
               <button
                 onClick={() => void remove(menuFor, false)}
                 className="pressable flex w-full items-center gap-2.5 rounded-2xl bg-black/[0.05] px-4 py-3 font-semibold text-black"
               >
-                <Trash2 className="size-5" strokeWidth={1.6} /> Apagar só para mim
+                <Trash2 className="size-5" strokeWidth={1.6} /> {t("community.deleteForMe")}
               </button>
               {menuFor.mine && (
                 <button
                   onClick={() => void remove(menuFor, true)}
                   className="pressable flex w-full items-center gap-2.5 rounded-2xl bg-red-50 px-4 py-3 font-semibold text-red-600"
                 >
-                  <Trash2 className="size-5" strokeWidth={1.6} /> Apagar para todos
+                  <Trash2 className="size-5" strokeWidth={1.6} /> {t("community.deleteForAll")}
                 </button>
               )}
               <button
                 onClick={() => setMenuFor(null)}
                 className="pressable w-full rounded-2xl py-3 font-semibold text-black/60"
               >
-                Cancelar
+                {t("community.cancel")}
               </button>
             </div>
           </Sheet>
@@ -2143,7 +2389,7 @@ function SwipeRunCard({
         >
           <Trash2 className="size-6" />
         </span>
-        <span className="flex w-1/2 items-center justify-end bg-[#16a34a] pr-5 text-white">
+        <span className="flex w-1/2 items-center justify-end bg-[#aeff00] pr-5 text-[#0e1600]">
           {archived ? <ArchiveRestore className="size-6" /> : <Archive className="size-6" />}
         </span>
       </div>
@@ -2176,6 +2422,8 @@ export function RunsPanel({
   friends: Person[];
   inviteTitle: string | null;
 }) {
+  const { t, locale, formatDecimal } = useTranslation();
+  const fmtDec = (n: number) => (Number.isInteger(n) ? String(n) : formatDecimal(n, 1));
   const [runs, setRuns] = useState<RunView[]>([]);
   const [bets, setBets] = useState<BetView[]>([]);
   const [wallet, setWallet] = useState<number | null>(null);
@@ -2245,7 +2493,7 @@ export function RunsPanel({
           .map((r) => {
             const person =
               toPerson(r.profile) ??
-              ({ id: r.userId, name: "Utilizador Sar Scan", avatarUrl: null, username: null } as Person);
+              ({ id: r.userId, name: t("community.sarUser"), avatarUrl: null, username: null } as Person);
             return { ...person, paceSecKm: r.avgPaceSecKm, distanceKm: r.distanceKm, durationSec: r.durationSec, status: r.status };
           })
           .sort((a, b) => (b.distanceKm ?? -1) - (a.distanceKm ?? -1) || (a.durationSec ?? Infinity) - (b.durationSec ?? Infinity));
@@ -2262,12 +2510,16 @@ export function RunsPanel({
 
   const create = async () => {
     if (!form.title.trim()) {
-      toast.error("Dá um nome à corrida.");
+      toast.error(t("community.runNameRequired"));
       return;
     }
     const stake = Math.floor(Number(form.stake));
     if (form.stake && (!stake || stake <= 0 || (wallet != null && stake > wallet))) {
-      toast.error(wallet != null && stake > wallet ? `Só tens ${wallet} scans.` : "Aposta inválida.");
+      toast.error(
+        wallet != null && stake > wallet
+          ? t("community.onlyScansLeft", { wallet })
+          : t("community.invalidStake"),
+      );
       return;
     }
     try {
@@ -2279,40 +2531,46 @@ export function RunsPanel({
         distanceKm: dist,
         paceSecKm: parsePaceSec(form.pace),
       });
-      // Aposta fica no ar: scans debitados já para o pote (held na BD);
-      // quem aceitar debita igual; primeiro a completar ganha o total.
-      if (stake > 0) await placeBet(run.id, stake, `Primeiro a completar ${dist ?? form.distance} km ganha o pote`);
-      toast.success(stake > 0 ? `Corrida no ar com ${stake} scans no pote.` : "Corrida criada. Convida os teus amigos!");
+      if (stake > 0) {
+        await placeBet(
+          run.id,
+          stake,
+          t("communityExtra.firstToFinishBet", { dist: dist ?? form.distance }),
+        );
+      }
+      toast.success(
+        stake > 0
+          ? t("community.runCreatedPot", { stake })
+          : t("community.runCreated"),
+      );
       setShowCreate(false);
       await load();
     } catch {
-      toast.error("Não deu para criar agora.");
+      toast.error(t("communityExtra.createFailed"));
     }
   };
 
   const join = async (run: RunView) => {
-    // Aposta simples (Zerox): só o criador estipula; entrar exige scans
-    // suficientes e debita logo para o pote. Primeiro ao alvo leva tudo.
     const openBet = bets.find((b) => b.runId === run.id && b.status === "open" && b.creatorId !== myId);
     if (openBet) {
       if (wallet != null && (openBet.stake ?? 0) > wallet) {
-        toast.error(`Precisas de ${openBet.stake} scans para entrar — só tens ${wallet}.`);
+        toast.error(t("communityExtra.needScansToJoin", { stake: openBet.stake ?? 0, wallet }));
         return;
       }
       try {
         await acceptBet(openBet.id);
       } catch {
-        toast.error("Não deu para debitar a aposta. Verifica os teus scans.");
+        toast.error(t("communityExtra.betDebitFailed"));
         return;
       }
     }
     try {
       await joinRun(myId, run.id);
       setJoined((s) => new Set(s).add(run.id));
-      toast.success(`Estás dentro: ${run.title}.`);
+      toast.success(t("communityExtra.joinedToast", { title: run.title }));
       await load();
     } catch {
-      toast.error("Não deu para entrar agora.");
+      toast.error(t("communityExtra.joinFailed"));
     }
   };
 
@@ -2320,10 +2578,14 @@ export function RunsPanel({
     try {
       if (accept) { await join(run); return; }
       else await respondRunInvite(myId, run.id, false);
-      toast.success(accept ? `Convite aceite: ${run.title}.` : "Convite recusado.");
+      toast.success(
+        accept
+          ? t("communityExtra.inviteAcceptedToast", { title: run.title })
+          : t("communityExtra.inviteDeclinedToast"),
+      );
       await load();
     } catch {
-      toast.error("Não deu para responder ao convite agora.");
+      toast.error(t("communityExtra.inviteRespondErr"));
     }
   };
 
@@ -2334,7 +2596,6 @@ export function RunsPanel({
         ...cur,
         [run.id]: new Set([...(cur[run.id] ?? []), friend.id]),
       }));
-      // Push do convite (aparece em Corridas próximas do convidado).
       const headers = await apiAuthHeaders().catch(() => ({}));
       await fetch(getApiUrl("/api/community/notify"), {
         method: "POST",
@@ -2342,14 +2603,14 @@ export function RunsPanel({
         body: JSON.stringify({
           targetUserId: friend.id,
           kind: "run",
-          title: "Convite para correr",
-          body: `Foste convidado para "${run.title}". Toca para aceitar.`,
+          title: t("community.runInviteTitle"),
+          body: t("communityExtra.inviteRunPushBody", { title: run.title }),
           url: "/comunidade?seccao=corridas",
         }),
       }).catch(() => undefined);
-      toast.success(`Convite enviado a ${friend.name}.`);
+      toast.success(t("communityExtra.inviteSentToast", { name: friend.name }));
     } catch {
-      toast.error("Não deu para convidar agora.");
+      toast.error(t("community.inviteFailed"));
     }
   };
 
@@ -2357,24 +2618,28 @@ export function RunsPanel({
     const f = betForm[run.id] ?? { stake: "", condition: "" };
     const stake = Math.floor(Number(f.stake));
     if (run.creatorId !== myId) {
-      toast.error("Só o criador estipula a aposta.");
+      toast.error(t("communityExtra.onlyCreatorBets"));
       return;
     }
     if (!stake || stake <= 0) {
-      toast.error("Escolhe quantos scans cada um aposta.");
+      toast.error(t("communityExtra.chooseBetScans"));
       return;
     }
     if (wallet != null && stake > wallet) {
-      toast.error(`Só tens ${wallet} scans na carteira.`);
+      toast.error(t("communityExtra.onlyScansWallet", { wallet }));
       return;
     }
     try {
-      await placeBet(run.id, stake, `Primeiro a completar ${run.distanceKm ?? "?"} km leva o pote`);
-      toast.success(`Aposta de ${stake} scans criada.`);
+      await placeBet(
+        run.id,
+        stake,
+        t("communityExtra.firstToFinishBet", { dist: run.distanceKm ?? "?" }),
+      );
+      toast.success(t("communityExtra.betCreatedToast", { stake }));
       setBetForm((b) => ({ ...b, [run.id]: { stake: "", condition: "" } }));
       await load();
     } catch {
-      toast.error("Não deu para apostar agora.");
+      toast.error(t("communityExtra.betFailed"));
     }
   };
 
@@ -2388,24 +2653,23 @@ export function RunsPanel({
         if (archivedIds.has(run.id)) {
           await setRunListState(myId, run.id, "visible");
           setArchivedIds((s) => { const n = new Set(s); n.delete(run.id); return n; });
-          toast.success("Corrida desarquivada.");
+          toast.success(t("communityExtra.runUnarchived"));
         } else {
           await setRunListState(myId, run.id, "archived");
           setArchivedIds((s) => new Set(s).add(run.id));
-          toast.success("Corrida arquivada.");
+          toast.success(t("communityExtra.runArchived"));
         }
       } else {
-        // Remover SÓ terminadas; agendadas/em curso só arquivar.
         if (!isFinishedRun(run)) {
-          toast.info("Esta corrida ainda não terminou — só podes arquivar (arrasta para a esquerda).");
+          toast.info(t("communityExtra.cannotRemoveActive"));
           return;
         }
         await setRunListState(myId, run.id, "removed");
         setRemovedIds((s) => new Set(s).add(run.id));
-        toast.success("Corrida removida da tua lista.");
+        toast.success(t("communityExtra.runRemoved"));
       }
     } catch {
-      toast.error("Não deu para atualizar a lista agora.");
+      toast.error(t("communityExtra.listUpdateFailed"));
     }
   };
   const proximas = runs.filter((r) => !removedIds.has(r.id) && !archivedIds.has(r.id) && !isFinishedRun(r))
@@ -2432,9 +2696,9 @@ export function RunsPanel({
               <article className="glass-card overflow-hidden">
                 <button onClick={() => void toggleRun(run)} className="pressable w-full px-4 py-4 text-left">
                   <div className="flex items-start gap-3">
-                    <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-black text-[#4ade80]">
+                    <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-black text-[#aeff00]">
                       {run.creatorAvatarUrl ? (
-                        <img src={run.creatorAvatarUrl} alt={run.creatorName ?? "Criador da corrida"} className="h-full w-full object-cover" />
+                        <img src={run.creatorAvatarUrl} alt={run.creatorName ?? t("communityExtra.creatorAlt")} className="h-full w-full object-cover" />
                       ) : (
                         <Footprints className="size-5" strokeWidth={1.6} />
                       )}
@@ -2442,23 +2706,23 @@ export function RunsPanel({
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2">
                         <span className="min-w-0 truncate font-bold text-black">{run.title}</span>
-                        {isInvited && <span className="shrink-0 rounded-full bg-[#dcfce7] px-2 py-0.5 text-[11px] font-extrabold text-[#166534]">Convite</span>}
-                        {run.status === "finished" && <span className="shrink-0 rounded-full bg-black px-2 py-0.5 text-[11px] font-extrabold text-[#4ade80]">Terminada</span>}
-                        {run.status === "cancelled" && <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-extrabold text-red-600">Cancelada</span>}
+                        {isInvited && <span className="shrink-0 rounded-full bg-[#ecffbf] px-2 py-0.5 text-[11px] font-extrabold text-[#2f4a00]">{t("communityExtra.inviteTag")}</span>}
+                        {run.status === "finished" && <span className="shrink-0 rounded-full bg-black px-2 py-0.5 text-[11px] font-extrabold text-[#aeff00]">{t("communityExtra.finishedTag")}</span>}
+                        {run.status === "cancelled" && <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-extrabold text-red-600">{t("communityExtra.cancelledTag")}</span>}
                       </span>
                       <span className="mt-0.5 block text-sm text-black/55">
                         {run.startsAt
-                          ? new Date(run.startsAt).toLocaleString("pt-PT", {
+                          ? new Date(run.startsAt).toLocaleString(locale, {
                               weekday: "short",
                               day: "numeric",
                               month: "short",
                               hour: "2-digit",
                               minute: "2-digit",
                             })
-                          : "Hora a combinar"}
-                        {run.destination ? ` · → ${run.destination}` : ""}{run.distanceKm ? ` · ${String(run.distanceKm).replace(".", ",")} km` : ""}
+                          : t("community.timeTbd")}
+                        {run.destination ? ` · → ${run.destination}` : ""}{run.distanceKm ? ` · ${fmtDec(run.distanceKm)} km` : ""}
                         {run.pace ? ` · ${run.pace} /km` : ""}
-                        {run.participants != null ? ` · ${run.participants} dentro` : ""}
+                        {run.participants != null ? ` · ${t("communityExtra.joinedCount", { n: run.participants })}` : ""}
                       </span>
                     </span>
                     <ChevronDown
@@ -2470,22 +2734,24 @@ export function RunsPanel({
                 {openRun === run.id && (
                   <div className="space-y-4 px-4 pb-4">
                     {isInvited ? (
-                      <div className="rounded-2xl bg-[#dcfce7] px-4 py-3">
-                        <p className="text-sm font-bold text-[#166534]">
-                          {run.creatorName ? `${run.creatorName} convidou-te para esta corrida.` : "Foste convidado para esta corrida."}
+                      <div className="rounded-2xl bg-[#ecffbf] px-4 py-3">
+                        <p className="text-sm font-bold text-[#2f4a00]">
+                          {run.creatorName
+                            ? t("communityExtra.invitedToRunBy", { name: run.creatorName })
+                            : t("communityExtra.invitedToRun")}
                         </p>
                         <div className="mt-2 flex gap-2">
                           <button
                             onClick={() => void respondInvite(run, true)}
                             className="pressable flex-1 rounded-full bg-black py-2.5 font-bold text-white"
                           >
-                            Aceitar convite
+                            {t("communityExtra.acceptInvite")}
                           </button>
                           <button
                             onClick={() => void respondInvite(run, false)}
                             className="pressable flex-1 rounded-full bg-white/70 py-2.5 font-semibold text-black"
                           >
-                            Recusar
+                            {t("community.decline")}
                           </button>
                         </div>
                       </div>
@@ -2496,20 +2762,25 @@ export function RunsPanel({
                       >
                         {(() => {
                           const ob = runBets.find((b) => b.status === "open" && b.creatorId !== myId);
-                          return ob ? `Entrar e apostar ${ob.stake} scans` : "Entrar na corrida";
+                          return ob
+                            ? t("communityExtra.joinAndBet", { stake: ob.stake ?? 0 })
+                            : t("communityExtra.joinRun");
                         })()}
                       </button>
                     ) : (
-                      <p className="flex items-center justify-center gap-1.5 rounded-full bg-[#dcfce7] py-2.5 text-sm font-bold text-[#166534]">
-                        <Check className="size-4" strokeWidth={2} /> {myStatus[run.id] === "finished" ? "Terminaste esta corrida" : "Estás dentro"}
+                      <p className="flex items-center justify-center gap-1.5 rounded-full bg-[#ecffbf] py-2.5 text-sm font-bold text-[#2f4a00]">
+                        <Check className="size-4" strokeWidth={2} />{" "}
+                        {myStatus[run.id] === "finished"
+                          ? t("communityExtra.youFinishedRun")
+                          : t("communityExtra.youAreIn")}
                       </p>
                     )}
                     {isIn && myStatus[run.id] !== "finished" && run.status !== "cancelled" && run.status !== "finished" && (
                       <button
-                        onClick={() => { setFinishFor(run); setFinishForm({ distance: run.distanceKm ? String(run.distanceKm).replace(".", ",") : "", minutes: "" }); }}
+                        onClick={() => { setFinishFor(run); setFinishForm({ distance: run.distanceKm ? fmtDec(run.distanceKm) : "", minutes: "" }); }}
                         className="pressable w-full rounded-full bg-black py-3 font-bold text-white"
                       >
-                        Terminar corrida
+                        {t("communityExtra.finishRun")}
                       </button>
                     )}
                     {run.creatorId === myId && run.status !== "cancelled" && run.status !== "finished" && (
@@ -2517,13 +2788,13 @@ export function RunsPanel({
                         onClick={() => setConfirmCancelRun(run)}
                         className="pressable w-full rounded-full bg-red-50 py-3 font-bold text-red-600"
                       >
-                        Cancelar corrida
+                        {t("communityExtra.cancelRun")}
                       </button>
                     )}
 
                     {run.creatorId === myId && friends.length > 0 && (
                       <div>
-                        <h3 className="section-label mb-2">Convidar amigos</h3>
+                        <h3 className="section-label mb-2">{t("communityExtra.inviteFriends")}</h3>
                         <div className="space-y-1.5">
                           {friends.map((f) => {
                             const already = invitedIds[run.id]?.has(f.id);
@@ -2537,37 +2808,40 @@ export function RunsPanel({
                                   {f.name}
                                 </span>
                                 {already ? (
-                                  <span className="shrink-0 text-xs font-bold text-[#166534]">
-                                    Convidado
+                                  <span className="shrink-0 text-xs font-bold text-[#2f4a00]">
+                                    {t("communityExtra.invited")}
                                   </span>
                                 ) : (
                                   <button
                                     onClick={() => void inviteFriend(run, f)}
                                     className="pressable shrink-0 rounded-full bg-black px-3.5 py-1.5 text-sm font-bold text-white"
                                   >
-                                    Convidar
+                                    {t("communityExtra.invite")}
                                   </button>
                                 )}
                               </div>
                             );
-          })}
+                          })}
                         </div>
                       </div>
                     )}
 
                     <div>
                       <h3 className="section-label mb-2 flex items-center gap-1.5">
-                        <Trophy className="size-3.5" strokeWidth={1.7} /> {isFinishedRun(run) ? "Ranking final — distâncias e prémio" : "Ranking de participantes"}
+                        <Trophy className="size-3.5" strokeWidth={1.7} />{" "}
+                        {isFinishedRun(run)
+                          ? t("communityExtra.rankingFinal")
+                          : t("communityExtra.rankingParticipants")}
                       </h3>
                       {people.length === 0 ? (
-                        <p className="text-sm text-black/50">Ainda ninguém confirmado — sê o primeiro.</p>
+                        <p className="text-sm text-black/50">{t("communityExtra.noParticipants")}</p>
                       ) : (
                         <ol className="space-y-1.5">
                           {people.map((p, i) => (
                             <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-3 py-2">
                               <span
                                 className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
-                                  i === 0 ? "bg-black text-[#4ade80]" : "bg-black/[0.08] text-black"
+                                  i === 0 ? "bg-black text-[#aeff00]" : "bg-black/[0.08] text-black"
                                 }`}
                               >
                                 {i + 1}
@@ -2575,14 +2849,14 @@ export function RunsPanel({
                               <Avatar person={p} size={32} />
                               <span className="min-w-0 flex-1 truncate font-semibold text-black">{p.name}</span>
                               <span className="shrink-0 text-xs font-semibold text-black/50">
-                                {p.distanceKm != null ? `${String(p.distanceKm).replace(".", ",")} km` : ""}
+                                {p.distanceKm != null ? `${fmtDec(p.distanceKm)} km` : ""}
                                 {p.durationSec ? ` · ${Math.floor(p.durationSec / 60)}:${String(p.durationSec % 60).padStart(2, "0")}` : ""}
                                 {fmtPaceSec(p.paceSecKm ?? null) ? ` · ${fmtPaceSec(p.paceSecKm ?? null)} /km` : ""}
                                 {runBets.some((b) => b.status === "settled" && b.winnerId === p.id)
                                   ? ` · 🏆 ${runBets.filter((b) => b.status === "settled" && b.winnerId === p.id).reduce((s, b) => s + (b.stake ?? 0) * 2, 0)} scans`
                                   : ""}
                               </span>
-                              {p.id === myId && <span className="text-xs font-bold text-[#166534]">Tu</span>}
+                              {p.id === myId && <span className="text-xs font-bold text-[#2f4a00]">{t("communityExtra.you")}</span>}
                             </li>
                           ))}
                         </ol>
@@ -2591,41 +2865,65 @@ export function RunsPanel({
 
                     <div>
                       <h3 className="section-label mb-2 flex items-center gap-1.5">
-                        <Coins className="size-3.5" strokeWidth={1.7} /> Apostas de scans
+                        <Coins className="size-3.5" strokeWidth={1.7} /> {t("communityExtra.scanBets")}
                       </h3>
                       {runBets.length === 0 ? (
-                        <p className="mb-2 text-sm text-black/50">{run.creatorId === myId ? "Estipula a aposta: quem entrar debita igual, primeiro ao alvo leva o pote." : "Sem aposta nesta corrida."}</p>
+                        <p className="mb-2 text-sm text-black/50">
+                          {run.creatorId === myId
+                            ? t("communityExtra.betHintCreator")
+                            : t("communityExtra.betHintNone")}
+                        </p>
                       ) : (
                         <ul className="mb-2 space-y-1.5">
                           {runBets.map((b) => (
                             <li key={b.id} className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-3 py-2.5">
                               <span className="shrink-0 rounded-full bg-black px-2.5 py-1 text-xs font-bold text-white">
-                                {b.status === "accepted" ? `Pote ${(b.stake ?? 0) * 2}` : b.stake ?? "—"} scans
+                                {b.status === "accepted"
+                                  ? t("communityExtra.potScans", { n: (b.stake ?? 0) * 2 })
+                                  : b.stake ?? "—"}{" "}
+                                scans
                               </span>
                               <span className="min-w-0 flex-1 truncate text-sm font-medium text-black">
-                                {b.condition || "Desafio"}
+                                {b.condition || t("communityExtra.challenge")}
                               </span>
                               {b.creatorId === myId && b.status === "open" ? (
-                                <button onClick={() => void cancelBet(b.id).then(() => { toast.success("Aposta cancelada, scans reembolsados."); return load(); }).catch(() => toast.error("Não deu para cancelar agora."))}
-                                  className="pressable shrink-0 rounded-full bg-black/[0.07] px-3.5 py-1.5 text-sm font-bold text-black">Cancelar</button>
+                                <button
+                                  onClick={() =>
+                                    void cancelBet(b.id)
+                                      .then(() => {
+                                        toast.success(t("communityExtra.betCancelled"));
+                                        return load();
+                                      })
+                                      .catch(() => toast.error(t("communityExtra.cancelFailed")))
+                                  }
+                                  className="pressable shrink-0 rounded-full bg-black/[0.07] px-3.5 py-1.5 text-sm font-bold text-black"
+                                >
+                                  {t("community.cancel")}
+                                </button>
                               ) : b.creatorId !== myId && b.status === "open" ? (
                                 <button
                                   onClick={() =>
                                     void acceptBet(b.id)
                                       .then(() => joinRun(myId, run.id).catch(() => undefined))
                                       .then(() => {
-                                        toast.success("Aposta aceite. Boa corrida!");
+                                        toast.success(t("communityExtra.betAccepted"));
                                         return load();
                                       })
-                                      .catch(() => toast.error("Não deu para aceitar agora."))
+                                      .catch(() => toast.error(t("communityExtra.acceptFailed")))
                                   }
                                   className="pressable shrink-0 rounded-full bg-black px-3.5 py-1.5 text-sm font-bold text-white"
                                 >
-                                  Aceitar
+                                  {t("community.accept")}
                                 </button>
                               ) : (
                                 <span className="shrink-0 text-xs font-semibold text-black/45">
-                                  {b.status === "open" ? "À espera" : b.status === "settled" ? "Prémio em Recompensas" : b.status === "cancelled" ? "Reembolsada" : b.status}
+                                  {b.status === "open"
+                                    ? t("communityExtra.waitingStatus")
+                                    : b.status === "settled"
+                                      ? t("communityExtra.settledRewards")
+                                      : b.status === "cancelled"
+                                        ? t("communityExtra.refunded")
+                                        : b.status}
                                 </span>
                               )}
                             </li>
@@ -2650,7 +2948,7 @@ export function RunsPanel({
                           onClick={() => void createBet(run)}
                           className="pressable shrink-0 rounded-full bg-black px-4 font-bold text-white"
                         >
-                          Apostar
+                          {t("communityExtra.bet")}
                         </button>
                       </div>
                       )}
@@ -2668,14 +2966,17 @@ export function RunsPanel({
     <div className="space-y-5">
       <div className="flex items-center gap-2">
         <span className="flex items-center gap-2 rounded-full bg-black px-4 py-2.5 font-bold text-white">
-          <Coins className="size-4 text-[#4ade80]" strokeWidth={1.7} />
-          {wallet == null ? "—" : wallet} scans · {String(fragments).replace(".", ",")} fragmentos
+          <Coins className="size-4 text-[#aeff00]" strokeWidth={1.7} />
+          {t("communityExtra.scansFragments", {
+            wallet: wallet == null ? "—" : wallet,
+            frags: fmtDec(fragments),
+          })}
         </span>
         <button
           onClick={() => setShowCreate((s) => !s)}
           className="pressable ml-auto flex items-center gap-1.5 rounded-full bg-black/[0.06] px-4 py-2.5 font-bold text-black"
         >
-          <Plus className="size-4" strokeWidth={1.8} /> Nova corrida
+          <Plus className="size-4" strokeWidth={1.8} /> {t("community.newRun")}
         </button>
       </div>
 
@@ -2691,16 +2992,15 @@ export function RunsPanel({
               <input
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
-                placeholder="Título — ex.: Corrida ao pôr do sol"
+                placeholder={t("communityExtra.runTitlePlaceholder")}
                 className="w-full rounded-2xl bg-black/[0.04] px-4 py-3 text-black outline-none placeholder:text-black/40"
               />
               <input
                 value={form.destination}
                 onChange={(e) => setForm({ ...form, destination: e.target.value })}
-                placeholder="Destino — ex.: Parque das Nações"
+                placeholder={t("communityExtra.runDestPlaceholder")}
                 className="w-full rounded-2xl bg-black/[0.04] px-4 py-3 text-black outline-none placeholder:text-black/40"
               />
-              {/* Seletor de data/hora próprio da app (nunca modal nativo) */}
               <div className="rounded-2xl bg-black/[0.04] p-3">
                 <div className="flex gap-1.5 overflow-x-auto pb-1">
                   {Array.from({ length: 14 }, (_, i) => {
@@ -2709,7 +3009,7 @@ export function RunsPanel({
                     return (
                       <button key={i} onClick={() => { const n = new Date(when); n.setFullYear(d.getFullYear(), d.getMonth(), d.getDate()); setWhen(n); }}
                         className={`pressable shrink-0 rounded-2xl px-3 py-2 text-center ${sel ? "bg-black text-white" : "bg-white text-black"}`}>
-                        <span className="block text-[10px] font-bold uppercase opacity-60">{i === 0 ? "Hoje" : d.toLocaleDateString("pt-PT", { weekday: "short" })}</span>
+                        <span className="block text-[10px] font-bold uppercase opacity-60">{i === 0 ? t("community.today") : d.toLocaleDateString(locale, { weekday: "short" })}</span>
                         <span className="block text-base font-extrabold leading-none">{d.getDate()}</span>
                       </button>
                     );
@@ -2719,17 +3019,17 @@ export function RunsPanel({
                   {([["hour", when.getHours()], ["minute", when.getMinutes()]] as const).map(([unit, val], idx) => (
                     <span key={unit} className="flex items-center gap-2">
                       {idx === 1 && <span className="font-extrabold text-black/40">:</span>}
-                      <button aria-label="Menos" onClick={() => { const n = new Date(when); if (unit === "hour") n.setHours((val + 23) % 24); else n.setMinutes((val + 55) % 60); setWhen(n); }} className="pressable flex size-9 items-center justify-center rounded-full bg-white font-extrabold text-black">−</button>
+                      <button aria-label={t("communityExtra.minus")} onClick={() => { const n = new Date(when); if (unit === "hour") n.setHours((val + 23) % 24); else n.setMinutes((val + 55) % 60); setWhen(n); }} className="pressable flex size-9 items-center justify-center rounded-full bg-white font-extrabold text-black">−</button>
                       <span className="w-10 text-center text-xl font-extrabold tabular-nums text-black">{String(val).padStart(2, "0")}</span>
-                      <button aria-label="Mais" onClick={() => { const n = new Date(when); if (unit === "hour") n.setHours((val + 1) % 24); else n.setMinutes((val + 5) % 60); setWhen(n); }} className="pressable flex size-9 items-center justify-center rounded-full bg-white font-extrabold text-black">+</button>
+                      <button aria-label={t("communityExtra.plus")} onClick={() => { const n = new Date(when); if (unit === "hour") n.setHours((val + 1) % 24); else n.setMinutes((val + 5) % 60); setWhen(n); }} className="pressable flex size-9 items-center justify-center rounded-full bg-white font-extrabold text-black">+</button>
                     </span>
                   ))}
                 </div>
-                <p className="mt-1 text-center text-xs font-semibold text-black/50">{when.toLocaleString("pt-PT", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</p>
+                <p className="mt-1 text-center text-xs font-semibold text-black/50">{when.toLocaleString(locale, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</p>
               </div>
               <label className="flex items-center gap-2 rounded-2xl bg-black/[0.04] px-4 py-3">
                 <Coins className="size-4 shrink-0 text-black/50" />
-                <input inputMode="numeric" value={form.stake} onChange={(e) => setForm({ ...form, stake: e.target.value })} placeholder="Aposta em scans (opcional)" className="min-w-0 flex-1 bg-transparent font-semibold text-black outline-none placeholder:font-normal placeholder:text-black/40" />
+                <input inputMode="numeric" value={form.stake} onChange={(e) => setForm({ ...form, stake: e.target.value })} placeholder={t("communityExtra.stakeOptional")} className="min-w-0 flex-1 bg-transparent font-semibold text-black outline-none placeholder:font-normal placeholder:text-black/40" />
                 <span className="text-sm text-black/50">scans</span>
               </label>
               <div className="flex gap-2">
@@ -2755,7 +3055,7 @@ export function RunsPanel({
                 onClick={() => void create()}
                 className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black py-3.5 font-bold text-white"
               >
-                <Footprints className="size-4" strokeWidth={1.7} /> Criar corrida
+                <Footprints className="size-4" strokeWidth={1.7} /> {t("community.createRun")}
               </button>
             </div>
           </motion.div>
@@ -2763,33 +3063,33 @@ export function RunsPanel({
       </AnimatePresence>
 
       <section>
-        <h2 className="section-label mb-2 px-1">Corridas próximas</h2>
+        <h2 className="section-label mb-2 px-1">{t("community.upcomingRuns")}</h2>
         {loading ? (
-          <div className="glass-card px-5 py-8 text-center text-sm text-black/50">A carregar corridas…</div>
+          <div className="glass-card px-5 py-8 text-center text-sm text-black/50">{t("community.loadingRuns")}</div>
         ) : runs.length === 0 ? (
           <EmptyCard
-            title="Ainda sem corridas"
-            text="Cria a primeira corrida e convida amigos do mapa. Quem entrar aparece no ranking e pode apostar scans."
+            title={t("community.noRunsTitle")}
+            text={t("community.noRunsDesc")}
           />
         ) : (
           <div className="space-y-3">
             {proximas.map(renderRun)}
-            {proximas.length === 0 && <p className="px-1 text-sm text-black/50">Sem corridas próximas. Arrasta uma corrida para a esquerda para arquivar.</p>}
+            {proximas.length === 0 && <p className="px-1 text-sm text-black/50">{t("community.noUpcomingHint")}</p>}
           </div>
         )}
       </section>
 
       {terminadas.length > 0 && (
         <section>
-          <h2 className="section-label mb-2 px-1">Terminadas</h2>
+          <h2 className="section-label mb-2 px-1">{t("community.finishedRuns")}</h2>
           <div className="space-y-3">{terminadas.map(renderRun)}</div>
-          <p className="mt-2 px-1 text-xs text-black/45">Arrasta para a direita para remover, para a esquerda para arquivar.</p>
+          <p className="mt-2 px-1 text-xs text-black/45">{t("community.swipeHint")}</p>
         </section>
       )}
       {arquivadas.length > 0 && (
         <section>
           <button onClick={() => setShowArchived((s) => !s)} className="pressable section-label mb-2 flex items-center gap-1.5 px-1">
-            <Archive className="size-3.5" /> Arquivadas ({arquivadas.length}) {showArchived ? "▾" : "▴"}
+            <Archive className="size-3.5" /> {t("community.archivedRuns", { count: arquivadas.length })} {showArchived ? "▾" : "▴"}
           </button>
           {showArchived && <div className="space-y-3">{arquivadas.map(renderRun)}</div>}
         </section>
@@ -2798,43 +3098,44 @@ export function RunsPanel({
       <AnimatePresence>
         {confirmCancelRun && (
           <Sheet onClose={() => setConfirmCancelRun(null)}>
-            <p className="text-lg font-bold text-black">Cancelar "{confirmCancelRun.title}"?</p>
+            <p className="text-lg font-bold text-black">{t("communityExtra.cancelRunTitle", { title: confirmCancelRun.title })}</p>
             <p className="mt-1 text-sm leading-snug text-black/60">
-              A corrida é cancelada para todos e as apostas são reembolsadas a quem apostou.
+              {t("communityExtra.cancelRunDesc")}
             </p>
             <div className="mt-4 flex gap-2">
-              <button onClick={() => setConfirmCancelRun(null)} className="pressable flex-1 rounded-full bg-black/[0.06] py-3 font-semibold text-black">Manter corrida</button>
+              <button onClick={() => setConfirmCancelRun(null)} className="pressable flex-1 rounded-full bg-black/[0.06] py-3 font-semibold text-black">{t("communityExtra.keepRun")}</button>
               <button
                 onClick={() => {
                   const run = confirmCancelRun;
                   setConfirmCancelRun(null);
                   void cancelRun(run.id)
-                    .then(() => { toast.success("Corrida cancelada. Apostas reembolsadas."); return load(); })
-                    .catch(() => toast.error("Não deu para cancelar agora."));
+                    .then(() => { toast.success(t("communityExtra.runCancelledToast")); return load(); })
+                    .catch(() => toast.error(t("communityExtra.cancelFailed")));
                 }}
                 className="pressable flex-1 rounded-full bg-black py-3 font-bold text-white"
               >
-                Cancelar corrida
+                {t("communityExtra.cancelRun")}
               </button>
             </div>
           </Sheet>
         )}
         {finishFor && (
           <Sheet onClose={() => setFinishFor(null)}>
-            <p className="text-lg font-bold text-black">Terminar "{finishFor.title}"</p>
+            <p className="text-lg font-bold text-black">{t("communityExtra.finishRunTitle", { title: finishFor.title })}</p>
             <p className="mt-1 text-sm leading-snug text-black/60">
-              Regista a tua distância e tempo finais. O primeiro a completar
-              {finishFor.distanceKm ? ` ${String(finishFor.distanceKm).replace(".", ",")} km` : " a corrida"} ganha o pote,
-              que fica em Perfil → Recompensas para reivindicar. Ganhas fragmentos
-              por km (0,1/km — 10 km = 1 scan, máximo 1 scan grátis por dia); velocidade anormal não conta.
+              {t("communityExtra.finishRunDesc", {
+                target: finishFor.distanceKm
+                  ? `${fmtDec(finishFor.distanceKm)} km`
+                  : t("communityExtra.theRun"),
+              })}
             </p>
             <div className="mt-3 flex gap-2">
               <label className="flex flex-1 items-center gap-2 rounded-2xl bg-black/[0.04] px-4 py-3">
-                <input inputMode="decimal" value={finishForm.distance} onChange={(e) => setFinishForm({ ...finishForm, distance: e.target.value })} placeholder="Distância" className="min-w-0 flex-1 bg-transparent font-semibold text-black outline-none placeholder:font-normal placeholder:text-black/40" />
+                <input inputMode="decimal" value={finishForm.distance} onChange={(e) => setFinishForm({ ...finishForm, distance: e.target.value })} placeholder={t("communityExtra.distancePlaceholder")} className="min-w-0 flex-1 bg-transparent font-semibold text-black outline-none placeholder:font-normal placeholder:text-black/40" />
                 <span className="text-sm text-black/50">km</span>
               </label>
               <label className="flex flex-1 items-center gap-2 rounded-2xl bg-black/[0.04] px-4 py-3">
-                <input inputMode="numeric" value={finishForm.minutes} onChange={(e) => setFinishForm({ ...finishForm, minutes: e.target.value })} placeholder="Tempo" className="min-w-0 flex-1 bg-transparent font-semibold text-black outline-none placeholder:font-normal placeholder:text-black/40" />
+                <input inputMode="numeric" value={finishForm.minutes} onChange={(e) => setFinishForm({ ...finishForm, minutes: e.target.value })} placeholder={t("communityExtra.timePlaceholder")} className="min-w-0 flex-1 bg-transparent font-semibold text-black outline-none placeholder:font-normal placeholder:text-black/40" />
                 <span className="text-sm text-black/50">min</span>
               </label>
             </div>
@@ -2842,53 +3143,55 @@ export function RunsPanel({
               onClick={() => {
                 const dist = Number(finishForm.distance.replace(",", "."));
                 const mins = Number(finishForm.minutes.replace(",", "."));
-                if (!dist || dist <= 0 || !mins || mins <= 0) { toast.error("Indica distância e tempo finais."); return; }
+                if (!dist || dist <= 0 || !mins || mins <= 0) { toast.error(t("communityExtra.distTimeRequired")); return; }
                 const run = finishFor;
                 setFinishFor(null);
                 void finishRun(myId, run.id, { distanceKm: dist, durationSec: Math.round(mins * 60) })
-                  .then(() => { toast.success("Corrida terminada! Vê o ranking final e o prémio em Recompensas."); return load(); })
-                  .catch(() => toast.error("Não deu para terminar agora."));
+                  .then(() => { toast.success(t("communityExtra.runFinishedToast")); return load(); })
+                  .catch(() => toast.error(t("communityExtra.finishFailed")));
               }}
               className="pressable mt-3 w-full rounded-full bg-black py-3.5 font-bold text-white"
             >
-              Registar final
+              {t("communityExtra.registerFinish")}
             </button>
           </Sheet>
         )}
       </AnimatePresence>
 
-      {/* Pós-corrida: nutrição de recuperação */}
       <section className="glass-card p-4">
         <div className="flex items-start gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#dcfce7] text-[#166534]">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#ecffbf] text-[#2f4a00]">
             <Salad className="size-5" strokeWidth={1.6} />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="font-bold text-black">Depois da corrida, recupera bem</p>
+            <p className="font-bold text-black">{t("communityExtra.recoverTitle")}</p>
             <p className="mt-1 text-sm leading-snug text-black/60">
               {nextRun?.distanceKm
-                ? `Para ${String(nextRun.distanceKm).replace(".", ",")} km, aponta a ~${Math.round(nextRun.distanceKm * 65)} kcal de recuperação: proteína (iogurte grego ou ovos), hidratos (banana ou aveia) e água com uma pitada de sal.`
-                : "Proteína + hidratos na primeira hora: iogurte grego com banana e aveia, e água com uma pitada de sal."}{" "}
-              Faz scan à refeição para registar.
+                ? t("communityExtra.recoverWithDist", {
+                    dist: fmtDec(nextRun.distanceKm),
+                    kcal: Math.round(nextRun.distanceKm * 65),
+                  })
+                : t("communityExtra.recoverDefault")}{" "}
+              {t("communityExtra.recoverScanHint")}
             </p>
             <button
               onClick={() => {
                 void shareMeal(myId, {
                   runId: nextRun?.id ?? null,
-                  foodName: "Refeição de recuperação",
+                  foodName: t("communityExtra.recoveryMeal"),
                   calories: nextRun?.distanceKm ? Math.round(nextRun.distanceKm * 65) : null,
                 })
                   .then(() => {
                     setMealShared(true);
-                    toast.success("Refeição de recuperação partilhada com o grupo.");
+                    toast.success(t("communityExtra.mealSharedToast"));
                   })
-                  .catch(() => toast.error("Não deu para partilhar agora."));
+                  .catch(() => toast.error(t("communityExtra.shareFailed")));
               }}
               className={`pressable mt-3 rounded-full px-4 py-2.5 text-sm font-bold ${
-                mealShared ? "bg-[#dcfce7] text-[#166534]" : "bg-black text-white"
+                mealShared ? "bg-[#ecffbf] text-[#2f4a00]" : "bg-black text-white"
               }`}
             >
-              {mealShared ? "Partilhada com o grupo" : "Partilhar refeição de recuperação"}
+              {mealShared ? t("communityExtra.mealSharedBtn") : t("communityExtra.shareMealBtn")}
             </button>
           </div>
         </div>
@@ -2911,76 +3214,75 @@ export function PrivacyModal({
   currentPos: { lat: number; lng: number } | null;
   onClose: () => void;
 }) {
-  const [zoneLabel, setZoneLabel] = useState("Casa");
+  const { t } = useTranslation();
+  const [zoneLabel, setZoneLabel] = useState(() => t("communityExtra.defaultHome"));
   const [zoneRadius, setZoneRadius] = useState(300);
 
   const set = (patch: Partial<PrivacySettings>) => onChange({ ...privacy, ...patch });
 
   const addZone = async () => {
     if (!currentPos) {
-      toast.error("Preciso da tua localização atual — ativa o rastreio primeiro.");
+      toast.error(t("community.safeZoneNeedLoc"));
       return;
     }
     try {
-      // Zonas seguras via lib: dentro delas a presença nunca é publicada.
       const zone = await addSafeZone(myId, {
-        label: zoneLabel.trim() || "Zona segura",
+        label: zoneLabel.trim() || t("communityExtra.safeZoneFallback"),
         lat: currentPos.lat,
         lng: currentPos.lng,
         radiusM: zoneRadius,
       });
       set({ safeZones: [...privacy.safeZones, zone] });
-      toast.success(`Zona segura "${zone.label}" guardada. Aí dentro, nunca apareces no mapa.`);
+      toast.success(t("community.safeZoneSaved", { label: zone.label }));
     } catch {
-      toast.error("Não deu para guardar a zona agora.");
+      toast.error(t("community.safeZoneError"));
     }
   };
 
   const visibilityOptions: { id: VisibilityMode; label: string; hint: string }[] = [
-    { id: "invisible", label: "Invisível", hint: "Ninguém te vê, mesmo durante a atividade." },
-    { id: "friends", label: "Só amigos", hint: "Só amigos autorizados te veem no mapa." },
-    { id: "nearby", label: "Quem está perto", hint: "Estranhos veem só uma posição aproximada." },
-    { id: "running", label: "Quem está a correr", hint: "Só apareces para quem também está em atividade." },
+    { id: "invisible", label: t("communityExtra.visInvisible"), hint: t("communityExtra.visInvisibleHint") },
+    { id: "friends", label: t("communityExtra.visFriends"), hint: t("communityExtra.visFriendsHint") },
+    { id: "nearby", label: t("communityExtra.visNearby"), hint: t("communityExtra.visNearbyHint") },
+    { id: "running", label: t("communityExtra.visRunning"), hint: t("communityExtra.visRunningHint") },
   ];
 
   return (
     <Sheet onClose={onClose} tall>
       <div className="flex items-center gap-3">
-        <span className="flex size-11 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
+        <span className="flex size-11 items-center justify-center rounded-2xl bg-black text-[#aeff00]">
           <ShieldCheck className="size-5" strokeWidth={1.6} />
         </span>
         <div>
-          <p className="py-0.5 text-lg font-bold leading-snug text-black">Privacidade da localização</p>
-          <p className="text-sm text-black/55">Proteção máxima contra perseguição.</p>
+          <p className="py-0.5 text-lg font-bold leading-snug text-black">{t("community.privacyTitle")}</p>
+          <p className="text-sm text-black/55">{t("community.privacySubtitle")}</p>
         </div>
       </div>
 
-      <div className="mt-4 rounded-2xl bg-[#dcfce7] px-4 py-3 text-sm leading-snug text-[#14532d]">
-        <strong>A app não rastreia sempre</strong> — só durante a atividade que tu iniciares. Ao parar, sais do mapa
-        na hora e a presença expira. Não há histórico público da tua localização.
+      <div className="mt-4 rounded-2xl bg-[#ecffbf] px-4 py-3 text-sm leading-snug text-[#2b4500]">
+        {t("community.privacyBanner")}
       </div>
 
       <ToggleRow
-        title="Permitir rastreio durante a atividade"
-        hint="Sem isto, o GPS nunca é pedido. Desligar apaga a tua presença do mapa imediatamente."
+        title={t("community.allowTracking")}
+        hint={t("community.allowTrackingHint")}
         value={privacy.trackingConsent}
         onChange={(v) => {
           set({ trackingConsent: v });
-          if (!v) toast.success("Rastreio desligado — presença apagada do mapa.");
+          if (!v) toast.success(t("community.trackingOffToast"));
         }}
       />
       <ToggleRow
-        title="Perfil público"
+        title={t("community.publicProfile")}
         hint={
           privacy.publicProfile
-            ? "Qualquer pessoa te pode encontrar — mas só durante a atividade."
-            : "Privado (recomendado): só pessoas autorizadas por ti te veem."
+            ? t("community.publicProfileOnHint")
+            : t("community.publicProfileOffHint")
         }
         value={privacy.publicProfile}
         onChange={(v) => set({ publicProfile: v })}
       />
 
-      <h3 className="section-label mb-2 mt-5">Quem me vê no mapa</h3>
+      <h3 className="section-label mb-2 mt-5">{t("community.whoSeesMe")}</h3>
       <div className="space-y-1.5">
         {visibilityOptions.map((o) => (
           <button
@@ -2996,22 +3298,22 @@ export function PrivacyModal({
                 {o.hint}
               </span>
             </span>
-            {privacy.visibility === o.id && <Check className="size-5 shrink-0 text-[#4ade80]" strokeWidth={2} />}
+            {privacy.visibility === o.id && <Check className="size-5 shrink-0 text-[#aeff00]" strokeWidth={2} />}
           </button>
         ))}
       </div>
-      <h3 className="section-label mb-2 mt-5">Precisão da minha localização</h3>
+      <h3 className="section-label mb-2 mt-5">{t("community.locationPrecision")}</h3>
       <div className="space-y-1.5">
         {([
           {
             id: "exact" as const,
-            label: "Localização exata",
-            hint: "Amigos autorizados veem o sítio exato onde estás. Estranhos veem sempre aproximada.",
+            label: t("community.exactLoc"),
+            hint: t("community.exactLocHint"),
           },
           {
             id: "approx" as const,
-            label: "Localização aproximada",
-            hint: "Todos veem só a zona onde estás, deslocada cerca de 60 a 100 m do sítio real.",
+            label: t("community.approxLoc"),
+            hint: t("community.approxLocHint"),
           },
         ]).map((o) => (
           <button
@@ -3027,28 +3329,27 @@ export function PrivacyModal({
                 {o.hint}
               </span>
             </span>
-            {privacy.locationMode === o.id && <Check className="size-5 shrink-0 text-[#4ade80]" strokeWidth={2} />}
+            {privacy.locationMode === o.id && <Check className="size-5 shrink-0 text-[#aeff00]" strokeWidth={2} />}
           </button>
         ))}
       </div>
       <p className="mt-2 px-1 text-xs leading-snug text-black/50">
-        Estranhos veem sempre uma posição aproximada; a exata é só para amigos autorizados e para o teu grupo de
-        corrida.
+        {t("communityExtra.strangersApproxNote")}
       </p>
 
-      <h3 className="section-label mb-2 mt-5">Zonas seguras (casa / trabalho)</h3>
+      <h3 className="section-label mb-2 mt-5">{t("community.safeZonesTitle")}</h3>
       <p className="mb-2 px-1 text-xs leading-snug text-black/50">
-        Dentro de uma zona segura nunca apareces no mapa — nem para amigos.
+        {t("community.safeZonesHint")}
       </p>
       {privacy.safeZones.length > 0 && (
         <ul className="mb-2 space-y-1.5">
           {privacy.safeZones.map((z) => (
             <li key={z.id} className="flex items-center gap-3 rounded-2xl bg-black/[0.04] px-4 py-2.5">
-              <MapPin className="size-4 shrink-0 text-[#166534]" strokeWidth={1.7} />
+              <MapPin className="size-4 shrink-0 text-[#2f4a00]" strokeWidth={1.7} />
               <span className="min-w-0 flex-1 truncate font-semibold text-black">{z.label}</span>
-              <span className="text-sm text-black/50">raio {z.radiusM} m</span>
+              <span className="text-sm text-black/50">{t("communityExtra.radiusLabel", { r: z.radiusM })}</span>
               <button
-                aria-label={`Remover zona ${z.label}`}
+                aria-label={t("communityExtra.removeZone", { label: z.label })}
                 onClick={() => {
                   void removeSafeZone(myId, z.id).catch(() => undefined);
                   set({ safeZones: privacy.safeZones.filter((x) => x.id !== z.id) });
@@ -3065,14 +3366,14 @@ export function PrivacyModal({
         <input
           value={zoneLabel}
           onChange={(e) => setZoneLabel(e.target.value)}
-          placeholder="Nome — Casa, Trabalho…"
+          placeholder={t("community.safeZonePlaceholder")}
           className="min-w-0 flex-1 rounded-2xl bg-black/[0.04] px-3 py-2.5 text-black outline-none placeholder:text-black/40"
         />
         <select
           value={zoneRadius}
           onChange={(e) => setZoneRadius(Number(e.target.value))}
           className="shrink-0 rounded-2xl bg-black/[0.04] px-3 py-2.5 font-semibold text-black outline-none"
-          aria-label="Raio da zona segura"
+          aria-label={t("community.safeZoneRadiusAria")}
         >
           {[150, 300, 500, 1000].map((r) => (
             <option key={r} value={r}>
@@ -3085,11 +3386,11 @@ export function PrivacyModal({
         onClick={() => void addZone()}
         className="pressable mt-2 flex w-full items-center justify-center gap-2 rounded-full bg-black py-3 font-bold text-white"
       >
-        <Plus className="size-4" strokeWidth={1.8} /> Adicionar zona onde estou agora
+        <Plus className="size-4" strokeWidth={1.8} /> {t("community.addSafeZone")}
       </button>
       {!currentPos && (
         <p className="mt-2 px-1 text-xs text-black/50">
-          Para guardar uma zona, ativa primeiro o rastreio e fica no local (ex.: em casa).
+          {t("community.safeZoneNeedLoc")}
         </p>
       )}
 
@@ -3097,7 +3398,7 @@ export function PrivacyModal({
         onClick={onClose}
         className="pressable mt-5 w-full rounded-full bg-black/[0.06] py-3 font-bold text-black"
       >
-        Concluir
+        {t("community.done")}
       </button>
     </Sheet>
   );
@@ -3126,7 +3427,7 @@ function ToggleRow({
         <span className="block text-xs leading-snug text-black/50">{hint}</span>
       </span>
       <span
-        className={`relative h-8 w-[52px] shrink-0 rounded-full transition-colors ${value ? "bg-[#16a34a]" : "bg-black/20"}`}
+        className={`relative h-8 w-[52px] shrink-0 rounded-full transition-colors ${value ? "bg-[#aeff00]" : "bg-black/20"}`}
       >
         <span
           className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform duration-200 ease-out ${value ? "translate-x-5" : "translate-x-0"}`}
@@ -3149,16 +3450,17 @@ export function Sheet({
   onClose: () => void;
   tall?: boolean;
 }) {
+  const { t } = useTranslation();
   const dragControls = useDragControls();
   if (typeof document === "undefined") return null;
   return createPortal(
     <motion.div
       data-no-elastic="1"
-      className="fixed inset-0 z-[120] flex items-end justify-center"
+      className="fixed inset-0 z-[38] flex items-end justify-center"
       initial={false}
     >
       <motion.button
-        aria-label="Fechar"
+        aria-label={t("community.close")}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -3186,7 +3488,7 @@ export function Sheet({
           paddingBottom:
             "calc(var(--main-padding-bottom, 92px) + var(--safe-bottom, 0px) + 14px)",
         }}
-        className={`relative flex w-full max-w-[500px] flex-col overflow-hidden rounded-t-[28px] bg-white shadow-[0_-18px_50px_rgba(0,0,0,0.3)] ${tall ? "" : ""}`}
+        className={`relative flex w-full max-w-[560px] flex-col overflow-hidden rounded-t-[28px] bg-white shadow-[0_-18px_50px_rgba(0,0,0,0.3)] ${tall ? "" : ""}`}
       >
         <div
           aria-hidden="true"

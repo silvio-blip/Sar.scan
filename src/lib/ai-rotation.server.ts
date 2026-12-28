@@ -25,6 +25,26 @@ function cleanKey(val: string | undefined | null): string | null {
 
 const cooldownUntil = new Map<string, number>();
 
+function isAuthErrorMessage(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes("api_key_invalid") ||
+    lower.includes("api key not valid") ||
+    lower.includes("access_token_type_unsupported") ||
+    lower.includes("unauthenticated") ||
+    lower.includes("permission_denied") ||
+    lower.includes("http 401") ||
+    lower.includes("http 403")
+  );
+}
+
+function formatProviderErr(err: unknown): string {
+  const e = err as { message?: string; cause?: { message?: string } };
+  const base = String(e?.message || err || "");
+  const cause = e?.cause?.message ? ` (${e.cause.message})` : "";
+  return `${base}${cause}`.replace(/\s+/g, " ").trim().slice(0, 180);
+}
+
 // Cache em memória de pratos repetidos (mesma imagem+prompt): poupa cota.
 // Em serverless é por instância; foods_basic já guarda alimentos da busca.
 const cache = new Map<string, { text: string; provider: string; model: string; at: number }>();
@@ -231,9 +251,11 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
       });
       return { text, provider: provider.name, model: modelName, cached: false };
     } catch (err: any) {
-      const msg = String(err?.message || err);
+      const msg = formatProviderErr(err);
       errors.push(`${provider.name}: ${msg.slice(0, 160)}`);
-      if (msg.includes("429") || msg.toLowerCase().includes("rate limit")) {
+      if (isAuthErrorMessage(msg)) {
+        cooldownUntil.set(provider.name, Date.now() + 5 * 60 * 1000);
+      } else if (msg.includes("429") || msg.toLowerCase().includes("rate limit")) {
         cooldownUntil.set(provider.name, Date.now() + 60 * 1000);
       }
       console.warn(`[AI Rotation] ${provider.name} falhou, próximo fornecedor:`, msg);
@@ -249,32 +271,129 @@ export async function visionJsonCall(params: VisionCallParams): Promise<VisionCa
 
 
 /** Texto (chat/busca): Mistral -> Cloudflare -> OpenRouter -> Gemini. */
-export async function textCall(params:{prompt:string;systemInstruction?:string;history?:Array<{role:string;content:string}>;maxTokens?:number;json?:boolean}):Promise<{text:string;provider:string}>{
- const msgs:any[]=[]; if(params.systemInstruction)msgs.push({role:"system",content:params.systemInstruction});
- for(const h of params.history??[])msgs.push(h); msgs.push({role:"user",content:params.prompt});
- const provs=[
-  {name:"mistral",key:"MISTRAL_API_KEY" as const,url:"https://api.mistral.ai/v1/chat/completions",model:"mistral-small-latest"},
-  {name:"cloudflare",key:"CLOUDFLARE_API_TOKEN" as const,url:"",model:"@cf/meta/llama-4-scout-17b-16e-instruct"},
-  {name:"openrouter",key:"OPENROUTER_API_KEY" as const,url:"https://openrouter.ai/api/v1/chat/completions",model:"google/gemma-3-27b-it:free"},
- ];
- const errors:string[]=[];
- for(const pr of provs){
-  const key=await getAiKey(pr.key); if(!key){errors.push(pr.name+": sem chave");continue;}
-  let url=pr.url;
-  if(pr.name==="cloudflare"){const acc=await getAiKey("CLOUDFLARE_ACCOUNT_ID"); if(!acc){errors.push("cloudflare: sem account");continue;} url=`https://api.cloudflare.com/client/v4/accounts/${acc}/ai/v1/chat/completions`;}
-  try{
-   const res=await fetch(url,{method:"POST",signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json",Authorization:`Bearer ${key}`},body:JSON.stringify({model:pr.model,messages:msgs,temperature:0.4,max_tokens:params.maxTokens??1024,...(params.json?{response_format:{type:"json_object"}}:{})})});
-   if(!res.ok)throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0,200)}`);
-   const j:any=await res.json(); const text=j.choices?.[0]?.message?.content??"";
-   if(!text)throw new Error("resposta vazia");
-   console.log(`[AI Rotation] Texto via ${pr.name}`); return{text:typeof text==="string"?text:JSON.stringify(text),provider:pr.name};
-  }catch(e:any){errors.push(`${pr.name}: ${String(e?.message||e).slice(0,160)}`);console.warn("[AI Rotation] texto",pr.name,"falhou:",e?.message||e);}
- }
- // Gemini só último, se chave existir
- if(await getAiKey("GEMINI_API_KEY")){
-  try{const{response}=await generateContentWithOptimalModel({contents:[...(params.history??[]).map(h=>({role:h.role==="assistant"?"model":"user",parts:[{text:h.content}]})),{role:"user",parts:[{text:params.prompt}]}],systemInstruction:params.systemInstruction,responseMimeType:params.json?"application/json":undefined,maxOutputTokens:params.maxTokens??1024});
-  const text=response.text??""; if(text)return{text,provider:"gemini"}; errors.push("gemini: vazio");
-  }catch(e:any){errors.push(`gemini: ${String(e?.message||e).slice(0,160)}`);}
- } else errors.push("gemini: sem chave");
- throw new Error(`Todos os fornecedores de IA falharam (${errors.join(" | ")})`);
+export async function textCall(params: {
+  prompt: string;
+  systemInstruction?: string;
+  history?: Array<{ role: string; content: string }>;
+  maxTokens?: number;
+  json?: boolean;
+}): Promise<{ text: string; provider: string }> {
+  const msgs: any[] = [];
+  if (params.systemInstruction) msgs.push({ role: "system", content: params.systemInstruction });
+  for (const h of params.history ?? []) {
+    if (h.content) msgs.push({ role: h.role === "assistant" ? "assistant" : "user", content: h.content });
+  }
+  msgs.push({ role: "user", content: params.prompt });
+
+  const provs = [
+    {
+      name: "mistral",
+      key: "MISTRAL_API_KEY" as const,
+      url: "https://api.mistral.ai/v1/chat/completions",
+      model: "mistral-small-latest",
+    },
+    {
+      name: "cloudflare",
+      key: "CLOUDFLARE_API_TOKEN" as const,
+      url: "",
+      model: "@cf/meta/llama-4-scout-17b-16e-instruct",
+    },
+    {
+      name: "openrouter",
+      key: "OPENROUTER_API_KEY" as const,
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      model: "google/gemma-3-27b-it:free",
+    },
+  ];
+  const errors: string[] = [];
+
+  for (const pr of provs) {
+    const key = await getAiKey(pr.key);
+    if (!key) {
+      errors.push(`${pr.name}: sem chave`);
+      continue;
+    }
+    const until = cooldownUntil.get(`text:${pr.name}`) ?? 0;
+    if (Date.now() < until) {
+      errors.push(`${pr.name}: em cooldown`);
+      continue;
+    }
+    let url = pr.url;
+    if (pr.name === "cloudflare") {
+      const acc = await getAiKey("CLOUDFLARE_ACCOUNT_ID");
+      if (!acc) {
+        errors.push("cloudflare: sem account");
+        continue;
+      }
+      url = `https://api.cloudflare.com/client/v4/accounts/${acc}/ai/v1/chat/completions`;
+    }
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        signal: AbortSignal.timeout(18000),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model: pr.model,
+          messages: msgs,
+          temperature: 0.4,
+          max_tokens: params.maxTokens ?? 1024,
+          ...(params.json ? { response_format: { type: "json_object" } } : {}),
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      const j: any = await res.json();
+      const text = j.choices?.[0]?.message?.content ?? "";
+      if (!text) throw new Error("resposta vazia");
+      console.log(`[AI Rotation] Texto via ${pr.name}`);
+      return { text: typeof text === "string" ? text : JSON.stringify(text), provider: pr.name };
+    } catch (e: any) {
+      const msg = formatProviderErr(e);
+      if (isAuthErrorMessage(msg)) {
+        cooldownUntil.set(`text:${pr.name}`, Date.now() + 5 * 60 * 1000);
+      } else if (msg.includes("429") || msg.toLowerCase().includes("rate limit")) {
+        cooldownUntil.set(`text:${pr.name}`, Date.now() + 60 * 1000);
+      }
+      errors.push(`${pr.name}: ${msg.slice(0, 160)}`);
+      console.warn("[AI Rotation] texto", pr.name, "falhou, próximo fornecedor:", msg);
+    }
+  }
+
+  // Gemini como fallback final se chave existir e não estiver em cooldown de auth
+  const geminiCooldown = cooldownUntil.get("text:gemini") ?? 0;
+  if (Date.now() < geminiCooldown) {
+    errors.push("gemini: em cooldown (chave inválida/não configurada)");
+  } else if (await getAiKey("GEMINI_API_KEY")) {
+    try {
+      const { response } = await generateContentWithOptimalModel({
+        contents: [
+          ...(params.history ?? [])
+            .filter((h) => h.content)
+            .map((h) => ({
+              role: h.role === "assistant" ? "model" : "user",
+              parts: [{ text: h.content }],
+            })),
+          { role: "user", parts: [{ text: params.prompt }] },
+        ],
+        systemInstruction: params.systemInstruction,
+        responseMimeType: params.json ? "application/json" : undefined,
+        maxOutputTokens: params.maxTokens ?? 1024,
+      });
+      const text = response.text ?? "";
+      if (text) {
+        console.log("[AI Rotation] Texto via gemini");
+        return { text, provider: "gemini" };
+      }
+      errors.push("gemini: vazio");
+    } catch (e: any) {
+      const msg = formatProviderErr(e);
+      if (isAuthErrorMessage(msg)) {
+        cooldownUntil.set("text:gemini", Date.now() + 5 * 60 * 1000);
+      }
+      errors.push(`gemini: ${msg.slice(0, 160)}`);
+    }
+  } else {
+    errors.push("gemini: sem chave");
+  }
+
+  throw new Error(`Todos os fornecedores de IA falharam (${errors.join(" | ")})`);
 }

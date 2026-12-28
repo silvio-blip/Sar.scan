@@ -15,7 +15,11 @@ import {
   reactivateSubscriptionInternal,
 } from "./google-play.server.js";
 import { applyCampaignBonusInternal } from "./campaign.server.js";
-import { supabaseAdmin } from "../integrations/supabase/client.server.js";
+import {
+  supabaseAdmin,
+  createSupabaseUserClient,
+  hasServiceRoleKey,
+} from "../integrations/supabase/client.server.js";
 import { visionJsonCall } from "./ai-rotation.server.js";
 import { scanQueue } from "./scan-queue.server.js";
 import { requireUser, isAdminUser } from "./auth.server.js";
@@ -74,9 +78,20 @@ function formatAiError(err: any): string {
     raw.includes("api_key") ||
     raw.includes("api key") ||
     raw.includes("unauthenticated") ||
-    raw.includes("invalid argument")
+    raw.includes("access_token_type_unsupported") ||
+    raw.includes("permission_denied") ||
+    raw.includes("invalid argument") ||
+    raw.includes("http 401") ||
+    raw.includes("http 403")
   ) {
-    return "Erro de configuração da chave de API da Inteligência Artificial. Verifique as configurações de sistema.";
+    return "Erro de configuração da chave de API da Inteligência Artificial. Verifica as chaves em Settings > Secrets.";
+  }
+  if (
+    raw.includes("request was cancelled") ||
+    raw.includes("fetch failed") ||
+    raw.includes("aborted")
+  ) {
+    return "A ligação foi interrompida antes de concluir. Por favor, tenta novamente.";
   }
   return (
     err?.message || "Ocorreu um erro ao processar a solicitação com a Inteligência Artificial."
@@ -225,9 +240,12 @@ export function createApiApp() {
       let eligibility: any = null;
       let userProfileContext = "";
       if (userId) {
+        const db = hasServiceRoleKey()
+          ? supabaseAdmin
+          : createSupabaseUserClient(user.accessToken);
         const [eligRes, profileRes] = await Promise.allSettled([
-          checkEligibility(userId),
-          supabaseAdmin
+          checkEligibility(userId, user.accessToken),
+          db
             .from("profiles")
             .select("objetivo, peso, altura")
             .eq("id", userId)
@@ -283,11 +301,15 @@ REGRA ABSOLUTA: Caso qualquer mão humana apareça na foto (segurando o prato, t
 `;
       }
 
-      const promptText = `Analisa esta imagem de comida no contexto do perfil e objetivos do utilizador.
+      const promptText = `Analisa cuidadosamente esta imagem de comida no contexto do perfil e objetivos do utilizador.
 ${userProfileContext}
 ${handCalibrationInstruction}
 
-IMPORTANTE: Se a imagem NÃO contiver alimentos ou refeições visíveis (por exemplo, se for apenas uma pessoa, vestuário/calças, o chão, teto, objetos aleatórios, paisagens, ou uma imagem preta/ilegível), você DEVE obrigatoriamente retornar a lista de "itens" totalmente vazia: "itens": []. Nunca crie itens fictícios para indicar a ausência de comida (como "Nenhum alimento visível", "Sem alimentos" ou similares). No "feedback_meta", explique de forma amigável em português (PT) que nenhum alimento foi detectado na imagem e peça para enviar uma foto clara da refeição.
+REGRAS DE PRECISÃO ABSOLUTA:
+1. Identifica cada alimento, bebida ou acompanhamento REALMENTE visível na imagem com nome específico em português (ex.: "Arroz branco cozido", "Peito de frango grelhado", "Feijão preto"). Nunca inventes itens invisíveis nem genéricos como "Comida" ou "Refeição".
+2. Estima porções realistas em gramas ou unidades e calcula calorias e macros coerentes com a quantidade (1g proteína ≈ 4 kcal, 1g carb ≈ 4 kcal, 1g gordura ≈ 9 kcal).
+3. Se houver comida visível — mesmo que parcial, simples ou em iluminação média — lista todos os alimentos identificados e NÃO digas que não há alimento.
+4. SOMENTE se a imagem NÃO contiver nenhum alimento ou bebida visível (ex.: pessoa, roupa, chão, parede, objeto aleatório ou foto preta/ilegível), retorna obrigatoriamente "itens": []. Nunca cries itens placeholder como "Nenhum alimento", "Sem alimentos", "Não detectado" ou similares.
 
 Retorna UM OBJETO JSON ESTRITAMENTE, sem texto extra, markdown ou explicações fora do JSON.
 O formato deve ser exatamente:
@@ -303,40 +325,73 @@ O formato deve ser exatamente:
     }
   ],
   "calibrado_por_mao": boolean,
-  "feedback_meta": "string breve, direta e encorajadora em português (PT) explicando ao utilizador como este alimento impacta a sua meta específica (seja perder gordura, manter ou ganhar massa), indicando se o aproxima ou afasta da meta, balanço calórico/nutricional e uma recomendação prática."
+  "feedback_meta": "string breve, direta e encorajadora em português (PT) explicando ao utilizador como este alimento impacta a sua meta específica (perder gordura, manter ou ganhar massa), balanço calórico/nutricional e uma recomendação prática."
 }`;
 
       const { text: textoIA, provider: modelUsed } = await visionJsonCall({ prompt: promptText, mimeType, data: base64Data, maxTokens: 1024 });
 
       console.log(`[gemini-scan] Sucesso utilizando modelo: ${modelUsed}`);
 
-      const textoFinal = textoIA || "";
+      let textoFinal = textoIA || "";
       let hasFoods = false;
       try {
         const cleanJson = textoFinal.replace(/```json\n?|\n?```/g, "").trim();
-        const parsed = JSON.parse(cleanJson);
-        const list = parsed?.itens || parsed?.items || [];
+        const jsonMatch = cleanJson.match(/\{[\s\S]*\}/);
+        const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleanJson);
+        const list = Array.isArray(parsed?.itens)
+          ? parsed.itens
+          : Array.isArray(parsed?.items)
+            ? parsed.items
+            : [];
 
-        // Filtrar itens de ausência ou placeholders
-        const realFoods = list.filter((item: any) => {
-          if (!item || !item.nome) return false;
-          const name = String(item.nome).toLowerCase();
-          return !(
-            name.includes("nenhum") ||
-            name.includes("não detectado") ||
-            name.includes("nao detectado") ||
-            name.includes("no food") ||
-            name.includes("not detected") ||
-            name.includes("sem alimento") ||
-            name.includes("invisível") ||
-            name.includes("invisivel") ||
-            name.includes("ausência") ||
-            name.includes("ausencia")
-          );
-        });
+        const invalidPattern =
+          /^(nenhum|nada|vazio|desconhecido|alimento|comida|refei[çc][ãa]o|item|n\/a|none|unknown|food|meal)$|não detectad|nao detectad|no food|not detected|sem alimento|invis[íi]vel|aus[êe]ncia|aucun aliment|introuvable|indefinido|ileg[íi]vel|placeholder/i;
 
-        if (Array.isArray(realFoods) && realFoods.length > 0) {
+        // Filtrar itens de ausência, ambíguos ou com valores inválidos
+        const realFoods = list
+          .filter((item: any) => {
+            if (!item || typeof item.nome !== "string") return false;
+            const name = item.nome.trim();
+            if (name.length < 2 || invalidPattern.test(name)) return false;
+            const cal = Number(item.cal);
+            const carb = Number(item.carb);
+            const prot = Number(item.prot);
+            const gord = Number(item.gord);
+            return (
+              Number.isFinite(cal) &&
+              cal >= 0 &&
+              cal <= 6000 &&
+              Number.isFinite(carb) &&
+              carb >= 0 &&
+              Number.isFinite(prot) &&
+              prot >= 0 &&
+              Number.isFinite(gord) &&
+              gord >= 0
+            );
+          })
+          .map((item: any) => ({
+            ...item,
+            nome: String(item.nome).trim(),
+            quantidade: String(item.quantidade || "1 porção").trim(),
+            cal: Math.max(0, Math.round(Number(item.cal))),
+            carb: Math.max(0, Math.round(Number(item.carb) * 10) / 10),
+            prot: Math.max(0, Math.round(Number(item.prot) * 10) / 10),
+            gord: Math.max(0, Math.round(Number(item.gord) * 10) / 10),
+          }));
+
+        if (realFoods.length > 0) {
           hasFoods = true;
+          const negativeMeta =
+            typeof parsed.feedback_meta === "string" &&
+            /nenhum alimento|não foi detectado|nao foi detectado|no food|not detected|aucun aliment|não há comida|sem alimento/i.test(
+              parsed.feedback_meta,
+            );
+          parsed.itens = realFoods;
+          delete parsed.items;
+          if (negativeMeta) {
+            parsed.feedback_meta = `Detectei ${realFoods.map((i: any) => i.nome).join(", ")}. Ajusta as porções se necessário.`;
+          }
+          textoFinal = JSON.stringify(parsed);
         }
       } catch (err) {
         console.warn("[Server] Parsing response text failed:", err);
@@ -347,7 +402,7 @@ O formato deve ser exatamente:
           console.log(
             `[Billing] Debitando scan do utilizador ${userId}. Motivo: hasFoods=${hasFoods}, deductOnFail=${deductOnFail}`,
           );
-          await deductScan(userId, eligibility);
+          await deductScan(userId, eligibility, user.accessToken);
         }
       }
 
@@ -444,15 +499,17 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       console.log("[Server] /api/edge received request:", req.body?.name);
       // password-reset é público por desenho (código enviado por e-mail);
       // todas as outras funções exigem sessão e o user_id é o do token.
+      let accessToken: string | undefined;
       if (req.body?.name !== "password-reset") {
         const user = await authOr401(req, res);
         if (!user) return;
+        accessToken = user.accessToken;
         req.body = {
           ...req.body,
           body: { ...(req.body?.body || {}), user_id: user.id },
         };
       }
-      const result = await invokeEdgeInternal(req.body);
+      const result = await invokeEdgeInternal({ ...req.body, accessToken });
       res.json(result);
     } catch (error: unknown) {
       console.error("[Server] /api/edge error:", error);
@@ -467,7 +524,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     if (!user) return;
     try {
       const { targetUserId, title, body, data, customData } = req.body || {};
-      if (targetUserId !== user.id && !(await isAdminUser(user.id))) {
+      if (targetUserId !== user.id && !(await isAdminUser(user.id, user.accessToken))) {
         return res
           .status(403)
           .json({ error: "Só pode enviar notificações para si próprio." });
@@ -860,18 +917,9 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
   // Campaign Apply Route (atomic & persistent to prevent duplicate bonuses)
   app.post("/api/campaign/apply", async (req, res) => {
     try {
-      const authHeader = req.headers.authorization || "";
-      const token = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : authHeader;
-      if (!token) {
-        res.status(401).json({ error: "Unauthorized" });
-        return;
-      }
-      const { data: userData, error: userErr } = await (supabaseAdmin as any).auth.getUser(token);
-      if (userErr || !userData?.user?.id) {
-        res.status(401).json({ error: "Invalid session" });
-        return;
-      }
-      const result = await applyCampaignBonusInternal(userData.user.id);
+      const user = await authOr401(req, res);
+      if (!user) return;
+      const result = await applyCampaignBonusInternal(user.id);
       res.json(result);
     } catch (error: unknown) {
       console.error("[Campaign Apply API Error]", error);

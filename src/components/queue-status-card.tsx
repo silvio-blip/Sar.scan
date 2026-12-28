@@ -46,7 +46,7 @@ export const QueueStatusCard: React.FC<Props> = ({
         </div>
 
         <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-background/80 border border-primary/30 text-primary px-2.5 py-1 rounded-full shadow-xs">
-          <span className="size-1.5 rounded-full bg-emerald-500 animate-ping" />
+          <span className="size-1.5 rounded-full bg-[#aeff00] animate-ping" />
           {isProcessing ? "Processando agora" : "Em espera"}
         </span>
       </div>

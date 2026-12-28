@@ -43,6 +43,7 @@ import {
 import type { GeoJSONSource, Map as MLMap, Marker as MLMarker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { toast } from "@/lib/toast";
+import { useTranslation } from "@/lib/strings";
 import {
   publishPresence,
   stopPresence,
@@ -118,7 +119,7 @@ interface CommunityMapProps {
 }
 
 const LISBON = { lat: 38.7223, lng: -9.1393 };
-const MINT = "#4ade80";
+const MINT = "#aeff00";
 const PITCH = 60;
 /** Estilo vetorial gratuito, sem chave (OpenFreeMap / OpenStreetMap). */
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
@@ -141,10 +142,11 @@ function bearingDeg(a: { lat: number; lng: number }, b: { lat: number; lng: numb
     Math.sin((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.cos(dLng);
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
-function fmtDistance(m: number | null) {
+function fmtDistance(m: number | null, decimalSep = ".") {
   if (m == null || !Number.isFinite(m)) return "";
   if (m < 950) return `${Math.round(m / 10) * 10} m`;
-  return `${(m / 1000).toFixed(1).replace(".", ",")} km`;
+  const val = (m / 1000).toFixed(1);
+  return `${decimalSep === "," ? val.replace(".", ",") : val} km`;
 }
 function fmtPace(speedMps: number | null) {
   if (!speedMps || speedMps < 0.4) return null;
@@ -343,7 +345,7 @@ function applySarStyle(map: MLMap) {
       source: "sar-trails-other",
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        "line-color": "#14532d",
+        "line-color": "#2b4500",
         "line-width": 3,
         "line-dasharray": [2, 1.4],
         "line-opacity": 0.9,
@@ -479,6 +481,9 @@ function updatePersonMarker(entry: MarkerEntry, person: MapPerson) {
 }
 
 export function CommunityMap(props: CommunityMapProps) {
+  const { t, lang } = useTranslation();
+  const decSep = lang === "en" ? "." : ",";
+  const fmtDist = useCallback((m: number | null) => fmtDistance(m, decSep), [decSep]);
   const { myId, privacy, onPrivacyChange } = props;
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -1020,8 +1025,8 @@ export function CommunityMap(props: CommunityMapProps) {
       (err) => {
         setGeoError(
           err.code === err.PERMISSION_DENIED
-            ? "Permissão de localização recusada. Podes ativá-la nas definições do telemóvel — sem ela, ninguém te vê e tu não vês quem está perto."
-            : "Não consegui obter a tua localização agora. A tentar outra vez…",
+            ? t("mapExtra.geoDenied")
+            : t("mapExtra.geoRetry"),
         );
       },
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 },
@@ -1197,7 +1202,7 @@ export function CommunityMap(props: CommunityMapProps) {
       return;
     }
     const from = opts?.from ?? posRef.current;
-    if (!from) { toast.error("Sem a tua localização ainda — espera o GPS e tenta outra vez."); return; }
+    if (!from) { toast.error(t("community.safeZoneNeedLoc")); return; }
     setRouteBusy(true);
     const path = `${from.lng},${from.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`;
     const urls = [
@@ -1223,7 +1228,7 @@ export function CommunityMap(props: CommunityMapProps) {
       if (map && ml) {
         destMarkerRef.current?.remove();
         const el = document.createElement("div");
-        el.style.cssText = "width:26px;height:26px;border-radius:999px;background:#111;color:#4ade80;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35)";
+        el.style.cssText = "width:26px;height:26px;border-radius:999px;background:#111;color:#aeff00;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35)";
         el.textContent = "⚑";
         destMarkerRef.current = new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map);
         const bounds = coords.reduce(
@@ -1232,13 +1237,21 @@ export function CommunityMap(props: CommunityMapProps) {
         );
         map.fitBounds(bounds, { padding: { top: 90, bottom: 190, left: 40, right: 40 }, duration: 700, maxZoom: 17 });
       }
-      if (!opts?.silent) toast.success(`Rota a pé${label ? ` até ${label.split(" ")[0]}` : ""}: ${fmtDistance(r.distance)} · cerca de ${Math.max(1, Math.round(r.duration / 60))} min.`);
+      if (!opts?.silent) {
+        toast.success(
+          t("mapExtra.routeToast", {
+            target: label ? ` ${t("mapExtra.toTarget", { name: label.split(" ")[0] })}` : "",
+            dist: fmtDist(r.distance),
+            min: Math.max(1, Math.round(r.duration / 60)),
+          }),
+        );
+      }
     } catch {
-      toast.error("Não consegui traçar rota a pé até aí. Toca noutro ponto.");
+      toast.error(t("community.tryAgainLater"));
     } finally {
       setRouteBusy(false);
     }
-  }, []);
+  }, [t, fmtDist]);
 
   // Localização partilhada no chat chega aqui: rota a pé dentro da app,
   // sem redirecionar para fora. Se já há rota/atividade, confirma antes.
@@ -1420,7 +1433,7 @@ export function CommunityMap(props: CommunityMapProps) {
     setActivity(false);
     setStartedAt(null);
     void stopPresence(myId).catch(() => publish(true)); // sai do mapa na hora
-    toast.success("Atividade terminada — saíste do mapa.");
+    toast.success(t("community.mapStopConfirm"));
   };
   const consentAndStart = () => {
     onPrivacyChange({ ...privacy, trackingConsent: true });
@@ -1472,10 +1485,10 @@ export function CommunityMap(props: CommunityMapProps) {
   // elapsed e avgPace são calculados dentro de <RunTimerReadout />.
 
   const visibilityOptions: { id: VisibilityMode; label: string }[] = [
-    { id: "invisible", label: "Invisível" },
-    { id: "friends", label: "Amigos" },
-    { id: "nearby", label: "Perto" },
-    { id: "running", label: "A correr" },
+    { id: "invisible", label: t("communityExtra.visInvisible") },
+    { id: "friends", label: t("mapExtra.friends") },
+    { id: "nearby", label: t("mapExtra.nearby") },
+    { id: "running", label: t("community.mapRunning") },
   ];
 
   // Mapa ocupa a PÁGINA INTEIRA (Zerox): fundo fullscreen atrás da barra
@@ -1499,7 +1512,7 @@ export function CommunityMap(props: CommunityMapProps) {
         data-no-elastic="1"
         className={
           cssFullscreen
-            ? "fixed inset-0 z-[90] h-[100dvh] w-full overflow-hidden bg-[#d9e2cb] select-none"
+            ? "fixed inset-0 z-[35] h-[100dvh] w-full overflow-hidden bg-[#d9e2cb] select-none"
             : "absolute inset-0 w-full overflow-hidden bg-[#d9e2cb] select-none"
         }
         style={{ touchAction: "none", overscrollBehavior: "none" }}
@@ -1517,7 +1530,7 @@ export function CommunityMap(props: CommunityMapProps) {
           ref={mapContainerRef}
           className="absolute inset-0 h-full w-full"
           style={{ touchAction: "none", overscrollBehavior: "none", height: "100%", width: "100%" }}
-          aria-label="Mapa 3D da comunidade"
+          aria-label={t("mapExtra.ariaLabel")}
         />
         <style>{`
           .sar-community-map .maplibregl-ctrl-group,.sar-community-map .maplibregl-ctrl-zoom-in,.sar-community-map .maplibregl-ctrl-zoom-out,.sar-community-map .maplibregl-ctrl-compass,.sar-community-map .maplibregl-ctrl-geolocate{display:none!important}
@@ -1529,7 +1542,7 @@ export function CommunityMap(props: CommunityMapProps) {
             .sar-community-map .p-4 { padding: 0.75rem; }
             .sar-community-map .p-3 { padding: 0.625rem; }
             .sar-community-map .text-sm { font-size: 0.8125rem; }
-            .sar-community-map .rounded-\[24px\] { border-radius: 20px; }
+            .sar-community-map .rounded-\\[24px\\] { border-radius: 20px; }
           }
           @media (max-height: 560px) {
             .sar-community-map .size-10 { width: 2rem; height: 2rem; }
@@ -1543,8 +1556,8 @@ export function CommunityMap(props: CommunityMapProps) {
         {(!mapReady || rendering) && active && (
           <div className="pointer-events-none absolute inset-x-0 top-16 z-20 flex justify-center">
             <span className="flex items-center gap-2 rounded-full bg-black px-4 py-2 text-sm font-semibold text-white shadow-lg">
-              <span className="size-2 animate-pulse rounded-full bg-[#4ade80]" />
-              A carregar mapa…
+              <span className="size-2 animate-pulse rounded-full bg-[#aeff00]" />
+              {t("community.mapLoading")}
             </span>
           </div>
         )}
@@ -1552,13 +1565,13 @@ export function CommunityMap(props: CommunityMapProps) {
           <div className="absolute inset-x-3 bottom-3 z-30 flex items-center gap-3 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
             <MapPin className="size-5 shrink-0 text-black" strokeWidth={1.6} />
             <p className="min-w-0 flex-1 text-sm leading-snug text-black/70">
-              <strong className="text-black">O mapa está a demorar.</strong> Verifica a ligação à internet.
+              <strong className="text-black">{t("community.mapSlow")}</strong> {t("community.mapSlowHint")}
             </p>
             <button
               onClick={retryStyle}
               className="pressable shrink-0 rounded-full bg-black px-4 py-2.5 font-bold text-white"
             >
-              Tentar outra vez
+              {t("community.retry")}
             </button>
           </div>
         )}
@@ -1568,21 +1581,21 @@ export function CommunityMap(props: CommunityMapProps) {
           <span className="flex max-w-full items-center gap-1.5 overflow-hidden rounded-full bg-black/88 px-3 py-1.5 text-xs font-semibold text-white [&>*]:min-w-0">
             {visibleNow ? (
               <>
-                <span className="size-2 animate-pulse rounded-full bg-[#4ade80]" />
-                {running ? "A correr" : "Parado"} · visível para{" "}
+                <span className="size-2 animate-pulse rounded-full bg-[#aeff00]" />
+                {running ? t("community.mapRunning") : t("community.mapStopped")} · {t("community.mapVisibleTo")}{" "}
                 {privacy.visibility === "friends"
-                  ? "amigos"
+                  ? t("mapExtra.friends")
                   : privacy.visibility === "nearby"
-                    ? "perto"
-                    : "quem corre"}
+                    ? t("mapExtra.nearby")
+                    : t("mapExtra.runners")}
               </>
             ) : inSafeZone ? (
               <>
-                <ShieldCheck className="size-3.5" strokeWidth={1.7} /> Zona segura ({inSafeZone.label}) — invisível
+                <ShieldCheck className="size-3.5" strokeWidth={1.7} /> {t("community.mapSafeZone", { label: inSafeZone.label })}
               </>
             ) : (
               <>
-                <EyeOff className="size-3.5" strokeWidth={1.7} /> Invisível no mapa
+                <EyeOff className="size-3.5" strokeWidth={1.7} /> {t("community.mapInvisible")}
               </>
             )}
           </span>
@@ -1599,31 +1612,31 @@ export function CommunityMap(props: CommunityMapProps) {
           )}
           {people.length > 0 && (
             <span className="rounded-full bg-white/92 px-3 py-1 text-[11px] font-semibold text-black shadow">
-              {people.length} {people.length === 1 ? "pessoa" : "pessoas"} perto de ti
+              {people.length} {people.length === 1 ? t("mapExtra.personNear") : t("mapExtra.peopleNear")}
             </span>
           )}
         </div>
 
         {speedPaused && activity && (
-          <div style={{ top: "calc(env(safe-area-inset-top, 0px) + 64px)" }} className="absolute inset-x-3 z-40 mx-auto flex w-fit max-w-full items-center gap-2 rounded-full bg-red-600 px-4 py-2 text-sm font-bold text-white shadow-lg">
-            Velocidade anormal — contagem pausada
+          <div style={{ top: "calc(env(safe-area-inset-top, 0px) + 64px)" }} className="absolute inset-x-3 z-30 mx-auto flex w-fit max-w-full items-center gap-2 rounded-full bg-red-600 px-4 py-2 text-sm font-bold text-white shadow-lg">
+            {t("mapExtra.abnormalSpeed")}
           </div>
         )}
         {pickingDest && (
-          <div style={{ top: "calc(env(safe-area-inset-top, 0px) + 64px)" }} className="absolute inset-x-3 z-40 mx-auto flex w-fit max-w-full items-center gap-2 rounded-full bg-black py-2 pl-4 pr-2 text-sm font-bold text-white shadow-lg">
-            <Flag className="size-4 shrink-0 text-[#4ade80]" />
-            <span className="min-w-0 truncate">{routeBusy ? "A traçar rota a pé…" : "Toca no mapa no destino"}</span>
-            <button onClick={() => setPickingDest(false)} className="pressable shrink-0 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold">Cancelar</button>
+          <div style={{ top: "calc(env(safe-area-inset-top, 0px) + 64px)" }} className="absolute inset-x-3 z-30 mx-auto flex w-fit max-w-full items-center gap-2 rounded-full bg-black py-2 pl-4 pr-2 text-sm font-bold text-white shadow-lg">
+            <Flag className="size-4 shrink-0 text-[#aeff00]" />
+            <span className="min-w-0 truncate">{routeBusy ? t("mapExtra.planningRoute") : t("mapExtra.tapDestination")}</span>
+            <button onClick={() => setPickingDest(false)} className="pressable shrink-0 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold">{t("community.cancel")}</button>
           </div>
         )}
         {planned && !pickingDest && !controlsOpen && (
           <div style={{ bottom: `calc(${navClear} + 60px)` }} className="absolute inset-x-3 z-30 mx-auto flex w-fit max-w-full items-center gap-2 rounded-full bg-black py-2 pl-4 pr-2 text-sm font-bold text-white shadow-lg">
-            <RouteIcon className="size-4 shrink-0 text-[#4ade80]" />
-            <span className="min-w-0 truncate">{navigating ? "A caminho" : "Rota a pé"}{planned.label ? ` até ${planned.label.split(" ")[0]}` : ""} · {fmtDistance(planned.distanceM)} · {Math.max(1, Math.round(planned.durationS / 60))} min</span>
+            <RouteIcon className="size-4 shrink-0 text-[#aeff00]" />
+            <span className="min-w-0 truncate">{navigating ? t("mapExtra.onTheWay") : t("mapExtra.walkingRoute")}{planned.label ? ` ${t("mapExtra.toTarget", { name: planned.label.split(" ")[0] })}` : ""} · {fmtDist(planned.distanceM)} · {Math.max(1, Math.round(planned.durationS / 60))} min</span>
             {!navigating && (
-              <button onClick={startNavigation} className="pressable shrink-0 rounded-full bg-[#4ade80] px-3.5 py-1.5 text-xs font-extrabold text-black">Iniciar</button>
+              <button onClick={startNavigation} className="pressable shrink-0 rounded-full bg-[#aeff00] px-3.5 py-1.5 text-xs font-extrabold text-black">{t("mapExtra.start")}</button>
             )}
-            <button onClick={clearPlanned} aria-label="Limpar rota" className="pressable flex size-7 shrink-0 items-center justify-center rounded-full bg-white/15"><X className="size-4" /></button>
+            <button onClick={clearPlanned} aria-label={t("mapExtra.clearRoute")} className="pressable flex size-7 shrink-0 items-center justify-center rounded-full bg-white/15"><X className="size-4" /></button>
           </div>
         )}
         {locatePrompt && !pos && !locateDismissed && (
@@ -1632,17 +1645,17 @@ export function CommunityMap(props: CommunityMapProps) {
             className="absolute left-3 right-16 z-30 mx-auto max-w-[380px] rounded-[22px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]"
           >
             <div className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#aeff00]">
                 <MapPin className="size-5" strokeWidth={1.6} />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="font-bold leading-tight text-black">Não te localizámos</p>
+                <p className="font-bold leading-tight text-black">{t("mapExtra.couldNotLocate")}</p>
                 <p className="mt-1 break-words text-sm leading-snug text-black/60">
-                  Permite a localização para o mapa centrar em ti. Só durante a atividade.
+                  {t("mapExtra.locateHint")}
                 </p>
               </div>
               <button
-                aria-label="Fechar"
+                aria-label={t("community.close")}
                 onClick={() => setLocateDismissed(true)}
                 className="pressable flex size-8 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black"
               >
@@ -1660,7 +1673,7 @@ export function CommunityMap(props: CommunityMapProps) {
               }}
               className="pressable mt-3 w-full rounded-full bg-black px-4 py-2.5 text-sm font-bold text-white"
             >
-              Permitir localização
+              {t("mapExtra.allowLocation")}
             </button>
           </div>
         )}
@@ -1668,24 +1681,24 @@ export function CommunityMap(props: CommunityMapProps) {
         {/* Zoom / centrar / norte / tela cheia */}
         <div style={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }} className="absolute right-3 z-30 flex max-h-[calc(100dvh-180px)] flex-col gap-2 overflow-y-auto pb-1 [scrollbar-width:none]">
           <button
-            aria-label="Aproximar"
+            aria-label={t("mapExtra.zoomIn")}
             onClick={() => mapRef.current?.zoomIn({ duration: 300 })}
             className="pressable flex size-10 items-center justify-center rounded-full bg-white text-black shadow-lg"
           >
             <Plus className="size-5" strokeWidth={1.7} />
           </button>
           <button
-            aria-label="Afastar"
+            aria-label={t("mapExtra.zoomOut")}
             onClick={() => mapRef.current?.zoomOut({ duration: 300 })}
             className="pressable flex size-10 items-center justify-center rounded-full bg-white text-black shadow-lg"
           >
             <Minus className="size-5" strokeWidth={1.7} />
           </button>
           <button
-            aria-label="Centrar em mim"
+            aria-label={t("mapExtra.centerMe")}
             onClick={centerOnMe}
             className={`pressable flex size-10 items-center justify-center rounded-full shadow-lg ${
-              follow ? "bg-black text-[#4ade80]" : "bg-white text-black"
+              follow ? "bg-black text-[#aeff00]" : "bg-white text-black"
             }`}
           >
             {follow ? (
@@ -1695,7 +1708,7 @@ export function CommunityMap(props: CommunityMapProps) {
             )}
           </button>
           <button
-            aria-label={compassOn ? "Desativar bússola em tempo real" : "Ativar bússola em tempo real"}
+            aria-label={compassOn ? t("mapExtra.compassOff") : t("mapExtra.compassOn")}
             aria-pressed={compassOn}
             onClick={() => {
               const next = !compassOn;
@@ -1708,7 +1721,7 @@ export function CommunityMap(props: CommunityMapProps) {
                 if (me) mapRef.current?.setCenter([me.lng, me.lat]);
               }
             }}
-            className={`pressable flex size-10 items-center justify-center rounded-full shadow-lg ${compassOn ? "bg-black text-[#4ade80]" : "bg-white text-black"}`}
+            className={`pressable flex size-10 items-center justify-center rounded-full shadow-lg ${compassOn ? "bg-black text-[#aeff00]" : "bg-white text-black"}`}
           >
             <Navigation
               className="size-5"
@@ -1717,16 +1730,16 @@ export function CommunityMap(props: CommunityMapProps) {
             />
           </button>
           <button
-            aria-label={pitchMode === "oblique" ? "Ver de cima para baixo" : "Ver em perspetiva 3D"}
+            aria-label={pitchMode === "oblique" ? t("mapExtra.view2D") : t("mapExtra.view3D")}
             onClick={togglePitch}
             className={`pressable flex size-10 items-center justify-center rounded-full text-xs font-extrabold shadow-lg ${
-              pitchMode === "oblique" ? "bg-black text-[#4ade80]" : "bg-white text-black"
+              pitchMode === "oblique" ? "bg-black text-[#aeff00]" : "bg-white text-black"
             }`}
           >
             {pitchMode === "oblique" ? "3D" : "2D"}
           </button>
           <button
-            aria-label={fullscreenActive ? "Sair da tela cheia" : "Tela cheia"}
+            aria-label={fullscreenActive ? t("mapExtra.exitFullscreen") : t("mapExtra.fullscreen")}
             onClick={() => void toggleFullscreen()}
             className="pressable flex size-10 items-center justify-center rounded-full bg-white text-black shadow-lg"
           >
@@ -1741,22 +1754,21 @@ export function CommunityMap(props: CommunityMapProps) {
         {!privacy.trackingConsent && !controlsOpen && (
           <button onClick={() => setControlsOpen(true)} style={{ bottom: navClear }}
             className="pressable absolute inset-x-3 z-30 mx-auto flex w-fit items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-black shadow-lg">
-            <span className="h-1.5 w-10 rounded-full bg-black/25" /> Iniciar corrida ▴
+            <span className="h-1.5 w-10 rounded-full bg-black/25" /> {t("community.mapStartRun")} ▴
           </button>
         )}
         {/* Sem consentimento: explicação ANTES de pedir GPS */}
         {!privacy.trackingConsent && controlsOpen && (
           <div style={{ bottom: navClear }} className="liquid-stretch absolute inset-x-3 z-30 mx-auto max-w-[400px] rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
             <div className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#aeff00]">
                 <ShieldCheck className="size-5" strokeWidth={1.6} />
               </span>
               <div className="min-w-0">
-                <p className="font-bold leading-tight text-black">O mapa só te localiza com a tua permissão</p>
+                <p className="font-bold leading-tight text-black">{t("mapExtra.consentTitle")}</p>
                 <p className="mt-1 break-words text-sm leading-snug text-black/60">
-                  A app <strong className="text-black">não rastreia sempre</strong> — só durante a atividade, só
-                  para quem tu escolheres, e a presença expira sozinha. Podes parar e sair do mapa a qualquer
-                  momento. Sem permissão, mostramos Lisboa aproximada.
+                  {t("mapExtra.consentBefore")} <strong className="text-black">{t("mapExtra.consentStrong")}</strong>{" "}
+                  {t("mapExtra.consentAfter")}
                 </p>
               </div>
             </div>
@@ -1765,44 +1777,46 @@ export function CommunityMap(props: CommunityMapProps) {
                 onClick={consentAndStart}
                 className="pressable flex flex-1 items-center justify-center gap-2 rounded-full bg-black px-4 py-2.5 text-sm font-bold text-white"
               >
-                <Navigation className="size-4 shrink-0" strokeWidth={1.7} /> Permitir e começar
+                <Navigation className="size-4 shrink-0" strokeWidth={1.7} /> {t("community.mapAllowAndStart")}
               </button>
               <button
                 onClick={props.onOpenPrivacy}
                 className="pressable shrink-0 rounded-full bg-black/[0.06] px-4 py-2.5 text-sm font-semibold text-black"
               >
-                Privacidade
+                {t("community.mapPrivacy")}
               </button>
             </div>
           </div>
         )}
 
-        {privacy.trackingConsent && geoError && (
-          <div style={{ bottom: navClear }} className="absolute inset-x-3 z-30 mx-auto flex max-w-[400px] items-start gap-2.5 rounded-[22px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
+        {privacy.trackingConsent && geoError && !controlsOpen && (
+          <div
+            style={{ bottom: `calc(${navClear} + 58px)` }}
+            className="absolute inset-x-3 z-20 mx-auto flex max-w-[400px] items-start gap-2.5 rounded-[22px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.22)]"
+          >
             <MapPin className="mt-0.5 size-5 shrink-0 text-black" strokeWidth={1.6} />
             <p className="break-words text-sm leading-snug text-black/70">
-              <strong className="text-black">Sem localização.</strong> {geoError} O mapa fica centrado em Lisboa
-              aproximada.
+              <strong className="text-black">{t("mapExtra.noLocationTitle")}</strong> {geoError} {t("mapExtra.noLocationSuffix")}
             </p>
           </div>
         )}
 
         {confirmStop && (
-          <div className="absolute inset-0 z-50 flex items-end justify-center bg-black/45 p-3" style={{ paddingBottom: navClear }}>
+          <div className="absolute inset-0 z-[38] flex items-end justify-center bg-black/45 p-3" style={{ paddingBottom: navClear }}>
             <div className="w-full max-w-md rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.4)]">
-              <p className="font-bold text-black">Parar a atividade?</p>
+              <p className="font-bold text-black">{t("community.mapStopTitle")}</p>
               <p className="mt-1 text-sm leading-snug text-black/60">
-                Sais do mapa na hora{planned ? " e a rota marcada fica guardada para retomares" : ""}. O rastro desta atividade termina aqui.
+                {t("mapExtra.stopDesc", { extra: planned ? t("mapExtra.stopSavedRoute") : "" })}
               </p>
               <div className="mt-3 flex gap-2">
                 <button onClick={() => setConfirmStop(false)} className="pressable min-w-0 flex-1 truncate rounded-full bg-black/[0.06] px-2 py-3 text-sm font-bold text-black">
-                  Continuar
+                  {t("community.mapStopKeep")}
                 </button>
                 <button
                   onClick={() => { setConfirmStop(false); stopActivity(); }}
                   className="pressable min-w-0 flex-1 truncate rounded-full bg-black px-2 py-3 text-sm font-bold text-white"
                 >
-                  Parar atividade
+                  {t("community.mapStopConfirm")}
                 </button>
               </div>
             </div>
@@ -1810,15 +1824,15 @@ export function CommunityMap(props: CommunityMapProps) {
         )}
 
         {pendingDest && (
-          <div className="absolute inset-0 z-50 flex items-end justify-center bg-black/45 p-3" style={{ paddingBottom: navClear }}>
+          <div className="absolute inset-0 z-[38] flex items-end justify-center bg-black/45 p-3" style={{ paddingBottom: navClear }}>
             <div className="w-full max-w-md rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.4)]">
-              <p className="font-bold text-black">Desejas cancelar {planned ? "a rota atual" : "a atividade atual"} para iniciar outra?</p>
+              <p className="font-bold text-black">{planned ? t("mapExtra.newRouteTitleRoute") : t("mapExtra.newRouteTitleAct")}</p>
               <p className="mt-1 text-sm leading-snug text-black/60">
-                Nova rota a pé{pendingDest.label ? ` até ${pendingDest.label.split(" ")[0]}` : ""}. A atual só é cancelada se confirmares.
+                {t("mapExtra.newRouteDesc", { target: pendingDest.label ? ` ${t("mapExtra.toTarget", { name: pendingDest.label.split(" ")[0] })}` : "" })}
               </p>
               <div className="mt-3 flex gap-2">
                 <button onClick={() => setPendingDest(null)} className="pressable min-w-0 flex-1 truncate rounded-full bg-black/[0.06] px-2 py-3 text-sm font-bold text-black">
-                  Manter atual
+                  {t("community.mapKeepRoute")}
                 </button>
                 <button
                   onClick={() => {
@@ -1830,7 +1844,7 @@ export function CommunityMap(props: CommunityMapProps) {
                   }}
                   className="pressable min-w-0 flex-1 truncate rounded-full bg-black px-2 py-3 text-sm font-bold text-white"
                 >
-                  Cancelar e iniciar outra
+                  {t("community.mapCancelAndNew")}
                 </button>
               </div>
             </div>
@@ -1845,7 +1859,7 @@ export function CommunityMap(props: CommunityMapProps) {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 90, opacity: 0 }}
               transition={{ type: "spring", stiffness: 420, damping: 34 }}
-              style={{ bottom: `calc(${navClear} + 64px)` }} className="absolute inset-x-3 z-40 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.4)]"
+              style={{ bottom: `calc(${navClear} + 64px)` }} className="absolute inset-x-3 z-[35] rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.4)]"
             >
               <div className="flex items-center gap-3">
                 <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08] font-bold text-black">
@@ -1858,13 +1872,13 @@ export function CommunityMap(props: CommunityMapProps) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-bold text-black">{selected.name}</p>
                   <p className="text-sm text-black/55">
-                    {selected.status === "running" ? "A correr" : "Parado(a)"} · {selected.approx ? "≈ " : ""}{fmtDistance(selected.distanceM)}
+                    {selected.status === "running" ? t("community.mapRunning") : t("mapExtra.stoppedFem")} · {selected.approx ? "≈ " : ""}{fmtDist(selected.distanceM)}
                     {fmtPace(selected.speedMps) ? ` · ${fmtPace(selected.speedMps)}` : ""}
-                    {selected.approx ? " · posição aproximada (60–100 m)" : " · posição exata"}
+                    {selected.approx ? ` · ${t("mapExtra.approxPos")}` : ` · ${t("mapExtra.exactPos")}`}
                   </p>
                 </div>
                 <button
-                  aria-label="Fechar"
+                  aria-label={t("community.close")}
                   onClick={() => setSelected(null)}
                   className="pressable flex size-8 items-center justify-center rounded-full bg-black/[0.06] text-black"
                 >
@@ -1873,11 +1887,11 @@ export function CommunityMap(props: CommunityMapProps) {
               </div>
               <div className="mt-3 grid grid-cols-4 gap-2">
                 {!selected.isFriend && (
-                  <PersonAction icon={UserPlus} label="Adicionar" onClick={() => props.onAdd(selected)} />
+                  <PersonAction icon={UserPlus} label={t("mapExtra.add")} onClick={() => props.onAdd(selected)} />
                 )}
-                <PersonAction icon={MessageCircle} label="Mensagem" onClick={() => props.onMessage(selected)} />
-                <PersonAction icon={Phone} label="Ligar" onClick={() => props.onCall(selected)} />
-                <PersonAction icon={Footprints} label={selected.isFriend ? "Convidar" : "Correr juntos"} onClick={() => props.onInviteRun(selected)} />
+                <PersonAction icon={MessageCircle} label={t("mapExtra.message")} onClick={() => props.onMessage(selected)} />
+                <PersonAction icon={Phone} label={t("mapExtra.call")} onClick={() => props.onCall(selected)} />
+                <PersonAction icon={Footprints} label={selected.isFriend ? t("mapExtra.invite") : t("mapExtra.runTogether")} onClick={() => props.onInviteRun(selected)} />
               </div>
             </motion.div>
           )}
@@ -1953,7 +1967,7 @@ export function CommunityMap(props: CommunityMapProps) {
                           routeM={routeM}
                         />
                       ) : (
-                        "Iniciar corrida"
+                        t("community.mapStartRun")
                       )}{" "}
                       {controlsOpen ? "▾" : "▴"}
                     </span>
@@ -1961,7 +1975,7 @@ export function CommunityMap(props: CommunityMapProps) {
                   {activity && !isWide && (
                     <div className="flex shrink-0 gap-1 pr-0.5">
                       <button
-                        aria-label={running ? "Pausar" : "Continuar"}
+                        aria-label={running ? t("mapExtra.pause") : t("mapExtra.resume")}
                         onClick={(e) => {
                           e.stopPropagation();
                           setRunning((r) => !r);
@@ -1971,7 +1985,7 @@ export function CommunityMap(props: CommunityMapProps) {
                         {running ? <Pause className="size-4" /> : <Play className="size-4" />}
                       </button>
                       <button
-                        aria-label="Mudar estado"
+                        aria-label={t("mapExtra.changeState")}
                         onClick={(e) => {
                           e.stopPropagation();
                           setRunning((r) => !r);
@@ -1981,7 +1995,7 @@ export function CommunityMap(props: CommunityMapProps) {
                         <Footprints className="size-4" />
                       </button>
                       <button
-                        aria-label="Parar atividade"
+                        aria-label={t("community.mapStopConfirm")}
                         onClick={(e) => {
                           e.stopPropagation();
                           setConfirmStop(true);
@@ -2019,7 +2033,7 @@ export function CommunityMap(props: CommunityMapProps) {
                             onClick={startActivity}
                             className="pressable flex min-w-0 flex-1 items-center justify-center gap-2 truncate rounded-full bg-black px-3 py-3 text-sm font-bold text-white"
                           >
-                            <Play className="size-4" strokeWidth={1.8} /> Iniciar atividade
+                            <Play className="size-4" strokeWidth={1.8} /> {t("mapExtra.startActivity")}
                           </button>
                         ) : (
                           <>
@@ -2027,28 +2041,28 @@ export function CommunityMap(props: CommunityMapProps) {
                               onClick={() => setRunning((r) => !r)}
                               className="pressable min-w-0 flex-1 truncate rounded-full bg-black/[0.06] px-2 py-3 text-sm font-bold text-black"
                             >
-                              {running ? "Estou parado" : "Estou a correr"}
+                              {running ? t("mapExtra.iAmStopped") : t("mapExtra.iAmRunning")}
                             </button>
                             <button
                               onClick={() => setConfirmStop(true)}
                               className="pressable flex min-w-0 flex-1 items-center justify-center gap-2 truncate rounded-full bg-black px-2 py-3 text-sm font-bold text-white"
                             >
-                              <Square className="size-4" strokeWidth={1.8} /> Parar atividade
+                              <Square className="size-4" strokeWidth={1.8} /> {t("community.mapStopConfirm")}
                             </button>
                           </>
                         )}
                         <button
                           onClick={props.onOpenPrivacy}
-                          aria-label="Privacidade da localização"
+                          aria-label={t("community.privacyTitle")}
                           className="pressable flex size-[46px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black"
                         >
                           <ShieldCheck className="size-5" strokeWidth={1.6} />
                         </button>
                       </div>
                       <div>
-                        <p className="section-label mb-2">Em atividade perto de ti ({people.length})</p>
+                        <p className="section-label mb-2">{t("mapExtra.activeNearYou", { n: people.length })}</p>
                         {people.length === 0 ? (
-                          <p className="text-sm text-black/45">Ninguém visível agora.</p>
+                          <p className="text-sm text-black/45">{t("mapExtra.nobodyVisible")}</p>
                         ) : (
                           <ul className="max-h-36 space-y-1 overflow-y-auto">
                             {people.map((person) => (
@@ -2066,12 +2080,12 @@ export function CommunityMap(props: CommunityMapProps) {
                                   </span>
                                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-black">
                                     {person.name}
-                                    {person.isFriend ? " · amigo" : ""}
+                                    {person.isFriend ? ` · ${t("mapExtra.friendTag")}` : ""}
                                   </span>
                                   <span className="shrink-0 text-xs font-semibold text-black/50">
-                                    {person.status === "running" ? "A correr" : "Parado"} ·{" "}
+                                    {person.status === "running" ? t("community.mapRunning") : t("community.mapStopped")} ·{" "}
                                     {person.approx ? "≈ " : ""}
-                                    {fmtDistance(person.distanceM)}
+                                    {fmtDist(person.distanceM)}
                                   </span>
                                 </button>
                               </li>
@@ -2080,13 +2094,15 @@ export function CommunityMap(props: CommunityMapProps) {
                         )}
                       </div>
                       <div>
-                        <p className="section-label mb-2">Rota a pé</p>
+                        <p className="section-label mb-2">{t("mapExtra.walkingRoute")}</p>
                         {planned ? (
                           <div className="flex items-center gap-2 rounded-2xl bg-black/[0.04] px-3 py-2.5">
                             <RouteIcon className="size-5 shrink-0 text-black" strokeWidth={1.6} />
                             <span className="min-w-0 flex-1 truncate text-sm font-semibold text-black">
-                              {fmtDistance(planned.distanceM)} · cerca de{" "}
-                              {Math.max(1, Math.round(planned.durationS / 60))} min a pé
+                              {t("mapExtra.aboutMinWalk", {
+                                dist: fmtDist(planned.distanceM),
+                                min: Math.max(1, Math.round(planned.durationS / 60)),
+                              })}
                             </span>
                             <button
                               onClick={() => {
@@ -2095,13 +2111,13 @@ export function CommunityMap(props: CommunityMapProps) {
                               }}
                               className="pressable shrink-0 rounded-full bg-black/[0.07] px-3 py-1.5 text-xs font-bold text-black"
                             >
-                              Mudar
+                              {t("mapExtra.change")}
                             </button>
                             <button
                               onClick={clearPlanned}
                               className="pressable shrink-0 rounded-full bg-black px-3 py-1.5 text-xs font-bold text-white"
                             >
-                              Limpar
+                              {t("mapExtra.clear")}
                             </button>
                           </div>
                         ) : (
@@ -2112,16 +2128,15 @@ export function CommunityMap(props: CommunityMapProps) {
                             }}
                             className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.06] py-3 text-sm font-bold text-black"
                           >
-                            <Flag className="size-4" strokeWidth={1.7} /> Marcar destino no mapa
+                            <Flag className="size-4" strokeWidth={1.7} /> {t("mapExtra.markDestination")}
                           </button>
                         )}
                         <p className="mt-2 px-1 text-xs leading-snug text-black/50">
-                          A rota é sempre por caminhos a pé. O teu rastro é marcado no mapa em tempo real enquanto a
-                          atividade decorre.
+                          {t("mapExtra.routeNote")}
                         </p>
                       </div>
                       <div>
-                        <p className="section-label mb-2">Quem me vê</p>
+                        <p className="section-label mb-2">{t("mapExtra.whoSeesMe")}</p>
                         <div className="grid grid-cols-4 gap-1 rounded-full bg-black/[0.05] p-1">
                           {visibilityOptions.map((o) => (
                             <button
@@ -2136,8 +2151,7 @@ export function CommunityMap(props: CommunityMapProps) {
                           ))}
                         </div>
                         <p className="mt-2 px-1 text-xs leading-snug text-black/50">
-                          Estranhos veem só uma posição aproximada; a exata é só para amigos autorizados. Sem histórico
-                          público de localização — a presença expira quando paras.
+                          {t("mapExtra.privacyNote")}
                         </p>
                       </div>
                     </div>

@@ -9,7 +9,7 @@ import { useId } from "react";
 // e a de baixo vem de baixo e encaixam — animação só da logo, rápida.
 export function SarLogoMark({ className = "size-10" }: { className?: string }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const gradientId = `sar-logo-blue-${uid}`;
+  const gradientId = `sar-logo-lime-${uid}`;
   const topClipId = `sar-logo-top-${uid}`;
   const bottomClipId = `sar-logo-bottom-${uid}`;
 
@@ -41,9 +41,9 @@ export function SarLogoMark({ className = "size-10" }: { className?: string }) {
       `}</style>
       <defs>
         <linearGradient id={gradientId} x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0%" stopColor="#6FBCEB" />
-          <stop offset="55%" stopColor="#63B3E6" />
-          <stop offset="100%" stopColor="#4E9BDD" />
+          <stop offset="0%" stopColor="#C8FF45" />
+          <stop offset="55%" stopColor="#AEFF00" />
+          <stop offset="100%" stopColor="#8BE000" />
         </linearGradient>
         <clipPath id={topClipId}>
           <rect x="0" y="0" width="100" height="44" />
