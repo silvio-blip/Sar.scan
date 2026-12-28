@@ -235,6 +235,8 @@ export async function applyCampaignBonusInternal(userId: string): Promise<{
         descricao: `Parabéns por se registar a tempo da nossa Campanha de Lançamento! Recebeu +${config.bonusScans} scans adicionais e o Chatbot IA Nutricionista foi desbloqueado gratuitamente por ${config.freeAiDays} dias.`,
         bonus_scans: config.bonusScans,
         bonus_aplicado: true,
+        source: "campaign",
+        source_ref: "campaign_bonus",
         lida: false,
         created_at: nowIso,
       }),

@@ -230,6 +230,8 @@ function AdminPage() {
         titulo: rTitulo.trim(),
         descricao: rDesc.trim(),
         bonus_scans: Math.max(0, Math.round(rBonus)),
+        source: "manual",
+        source_ref: crypto.randomUUID(),
       });
       if (error) throw error;
       toast.success(

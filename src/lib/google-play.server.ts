@@ -3,6 +3,8 @@ import { supabaseAdmin } from "../integrations/supabase/client.server.js";
 import { authenticateToken } from "./auth.server.js";
 import { getStripe } from "./stripe.server.js";
 import { calculatePlanPeriodEndWithCampaignBonus } from "./campaign.server.js";
+import { recordPlanReward } from "./rewards.server.js";
+import { createHash } from "crypto";
 
 /**
  * Authenticates user through active Supabase JWT token.
@@ -382,6 +384,13 @@ export async function verifyGooglePlayPurchaseInternal(data: {
       console.log(
         `[Play Billing Backend] Success delivering credit pack. User ${user.id} has total credits: ${newTotal}`,
       );
+      await recordPlanReward({
+        userId: user.id,
+        source: "google_play_plan",
+        sourceRef: createHash("sha256").update(String(data.purchaseToken)).digest("hex"),
+        planId: "credits",
+        scans: addedCredits,
+      });
       return {
         success: true,
         productId: data.productId,
@@ -466,6 +475,14 @@ export async function verifyGooglePlayPurchaseInternal(data: {
       console.log(
         `[Play Billing Backend] Success subscribing user ${user.id} to ${planInfo.plan} plan. New credits: ${newTotal}, periodEnd: ${periodEnd} (+${bonusDaysAdded} campaign days + ${existingDaysPreserved} prior active days preserved)`,
       );
+
+      await recordPlanReward({
+        userId: user.id,
+        source: "google_play_plan",
+        sourceRef: createHash("sha256").update(String(data.purchaseToken)).digest("hex"),
+        planId: planInfo.plan,
+        scans: addedCredits,
+      });
 
       return {
         success: true,

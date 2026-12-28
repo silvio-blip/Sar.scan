@@ -2,6 +2,7 @@ import Stripe from "stripe";
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
 import { authenticateToken } from "./auth.server.js";
 import { calculatePlanPeriodEndWithCampaignBonus } from "./campaign.server.js";
+import { recordPlanReward } from "./rewards.server.js";
 
 let _cached: { stripe: Stripe; secret: string; webhookSecret: string } | null = null;
 
@@ -591,6 +592,15 @@ export async function verifyStripeSessionInternal(token: string | undefined, ses
     (Boolean(subId) && currentSub?.stripe_subscription_id === subId && currentSub?.plan === planId);
 
   if (isAlreadyProcessed && currentSub) {
+    // Registo em Recompensas mesmo se a compra foi processada antes
+    // desta funcionalidade (idempotente por subscrição/sessão).
+    await recordPlanReward({
+      userId: targetUserId,
+      source: "stripe_plan",
+      sourceRef: subId || sessionId,
+      planId,
+      scans: getPlanScans(planId),
+    });
     console.log(
       `[Stripe Verify] Sessão ${sessionId} já processada para usuário ${targetUserId}. Retornando status existente.`,
     );
@@ -638,6 +648,14 @@ export async function verifyStripeSessionInternal(token: string | undefined, ses
         updated_at: new Date().toISOString(),
       });
     }
+
+    await recordPlanReward({
+      userId: targetUserId,
+      source: "stripe_plan",
+      sourceRef: sessionId,
+      planId: "credits",
+      scans: addedCredits,
+    });
 
     return {
       success: true,
@@ -704,6 +722,14 @@ export async function verifyStripeSessionInternal(token: string | undefined, ses
         }
       }
     }
+
+    await recordPlanReward({
+      userId: targetUserId,
+      source: "stripe_plan",
+      sourceRef: subId || sessionId,
+      planId,
+      scans: planCredits,
+    });
 
     return {
       success: true,

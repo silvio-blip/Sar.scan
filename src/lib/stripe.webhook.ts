@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
 import { getStripe, PLANS_DEF } from "./stripe.server.js";
+import { recordPlanReward } from "./rewards.server.js";
 
 console.log("[Webhook] Module Loading...");
 
@@ -169,6 +170,14 @@ export async function handleStripeWebhook(payload: string | Buffer, signature: s
             { onConflict: "user_id" },
           );
         }
+
+        await recordPlanReward({
+          userId,
+          source: "stripe_plan",
+          sourceRef: subId || s.id,
+          planId,
+          scans: addedCredits,
+        });
       }
       break;
     }
@@ -235,6 +244,16 @@ export async function handleStripeWebhook(payload: string | Buffer, signature: s
           },
           { onConflict: "user_id" },
         );
+
+        if (isGoodStatus) {
+          await recordPlanReward({
+            userId,
+            source: "stripe_plan",
+            sourceRef: sub.id,
+            planId,
+            scans: requiredScans,
+          });
+        }
       }
       break;
     }
@@ -301,6 +320,15 @@ export async function handleStripeWebhook(payload: string | Buffer, signature: s
             updated_at: new Date().toISOString(),
           })
           .eq("user_id", userId);
+
+        await recordPlanReward({
+          userId,
+          source: "stripe_plan",
+          sourceRef: inv.id,
+          planId,
+          scans: addedScans,
+          renewal: true,
+        });
       }
       break;
     }

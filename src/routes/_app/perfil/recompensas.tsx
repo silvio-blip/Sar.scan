@@ -6,7 +6,7 @@ import { GlassBadge } from "@/components/liquid-glass/glass-badge";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { ArrowLeft, Gift, Check, Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
 import { useTranslation } from "@/lib/strings";
 
@@ -31,6 +31,19 @@ function RecompensasPage() {
       return data ?? [];
     },
   });
+
+  // Registos já creditados (plano, boas-vindas, diários, campanha):
+  // ao abrir Recompensas ficam lidos, sem badge NOVA para sempre.
+  useEffect(() => {
+    if (!user || !rewards?.some((r) => !r.lida && (r as { bonus_aplicado?: boolean }).bonus_aplicado)) return;
+    void supabase
+      .from("rewards")
+      .update({ lida: true })
+      .eq("user_id", user.id)
+      .eq("bonus_aplicado", true)
+      .eq("lida", false)
+      .then(() => qc.invalidateQueries({ queryKey: ["rewards", user.id] }));
+  }, [user, rewards, qc]);
 
   const claim = async (id: string, bonus: number) => {
     setBusyId(id);
