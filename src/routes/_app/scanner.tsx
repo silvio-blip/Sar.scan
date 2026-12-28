@@ -14,7 +14,6 @@ import { stopSpeech } from "@/lib/tts";
 import { FoodIcon } from "@/components/food-icon";
 import { useCamera } from "@/lib/CameraContext";
 import { detectFoodStatus, type FoodDetectionStatus } from "@/lib/local-food-detector";
-import { FoodDetectionStatusBadge } from "@/components/food-status-badge";
 import { getSavedHandCalibration, type HandCalibrationData } from "@/lib/hand-calibration";
 import { optimizeImageForUpload } from "@/lib/image-optimizer";
 import { safeFetchJson } from "@/lib/safe-fetch";
@@ -32,7 +31,6 @@ import {
   Beef,
   Droplet,
   Loader2,
-  RefreshCw,
   Settings,
   Trash2,
   ChevronDown,
@@ -107,6 +105,9 @@ export function ScannerPage() {
   const [isCameraVisible, setIsCameraVisible] = useState(true);
   const [cameraLive, setCameraLive] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [flipBounce, setFlipBounce] = useState(false);
+  const lastCamTapRef = useRef(0);
+  const lastFlipAtRef = useRef(0);
   const [detected, setDetected] = useState<ScannedFood[] | null>(null);
   const [scanPhoto, setScanPhoto] = useState<string | null>(null);
   const [feedbackMeta, setFeedbackMeta] = useState<string | null>(null);
@@ -200,8 +201,8 @@ export function ScannerPage() {
     const video = videoRef.current;
     if (!video) return;
 
-    if (!stream) {
-      video.srcObject = null;
+    if (!stream || isSwitching) {
+      if (!stream) video.srcObject = null;
       setCameraLive(false);
       return;
     }
@@ -217,30 +218,90 @@ export function ScannerPage() {
     video.setAttribute("autoplay", "true");
     video.muted = true;
 
-    const onPlaying = () => setCameraLive(true);
+    let disposed = false;
+    let readyPoll: number | null = null;
 
-    // Um só play(), e só se estiver pausado: play() duplicado + troca de
-    // aba a meio gerava AbortError ("media removed from document") em
-    // cascata na consola. AbortError é transitório (elemento saiu do
-    // DOM / novo srcObject), não é erro da câmara: silêncio.
+    const markReady = () => {
+      if (disposed) return;
+      if (video.readyState >= 2 || video.videoWidth > 0) {
+        setCameraLive(true);
+        if (readyPoll !== null) {
+          window.clearInterval(readyPoll);
+          readyPoll = null;
+        }
+      }
+    };
+
+    // Um só play(), e só se estiver pausado: evita AbortError transitório em cascata.
     const playVideo = () => {
+      if (disposed) return;
       if (!video.paused) {
-        if (video.readyState >= 2) setCameraLive(true);
+        markReady();
         return;
       }
-      video.play().catch((err) => {
-        if ((err as Error)?.name !== "AbortError")
-          console.warn("[ScannerPage] Falha ao iniciar vídeo:", err);
-      });
+      video
+        .play()
+        .then(() => {
+          markReady();
+        })
+        .catch((err) => {
+          if ((err as Error)?.name !== "AbortError")
+            console.warn("[ScannerPage] Falha ao iniciar vídeo:", err);
+        });
     };
+
     video.addEventListener("loadedmetadata", playVideo);
-    video.addEventListener("playing", onPlaying);
+    video.addEventListener("loadeddata", markReady);
+    video.addEventListener("canplay", markReady);
+    video.addEventListener("playing", markReady);
+    video.addEventListener("resize", markReady);
+
+    // Salvaguarda para WebViews que não disparam eventos de media de forma fiável após stream pronto.
+    readyPoll = window.setInterval(() => {
+      if (video.readyState >= 2 || video.videoWidth > 0) {
+        markReady();
+      } else if (video.paused && stream.active) {
+        playVideo();
+      }
+    }, 120);
+
     playVideo();
+    markReady();
+
     return () => {
+      disposed = true;
+      if (readyPoll !== null) window.clearInterval(readyPoll);
       video.removeEventListener("loadedmetadata", playVideo);
-      video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("loadeddata", markReady);
+      video.removeEventListener("canplay", markReady);
+      video.removeEventListener("playing", markReady);
+      video.removeEventListener("resize", markReady);
     };
-  }, [stream]);
+  }, [stream, isSwitching]);
+
+  const triggerCameraFlip = () => {
+    if (scanning || detected || isSwitching || !streamOn) return;
+    const now = performance.now();
+    if (now - lastFlipAtRef.current < 450) return;
+    lastFlipAtRef.current = now;
+    lastCamTapRef.current = 0;
+    setFlipBounce(true);
+    window.setTimeout(() => setFlipBounce(false), 260);
+    setCameraLive(false);
+    void toggleCamera();
+  };
+
+  const handleCameraPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (scanning || detected || !streamOn) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const now = performance.now();
+    const delta = now - lastCamTapRef.current;
+    if (delta > 30 && delta < 330) {
+      triggerCameraFlip();
+    } else {
+      lastCamTapRef.current = now;
+    }
+  };
 
   const { data: usage, isLoading: usageLoading } = useQuery({
     queryKey: ["scan_usage", user?.id],
@@ -929,8 +990,31 @@ export function ScannerPage() {
         </motion.div>
 
         {/* Camera/Results View Area */}
-        <motion.div {...rise(0.2)} ref={cameraBoxRef} className="relative mx-auto w-full max-w-[min(100%,54dvh)]">
-          <div className="group relative aspect-square w-full overflow-hidden rounded-[38px] bg-black shadow-[0_24px_60px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(255,255,255,0.14)]">
+        <motion.div
+          {...rise(0.2)}
+          ref={cameraBoxRef}
+          animate={{ opacity: 1, y: 0, scale: flipBounce ? 0.975 : 1 }}
+          transition={{ type: "spring", stiffness: 420, damping: 28, mass: 0.75 }}
+          className="relative mx-auto w-full max-w-[min(100%,54dvh)]"
+        >
+          {/* Aura suave de luz multicolorida ao redor da borda exterior da câmara quando algo é detetado */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 z-0 transition-all duration-500 ease-out ${
+              streamOn && cameraLive && !scanning && !detected && foodStatus?.hasFood
+                ? "opacity-95 scale-100"
+                : "opacity-0 scale-95"
+            }`}
+          >
+            <div className="sar-camera-aura" />
+            <div className="sar-camera-aura-rim" />
+          </div>
+
+          <div
+            onPointerUp={handleCameraPointerUp}
+            onDoubleClick={triggerCameraFlip}
+            className="group relative z-10 aspect-square w-full overflow-hidden rounded-[38px] bg-[#0b0c0d] shadow-[0_24px_60px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(255,255,255,0.14)] touch-manipulation"
+          >
             {/* Camera View */}
             <video
               ref={videoRef}
@@ -938,35 +1022,13 @@ export function ScannerPage() {
               playsInline
               muted
               className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+                facingMode === "user" ? "scale-x-[-1]" : ""
+              } ${
                 (scanning && scanPhoto) || (detected && scanPhoto) || !streamOn || !cameraLive
                   ? "opacity-0 pointer-events-none"
                   : "opacity-100"
               }`}
             />
-
-            {/* Status Informativo Superior de Detecção de Alimento */}
-            {streamOn && cameraLive && !detected && !scanning && (
-              <FoodDetectionStatusBadge status={foodStatus} scanning={scanning} />
-            )}
-
-            {/* Alternar Câmera Button Overlay */}
-            {streamOn && cameraLive && !scanning && !detected && (
-              <button
-                type="button"
-                onClick={toggleCamera}
-                disabled={isSwitching}
-                className="group/btn absolute top-4 right-4 z-30 flex size-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white shadow-lg transition-transform duration-200 active:scale-90 disabled:cursor-wait disabled:opacity-75"
-                title={isSwitching ? "Virando câmera..." : "Alternar câmera frontal/traseira"}
-              >
-                <RefreshCw
-                  className={`size-5 transition-transform ${
-                    isSwitching
-                      ? "animate-spin text-primary"
-                      : "group-hover/btn:rotate-180 duration-300"
-                  }`}
-                />
-              </button>
-            )}
 
             {/* Static Result Image */}
             {(scanning || detected) && scanPhoto && (
@@ -1053,12 +1115,18 @@ export function ScannerPage() {
               </motion.div>
             )}
 
-            {/* Loader de câmara: apenas a animação de matriz de pontos cromática, sem texto de carregamento */}
+            {/* Loader de câmara: sai automaticamente assim que o vídeo fica pronto */}
             {(!streamOn || !cameraLive) && !scanning && !detected && (
               <div
-                onClick={() => startCamera("environment", { force: true })}
-                className="absolute inset-0 z-10 cursor-pointer overflow-hidden bg-[#0b0c0d]"
-                title="Toque para reconectar a câmara"
+                onClick={() => {
+                  if (cameraError === "denied" || cameraError === "unavailable") {
+                    void startCamera(facingMode, { force: true });
+                  }
+                }}
+                className="absolute inset-0 z-10 overflow-hidden bg-[#0b0c0d]"
+                title={
+                  cameraError ? "Toque para reconectar a câmara" : undefined
+                }
               >
                 <DotMatrixLoader cols={50} />
                 {(cameraError === "denied" || cameraError === "unavailable") && (

@@ -858,5 +858,89 @@ html[data-doc-hidden] .animate-spin { animation-play-state: paused !important; }
   }
 }
 
+/* Aura suave multicolorida ao redor da borda exterior da câmara quando
+   um alimento/elemento é detetado (só transform + opacity, 60fps). */
+@keyframes sarAuraRotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes sarAuraBreath {
+  0%, 100% {
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    transform: scale3d(1.032, 1.032, 1);
+  }
+}
+.sar-camera-aura {
+  position: absolute;
+  inset: -10px;
+  border-radius: 48px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(20px) saturate(1.25);
+  -webkit-filter: blur(20px) saturate(1.25);
+  will-change: transform, opacity;
+  animation: sarAuraBreath 3.6s ease-in-out infinite;
+}
+.sar-camera-aura::before {
+  content: "";
+  position: absolute;
+  inset: -42%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(52, 211, 153, 0.78),
+    rgba(56, 189, 248, 0.72),
+    rgba(129, 140, 248, 0.58),
+    rgba(192, 132, 252, 0.48),
+    rgba(251, 191, 36, 0.42),
+    rgba(74, 222, 128, 0.76),
+    rgba(52, 211, 153, 0.78)
+  );
+  animation: sarAuraRotate 7.5s linear infinite;
+  will-change: transform;
+}
+.sar-camera-aura-rim {
+  position: absolute;
+  inset: -2px;
+  border-radius: 40px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  padding: 2px;
+  opacity: 0.92;
+  will-change: opacity;
+}
+.sar-camera-aura-rim::before {
+  content: "";
+  position: absolute;
+  inset: -50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(110, 231, 183, 0.95),
+    rgba(125, 211, 252, 0.92),
+    rgba(196, 181, 253, 0.8),
+    rgba(249, 168, 212, 0.7),
+    rgba(253, 230, 138, 0.72),
+    rgba(134, 239, 172, 0.95),
+    rgba(110, 231, 183, 0.95)
+  );
+  animation: sarAuraRotate 7.5s linear infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sar-camera-aura,
+  .sar-camera-aura::before,
+  .sar-camera-aura-rim::before {
+    animation: none !important;
+  }
+}
+
+
 
 

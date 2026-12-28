@@ -239,11 +239,38 @@ export function CalibracaoMaoPage() {
     }
     setCameraLive(false);
     video.srcObject = cameraStream;
-    const onPlaying = () => setCameraLive(true);
-    video.addEventListener("playing", onPlaying);
-    video.play().catch(() => {});
+
+    let disposed = false;
+    let readyPoll: number | null = null;
+    const markReady = () => {
+      if (disposed) return;
+      if (video.readyState >= 2 || video.videoWidth > 0) {
+        setCameraLive(true);
+        if (readyPoll !== null) {
+          window.clearInterval(readyPoll);
+          readyPoll = null;
+        }
+      }
+    };
+
+    video.addEventListener("loadeddata", markReady);
+    video.addEventListener("canplay", markReady);
+    video.addEventListener("playing", markReady);
+    video.addEventListener("resize", markReady);
+    readyPoll = window.setInterval(() => {
+      if (video.readyState >= 2 || video.videoWidth > 0) markReady();
+    }, 120);
+
+    video.play().then(markReady).catch(() => {});
+    markReady();
+
     return () => {
-      video.removeEventListener("playing", onPlaying);
+      disposed = true;
+      if (readyPoll !== null) window.clearInterval(readyPoll);
+      video.removeEventListener("loadeddata", markReady);
+      video.removeEventListener("canplay", markReady);
+      video.removeEventListener("playing", markReady);
+      video.removeEventListener("resize", markReady);
     };
   }, [step, cameraStream]);
 
