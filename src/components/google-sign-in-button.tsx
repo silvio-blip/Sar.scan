@@ -40,19 +40,22 @@ function GoogleIcon() {
  *  renderButton abria accounts.google.com no telemóvel). Se o
  *  prompt não aparecer/for cancelado, erro via onError, sem
  *  fallback. APK: seletor nativo Android (Credential Manager). */
-export function GoogleSignInButton({ iconOnly = false, label, onError }: {
+export function GoogleSignInButton({ iconOnly = false, label, onError, lastUsedLabel }: {
   iconOnly?: boolean; label: string; onError: (msg: string) => void;
+  lastUsedLabel?: string;
 }) {
+  const lastBadge = lastUsedLabel ? (
+    <span className="pointer-events-none absolute -top-2 right-3 z-10 rounded-full bg-[#aeff00] px-2 py-0.5 text-[10px] font-bold text-[#0e1600] shadow">
+      {lastUsedLabel}
+    </span>
+  ) : null;
   const [busy, setBusy] = useState(false);
   const [desktopReady, setDesktopReady] = useState(false);
   const desktopRef = useRef<HTMLDivElement>(null);
-  // Mobile: se o Google suprimir o prompt nativo (cooldown/sem sessão
-  // Google no browser), NÃO mostrar erro — trocar para o botão oficial
-  // popup, cujo toque abre o seletor de contas do browser.
-  const [mobilePopup, setMobilePopup] = useState(false);
-  const [mobilePopupReady, setMobilePopupReady] = useState(false);
-  const [mobilePopupFailed, setMobilePopupFailed] = useState(false);
-  const mobilePopupRef = useRef<HTMLDivElement>(null);
+  // Mobile: NUNCA botão oficial renderButton nem OAuth redirect —
+  // ambos abrem accounts.google.com fora do site (Zerox proibiu).
+  // Só prompt() FedCM/One Tap dentro da página; se suprimido,
+  // mensagem clara e novo toque tenta outra vez na página.
   const web = googleWebAvailable();
   // PC real (não tamanho de ecrã): popup Google sobre a página.
   // Android/iOS browser e APK: modal padrão atual, sem mudanças.
@@ -69,15 +72,6 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [desktop]);
 
-  useEffect(() => {
-    if (!mobilePopup || !mobilePopupRef.current) return;
-    let alive = true;
-    renderGoogleDesktopButton(mobilePopupRef.current, onError)
-      .then(() => { if (alive) setMobilePopupReady(true); })
-      .catch(() => { if (alive) setMobilePopupFailed(true); });
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mobilePopup]);
 
   // GIS carregado antes do clique, para o prompt() FedCM sair ainda
   // dentro do gesto. Falha aqui não mostra erro: o clique tenta de
@@ -87,9 +81,17 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
   }, [web]);
 
   if (desktop) {
+    // Pill NOSSA branca (sem foto/nome/email do utilizador): o botão
+    // oficial fica invisível por cima só para abrir o popup Google.
     return (
       <div className="relative flex h-[52px] w-full items-center justify-center">
-        <div ref={desktopRef} className={desktopReady ? "flex justify-center" : "hidden"} />
+        {lastBadge}
+        {desktopReady && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2.5 rounded-2xl bg-white text-[15px] font-semibold text-black">
+            <GoogleIcon />{label}
+          </div>
+        )}
+        <div ref={desktopRef} className={desktopReady ? "absolute inset-0 flex items-center justify-center opacity-0 [&_iframe]:!h-[52px] [&_iframe]:!w-full" : "hidden"} />
         {!desktopReady && (
           <button type="button" aria-label={label} disabled={busy}
             onClick={async () => {
@@ -106,30 +108,9 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
     );
   }
 
-  if (mobilePopup && web) {
-    return (
-      <div className="relative flex h-[52px] w-full items-center justify-center">
-        <div ref={mobilePopupRef} className={mobilePopupReady ? "flex justify-center" : "hidden"} />
-        {!mobilePopupReady && (
-          <button type="button" aria-label={label} disabled={busy}
-            onClick={async () => {
-              // Só se nem o botão popup carregar: seletor OAuth com
-              // escolha de conta, volta a /login. Nunca erro seco.
-              if (!mobilePopupFailed) return;
-              setBusy(true);
-              try { await signInGoogleDesktopFallback(); }
-              catch (e: any) { onError(e?.message || "Não foi possível entrar com o Google."); }
-              finally { setBusy(false); }
-            }}
-            className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60">
-            {busy || !mobilePopupFailed ? <Loader2 className="size-5 animate-spin" /> : (<><GoogleIcon />{label}</>)}
-          </button>
-        )}
-      </div>
-    );
-  }
-
   return (
+    <div className="relative w-full">
+      {lastBadge}
     <button type="button" aria-label={label} disabled={busy}
       onClick={async () => {
         setBusy(true);
@@ -137,15 +118,9 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
           if (web) await signInGoogleWebPrompt();
           else await signInWithProvider("google");
         } catch (e: any) {
-          const msg = String(e?.message || "");
-          // Mobile browser: prompt suprimido/não mostrado pelo Google
-          // não é erro para o utilizador — abre o seletor popup.
-          // Cancelamento explícito mantém a mensagem de cancelado.
-          if (web && !/cancelado/i.test(msg)) {
-            setMobilePopup(true);
-          } else {
-            onError(msg || "Não foi possível entrar com o Google.");
-          }
+          // Sem redirect mobile em caso nenhum: fica na página,
+          // mensagem clara, tocar outra vez repete o prompt in-page.
+          onError(String(e?.message || "") || "Não foi possível abrir o seletor de contas do Google nesta página. Tenta outra vez.");
         } finally {
           setBusy(false);
         }
@@ -160,5 +135,6 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
         </>
       )}
     </button>
+    </div>
   );
 }

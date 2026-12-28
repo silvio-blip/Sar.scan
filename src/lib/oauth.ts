@@ -1,5 +1,6 @@
 import { isNativeApp } from "./native-app";
 import { supabase } from "@/integrations/supabase/client";
+import { saveLastLoginMethod } from "./last-login";
 
 // Google ZERO redirect (Zerox 2026-12-26): nunca sair da página/app.
 // Web: pill NOSSA cujo clique chama GIS prompt() com FedCM
@@ -79,6 +80,7 @@ async function sha256Hex(text: string) {
 async function exchangeGoogleToken(token: string, nonce: string) {
   const { error } = await supabase.auth.signInWithIdToken({ provider: "google", token, nonce });
   if (error) throw error;
+  saveLastLoginMethod("google");
 }
 
 /** Pré-carrega o GIS ao montar a pill, para o clique chamar prompt()

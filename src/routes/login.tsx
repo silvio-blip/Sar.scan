@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
+import { getLastLoginMethod, saveLastLoginMethod } from "@/lib/last-login";
 import { Loader2, Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { motion, AnimatePresence } from "motion/react";
@@ -53,6 +54,7 @@ function LoginPage() {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [lastMethod] = useState(getLastLoginMethod);
   const submittingRef = useRef(false);
   const navigatedForRef = useRef<string | null>(null);
 
@@ -81,6 +83,7 @@ function LoginPage() {
         toast.error(error.message);
         throw error;
       }
+      saveLastLoginMethod("email");
       toast.success(t("auth.welcomeBack"));
       // Sem nav imediato: o efeito acima manda direto para o scanner.
     } finally {
@@ -198,7 +201,7 @@ function LoginPage() {
             transition={{ duration: 0.26, delay: 0.38, ease: [0.22, 1, 0.36, 1] }}
             className="w-full"
           >
-            <GoogleSignInButton label={t("auth.continueWithGoogle")} onError={(m) => toast.error(m)} />
+            <GoogleSignInButton label={t("auth.continueWithGoogle")} onError={(m) => toast.error(m)} lastUsedLabel={lastMethod === "google" ? t("auth.lastLogin") : undefined} />
           </motion.div>
 
           <motion.button
@@ -208,8 +211,11 @@ function LoginPage() {
             transition={{ duration: 0.24, delay: 0.45, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => setEmailOpen((v) => !v)}
             aria-expanded={emailOpen}
-            className="mt-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-5 py-2 text-sm font-semibold text-white/75 transition hover:border-[#aeff00]/45 hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
+            className="relative mt-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-5 py-2 text-sm font-semibold text-white/75 transition hover:border-[#aeff00]/45 hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
           >
+            {lastMethod === "email" && (
+              <span className="pointer-events-none absolute -top-2.5 right-2 rounded-full bg-[#aeff00] px-2 py-0.5 text-[10px] font-bold text-[#0e1600] shadow">{t("auth.lastLogin")}</span>
+            )}
             <Mail className="size-3.5 text-[#aeff00]" />
             <span>{t("auth.continueWithEmail")}</span>
           </motion.button>
