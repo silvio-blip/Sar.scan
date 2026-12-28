@@ -14,19 +14,6 @@ import {
 } from "lucide-react";
 import { isNativeApp } from "@/lib/native-app";
 import { LocalNotifications } from "@capacitor/local-notifications";
-
-// Na web o @capacitor/core também define window.Capacitor (plataforma
-// "web"), por isso `window.Capacitor !== undefined` era verdade no
-// navegador e chamava a implementação web do LocalNotifications, que
-// rebenta ("B.bind is not a function") nos métodos não implementados.
-// Só a plataforma nativa pode chamar o plugin.
-function isNativeApp(): boolean {
-  try {
-    return isNativeApp();
-  } catch {
-    return false;
-  }
-}
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { toast } from "@/lib/toast";

@@ -101,9 +101,10 @@ function LoginPage() {
       {/* Planeta na metade superior, a desvanecer para o preto do meio */}
       <motion.div
         aria-hidden="true"
-        initial={{ opacity: 0, scale: 1.08 }}
+        initial={{ opacity: 0, scale: 1.03 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.228, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+        style={{ willChange: "transform, opacity" }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]"
       >
         <PlanetBackground />
@@ -138,9 +139,9 @@ function LoginPage() {
                 key={i}
                 aria-hidden="true"
                 className="inline-block"
-                initial={{ opacity: 0, y: 14, rotate: -4, clipPath: "inset(0 100% 0 0)" }}
-                animate={{ opacity: 1, y: 0, rotate: 0, clipPath: "inset(0 0% 0 0)" }}
-                transition={{ duration: 0.22, delay: 0.03 + i * 0.04, ease: [0.22, 1, 0.36, 1] }}
+                initial={{ opacity: 0, y: 12, rotate: -3 }}
+                animate={{ opacity: 1, y: 0, rotate: 0 }}
+                transition={{ duration: 0.22, delay: 0.03 + i * 0.035, ease: [0.22, 1, 0.36, 1] }}
               >
                 {ch === " " ? "\u00A0" : ch}
               </motion.span>

@@ -15,6 +15,9 @@ export function setBiometricUnlock(enabled: boolean) {
   try {
     localStorage.setItem(BIOMETRIC_ASKED_KEY, "1");
     localStorage.setItem(BIOMETRIC_ENABLED_KEY, enabled ? "1" : "0");
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("sar-biometric-changed", { detail: enabled }));
+    }
   } catch { /* sem storage: não bloqueia a app */ }
 }
 
@@ -30,7 +33,7 @@ export function biometricReasonMessage(reason: string): string {
   if (reason.startsWith("plugin-"))
     return "A parte nativa da digital não está registada nesta instalação. Recompila e instala a app outra vez com o script atual.";
   if (reason === "timeout" || reason === "timeout-nativo")
-    return "O pedido da digital não respondeu em 12 segundos. Toca outra vez; se repetir, recompila e instala a app.";
+    return "O pedido da digital não respondeu em 40 segundos. Toca outra vez; se repetir, recompila e instala a app.";
   if (reason.startsWith("canAuthenticate=")) {
     const code = reason.split("=")[1];
     // 11 = sem digital/rosto registado; 12 = sem hardware; 1 = indisponível
@@ -76,15 +79,36 @@ export function useBiometricUnlockToggle() {
 
   useEffect(() => {
     if (!native) { setAvailable(false); return; }
-    void (async () => {
+    let alive = true;
+    const refreshCaps = async () => {
       try {
         const { getNativeDeviceCapabilities } = await import("./device-sync");
         const caps = await getNativeDeviceCapabilities();
+        if (!alive) return;
         // null = não deu para confirmar: NÃO bloqueia o interruptor,
         // tocar tenta o prompt na mesma e mostra a razão exata.
         setAvailable(caps ? caps.biometricAvailable === true : null);
-      } catch { setAvailable(null); }
-    })();
+      } catch {
+        if (alive) setAvailable(null);
+      }
+    };
+    const onChanged = (e: Event) => {
+      const next = (e as CustomEvent<boolean>).detail;
+      setOn(typeof next === "boolean" ? next : biometricUnlockEnabled());
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshCaps();
+    };
+    void refreshCaps();
+    window.addEventListener("sar-biometric-changed", onChanged);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      alive = false;
+      window.removeEventListener("sar-biometric-changed", onChanged);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [native]);
 
   const toggle = useCallback(async () => {

@@ -64,7 +64,7 @@ export function WaterTracker({ currentMl, targetMl, onAdd }: WaterTrackerProps) 
       <div className="flex items-center gap-4 w-full px-4">
         <button
           onClick={() => onAdd(-currentIncrement)}
-          className="text-muted-foreground/40 hover:text-foreground active:scale-75 transition-all p-1"
+          className="text-muted-foreground/40 hover:text-foreground active:scale-75 transition-[transform,color] p-1"
         >
           <Minus className="size-5" strokeWidth={4} />
         </button>
@@ -77,7 +77,7 @@ export function WaterTracker({ currentMl, targetMl, onAdd }: WaterTrackerProps) 
             ) => (
               <div
                 key={i}
-                className={`h-full w-2 rounded-full transition-all duration-700 ${
+                className={`h-full w-2 rounded-full transition-[background-color,box-shadow] duration-700 ${
                   i < currentSegments
                     ? "bg-water shadow-[0_2px_8px_var(--color-water-soft)]"
                     : "bg-secondary"
@@ -89,7 +89,7 @@ export function WaterTracker({ currentMl, targetMl, onAdd }: WaterTrackerProps) 
 
         <button
           onClick={() => onAdd(currentIncrement)}
-          className="text-muted-foreground/40 hover:text-foreground active:scale-75 transition-all p-1"
+          className="text-muted-foreground/40 hover:text-foreground active:scale-75 transition-[transform,color] p-1"
         >
           <Plus className="size-5" strokeWidth={4} />
         </button>

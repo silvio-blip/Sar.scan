@@ -101,8 +101,8 @@ function ForgotPage() {
                 key={i}
                 aria-hidden="true"
                 className="inline-block"
-                initial={{ opacity: 0, y: 14, rotate: -4, clipPath: "inset(0 100% 0 0)" }}
-                animate={{ opacity: 1, y: 0, rotate: 0, clipPath: "inset(0 0% 0 0)" }}
+                initial={{ opacity: 0, y: 12, rotate: -3 }}
+                animate={{ opacity: 1, y: 0, rotate: 0 }}
                 transition={{ duration: 0.22, delay: 0.03 + i * 0.04, ease: EASE }}
               >
                 {ch === " " ? "\u00A0" : ch}

@@ -2441,7 +2441,7 @@ function ToggleRow({
         className={`relative h-8 w-[52px] shrink-0 rounded-full transition-colors ${value ? "bg-[#16a34a]" : "bg-black/20"}`}
       >
         <span
-          className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${value ? "left-[24px]" : "left-1"}`}
+          className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform duration-200 ease-out ${value ? "translate-x-5" : "translate-x-0"}`}
         />
       </span>
     </button>

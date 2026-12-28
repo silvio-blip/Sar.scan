@@ -23,8 +23,8 @@ export function SarLogoMark({ className = "size-10" }: { className?: string }) {
   return (
     <svg viewBox="0 0 100 100" className={className} role="img" aria-label="Sar Scan">
       <style>{`
-        .sar-logo-piece-top { animation: sar-logo-from-top 0.55s cubic-bezier(0.32, 0.72, 0, 1) both; }
-        .sar-logo-piece-bottom { animation: sar-logo-from-bottom 0.55s cubic-bezier(0.32, 0.72, 0, 1) both; }
+        .sar-logo-piece-top { animation: sar-logo-from-top 0.55s cubic-bezier(0.32, 0.72, 0, 1) both; will-change: transform, opacity; }
+        .sar-logo-piece-bottom { animation: sar-logo-from-bottom 0.55s cubic-bezier(0.32, 0.72, 0, 1) both; will-change: transform, opacity; }
         @keyframes sar-logo-from-top {
           0% { transform: translateY(-16px); opacity: 0; }
           70% { transform: translateY(1.5px); opacity: 1; }

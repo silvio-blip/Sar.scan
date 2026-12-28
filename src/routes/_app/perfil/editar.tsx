@@ -241,7 +241,7 @@ function EditarPerfil() {
           onClick={() => setPublicProfile((v) => !v)}
           className={`relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-40 ${publicProfile ? "bg-[#22c55e]" : "bg-black/15"}`}
         >
-          <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${publicProfile ? "left-7" : "left-1"}`} />
+          <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform duration-200 ease-out ${publicProfile ? "translate-x-6" : "translate-x-0"}`} />
         </button>
       </div>
 
@@ -268,9 +268,9 @@ function EditarPerfil() {
           aria-label="Desbloquear com biometria"
           disabled={biometric.busy}
           onClick={() => void biometric.toggle()}
-          className={`relative h-8 w-14 shrink-0 rounded-full transition-colors ${biometric.busy ? "opacity-40" : ""} ${biometric.on ? "bg-[#22c55e]" : "bg-black/15"}`}
+          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors active:opacity-80 ${biometric.busy ? "opacity-40" : ""} ${biometric.on ? "bg-[#22c55e]" : "bg-black/15"}`}
         >
-          <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${biometric.on ? "left-7" : "left-1"}`} />
+          <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform duration-200 ease-out ${biometric.on ? "translate-x-6" : "translate-x-0"}`} />
         </button>
       </div>
 

@@ -143,7 +143,7 @@ export function ScannerPage() {
     const onScroll = () => {
       lastScrollAt = performance.now();
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
 
     const tick = async () => {
       if (!active || busy || document.hidden || !videoRef.current) return;
@@ -167,7 +167,7 @@ export function ScannerPage() {
     return () => {
       active = false;
       window.clearInterval(timer);
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll, { capture: true });
     };
   }, [streamOn, isCameraVisible, scanning, detected, picked]);
 

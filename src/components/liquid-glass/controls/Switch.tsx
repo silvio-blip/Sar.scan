@@ -60,8 +60,14 @@ export function Switch({
   const [on, setOnState] = useState(checked)
   useEffect(() => setOnState(checked), [checked])
   const setOn = (next: boolean) => {
-    setOnState(next)
-    onChange?.(next)
+    if (onChange) {
+      onChange(next)
+      // Se o pai recusar a mudança (ex.: digital cancelada), o knob volta
+      // suavemente para `checked` em vez de ficar visualmente preso em ON.
+      setOnState(checked)
+    } else {
+      setOnState(next)
+    }
   }
 
   const unit = heights[size] / TRACK.h

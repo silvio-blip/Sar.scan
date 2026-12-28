@@ -322,21 +322,64 @@ function SyncSheet({
     }
   };
 
-  // Entrar em Escanear = câmara aberta em tempo real, sem tocar em nada.
+  // Entrar em Escanear = câmara aberta em tempo real + leitor NFC nativo
+  // ativo no APK (antes o ciclo de fundo parava ao abrir a folha e nada
+  // lia NFC dentro de "Escanear QR").
   useEffect(() => {
-    if (mode === "receive" && !state) void scanQr();
+    if (mode === "receive" && !state) {
+      void scanQr();
+      if (isNativeApp()) {
+        let alive = true;
+        let removePayload: (() => void) | null = null;
+        void onNfcPayloadNative((pl) => {
+          if (!alive) return;
+          nfcTouchFeedback();
+          stopScan();
+          start("receive", pl);
+        }).then((off) => {
+          if (alive) removePayload = off;
+          else off();
+        });
+        void nfcReaderNative(true);
+        return () => {
+          alive = false;
+          removePayload?.();
+          void nfcReaderNative(false);
+        };
+      }
+    }
     if (mode !== "receive") stopScan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, state]);
 
   const tryNfc = async () => {
-    // App instalada: NFC nativo já está armado/à escuta sozinho.
+    // App instalada: arma HCE (send) ou ativa leitor (receive) diretamente.
     if (isNativeApp()) {
-      setNfcMsg(
-        mode === "send"
-          ? "NFC ativo neste telemóvel: aproxima o outro (com a app instalada, em qualquer aba da Comunidade) e ele liga sozinho. Se o outro estiver no navegador, lê este QR ou escreve o código."
-          : "Aproxima este telemóvel do que está a mostrar o QR (app instalada) — liga sozinho, sem tocar em mais nada.",
-      );
+      const caps = await getNativeDeviceCapabilities();
+      if (caps?.nfcPresent === false) {
+        setNfcMsg("Este telemóvel não tem NFC. Lê o QR com a câmara ou escreve o código.");
+        return;
+      }
+      if (caps?.nfcEnabled === false) {
+        setNfcMsg("NFC desligado neste telemóvel. Ativa-o nas definições e toca outra vez.");
+        void openNfcSettingsNative();
+        return;
+      }
+      if (mode === "send" && state?.phase === "waiting") {
+        const armed = await nfcArmNative(state.payload);
+        setNfcMsg(
+          armed
+            ? "NFC ativo neste telemóvel: aproxima o outro (com a app instalada) e ele liga sozinho. Se o outro estiver no navegador, lê este QR ou escreve o código."
+            : "Não consegui ativar o envio NFC agora. Lê este QR ou escreve o código.",
+        );
+      } else {
+        const listening = await nfcReaderNative(true);
+        setNfcMsg(
+          listening
+            ? "Leitor NFC ativo: aproxima este telemóvel do que está a mostrar o QR (app instalada) — liga sozinho."
+            : "Não consegui ligar o leitor NFC agora. Verifica o NFC nas definições ou usa o QR.",
+        );
+      }
       return;
     }
     // Navegador a mostrar o QR: o browser NÃO emite NFC para outro
@@ -651,7 +694,9 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
     // disparam ao voltar, e o aviso nunca aparecia. Verificar a cada
     // 1,5s enquanto estiver na Comunidade: aviso aparece/desaparece
     // conforme o NFC liga/desliga, sem sair e reentrar.
-    const poll = setInterval(check, 1500);
+    const poll = setInterval(() => {
+      if (!document.hidden) check();
+    }, 1500);
     const onVisible = () => { if (document.visibilityState === "visible") check(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", check);
@@ -697,12 +742,21 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     void (async () => {
       // Sessão de fundo a emitir (mesma conta liga e abre na permissão).
+      let retryCount = 0;
+      let retryTimer: ReturnType<typeof setTimeout> | null = null;
       const startBg = () => {
+        if (!alive) return;
+        if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
         bgSync?.destroy();
         bgPayload = "";
         bgSync = new DeviceSync(myId, "send", (st) => {
-          if (st.phase === "waiting") bgPayload = st.payload;
-          if (st.phase === "confirm" && alive && !openRef.current && bgSync) {
+          if (st.phase === "waiting") {
+            retryCount = 0;
+            bgPayload = st.payload;
+          } else if (st.phase === "error" && alive && !openRef.current && retryCount < 5) {
+            retryCount++;
+            retryTimer = setTimeout(() => { if (alive && !openRef.current) startBg(); }, 5000);
+          } else if (st.phase === "confirm" && alive && !openRef.current && bgSync) {
             nfcTouchFeedback();
             setPayload(undefined);
             setAdopt({ sync: bgSync, state: st });
@@ -713,20 +767,24 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
       };
       if (isNativeApp()) {
         startBg();
-        await wait(300 + Math.random() * 900); // fase aleatória
+        await wait(400 + Math.random() * 900); // fase aleatória
         while (alive) {
-          if (openRef.current) { await wait(800); if (!openRef.current && alive) startBg(); continue; }
-          // Emitir (HCE) e ler em ciclo com durações ALEATÓRIAS:
-          // períodos iguais nos dois telemóveis podiam ficar em fase
-          // (os dois a ler / os dois a emitir ao mesmo tempo) para
-          // sempre e aproximar nunca reconhecia.
+          if (openRef.current) {
+            await wait(800);
+            if (!openRef.current && alive) startBg();
+            continue;
+          }
+          // Janelas maiores (1,6s–2,8s) para não cortar o handshake IsoDep
+          // (timeout de 1,5s) a meio da aproximação entre os dois telemóveis.
           if (bgPayload) await nfcArmNative(bgPayload);
-          await wait(550 + Math.random() * 850);
+          await wait(1600 + Math.random() * 1200);
           if (!alive || openRef.current) continue;
           await nfcReaderNative(true);
-          await wait(550 + Math.random() * 850);
+          await wait(1600 + Math.random() * 1200);
+          if (!alive || openRef.current) continue;
           await nfcReaderNative(false);
         }
+        if (retryTimer) clearTimeout(retryTimer);
       } else if (nfcAvailable()) {
         void nfcRead(onNfcPayload).catch(() => undefined);
       }

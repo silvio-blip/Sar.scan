@@ -8,9 +8,9 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fingerprint, ShieldCheck } from "lucide-react";
 import {
+  biometricReasonMessage,
   biometricUnlockAsked,
   biometricUnlockEnabled,
-  confirmBiometricUnlock,
   setBiometricUnlock,
 } from "@/lib/biometric-unlock";
 
@@ -20,52 +20,72 @@ export function BiometricLock() {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const startedRef = useRef(false);
+  const promptingRef = useRef(false);
+
+  const askDetailed = async () => {
+    promptingRef.current = true;
+    try {
+      const { confirmWithDeviceCredentialDetailed } = await import("@/lib/device-sync");
+      return await confirmWithDeviceCredentialDetailed("Desbloquear Sar Scan");
+    } finally {
+      setTimeout(() => { promptingRef.current = false; }, 500);
+    }
+  };
 
   const unlock = async () => {
     if (busy) return;
     setBusy(true);
-    const ok = await confirmBiometricUnlock();
+    const r = await askDetailed();
     setBusy(false);
-    if (ok) { setLocked(false); setMsg(null); }
-    else setMsg("Não confirmado — toca para tentar outra vez.");
+    if (r.ok === true) { setLocked(false); setMsg(null); }
+    else setMsg(biometricReasonMessage(r.reason));
   };
 
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
-    void (async () => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const run = async () => {
       const { isNativeApp, getNativeDeviceCapabilities } = await import("@/lib/device-sync");
-      if (!isNativeApp()) return;
-      const caps = await getNativeDeviceCapabilities();
-      // Sem biometria/PIN utilizável: não perguntar nem bloquear.
-      // Não marca como perguntado — se um dia ativar, pergunta então.
-      if (!caps?.biometricAvailable) return;
+      if (!isNativeApp() || !alive) return;
+      let caps = null;
+      for (let attempt = 0; attempt < 3 && alive; attempt++) {
+        caps = await getNativeDeviceCapabilities();
+        if (caps !== null) break;
+        await new Promise((r) => setTimeout(r, 800));
+      }
+      if (!alive || !caps?.biometricAvailable) return;
       if (biometricUnlockEnabled()) {
         setLocked(true);
-        // Prompt nativo logo ao abrir.
         setBusy(true);
-        const ok = await confirmBiometricUnlock();
+        const r = await askDetailed();
+        if (!alive) return;
         setBusy(false);
-        if (ok) setLocked(false);
-        else setMsg("Confirma com a tua digital ou PIN para entrar.");
+        if (r.ok === true) setLocked(false);
+        else setMsg(biometricReasonMessage(r.reason));
       } else if (!biometricUnlockAsked()) {
-        setTimeout(() => setAsk(true), 700);
+        timer = setTimeout(() => { if (alive) setAsk(true); }, 700);
       }
-    })();
+    };
+    void run();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const accept = async () => {
     if (busy) return;
     setBusy(true);
-    // Confirmar já uma vez: só liga se o prompt funcionar neste telemóvel.
-    const ok = await confirmBiometricUnlock();
+    const r = await askDetailed();
     setBusy(false);
-    if (ok) {
+    if (r.ok === true) {
       setBiometricUnlock(true);
       setAsk(false);
     } else {
-      setMsg("Não confirmado — tenta outra vez ou toca em Agora não.");
+      setMsg(biometricReasonMessage(r.reason));
     }
   };
   const decline = () => {

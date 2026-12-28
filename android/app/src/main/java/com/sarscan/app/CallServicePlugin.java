@@ -88,39 +88,81 @@ public class CallServicePlugin extends Plugin {
 
   // ---- Sincronizar dispositivos: digital/palavra-passe + NFC ----
   private PluginCall authCall;
+  private java.util.concurrent.atomic.AtomicBoolean authDone;
   /** Confirmação do sistema: BiometricPrompt nativo (digital ou
-   * palavra-passe/PIN do telemóvel). O intent do Keyguard não aparecia
-   * em alguns Samsung (ficava "A pedir a tua digital..." para sempre);
-   * o BiometricPrompt é o modal certo e devolve sempre resultado. */
+   * palavra-passe/PIN do telemóvel). Em Android < 11 (API < 30), a
+   * combinação BIOMETRIC_WEAK | DEVICE_CREDENTIAL falha no biometric:1.1.0,
+   * por isso usa fallback automático para o ecrã de bloqueio do sistema. */
   private androidx.biometric.BiometricPrompt activePrompt;
+  private int checkBiometricCanAuthenticate(Context ctx) {
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      return androidx.biometric.BiometricManager.from(ctx).canAuthenticate(
+        androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+        | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+    }
+    return androidx.biometric.BiometricManager.from(ctx).canAuthenticate(
+      androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK);
+  }
+  private void launchKeyguardFallback(
+      android.app.Activity activity,
+      PluginCall call,
+      java.util.function.BiConsumer<Boolean, String> finish,
+      String title) {
+    try {
+      android.app.KeyguardManager km = (android.app.KeyguardManager)
+        getContext().getSystemService(Context.KEYGUARD_SERVICE);
+      Intent i = km != null && km.isDeviceSecure()
+        ? km.createConfirmDeviceCredentialIntent(
+            title,
+            "Confirma com a tua impressão digital ou palavra-passe") : null;
+      if (i == null) { finish.accept(false, "sem-bloqueio-ecra"); return; }
+      authCall = call;
+      activity.startActivityForResult(i, 7711);
+    } catch (Throwable e2) {
+      finish.accept(false, "excecao:" + e2);
+    }
+  }
   @PluginMethod public void authenticate(PluginCall call) {
     android.app.Activity activity = getActivity();
-    if (activity == null) { JSObject r = new JSObject(); r.put("ok", false); r.put("reason", "sem-atividade"); call.resolve(r); return; }
+    if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+      JSObject r = new JSObject(); r.put("ok", false); r.put("reason", "sem-atividade"); call.resolve(r); return;
+    }
+    String title = call.getString("title", "Sincronizar dispositivos");
+    String subtitle = call.getString("subtitle", "Confirma com a tua impressão digital ou palavra-passe");
     // Resolve EXATAMENTE uma vez, sempre: sucesso, erro, exceção ou
     // timeout nativo de 45s. Nunca preso em "A pedir a tua digital...".
     java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
+    authDone = done;
     // reason: razão EXATA devolvida ao JS — nunca falhar em silêncio.
     java.util.function.BiConsumer<Boolean, String> finish = (ok, reason) -> {
       if (done.compareAndSet(false, true)) {
+        if (authCall == call) authCall = null;
         JSObject r = new JSObject(); r.put("ok", ok); r.put("reason", reason); call.resolve(r);
       }
     };
     activity.runOnUiThread(() -> {
+      new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+        if (!done.get()) {
+          if (activePrompt != null) { try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {} }
+          finish.accept(false, "timeout-nativo");
+        }
+      }, 45000);
       try {
-        int can = androidx.biometric.BiometricManager.from(activity).canAuthenticate(
-          androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
-          | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+        android.app.KeyguardManager km = (android.app.KeyguardManager)
+          getContext().getSystemService(Context.KEYGUARD_SERVICE);
+        boolean deviceSecure = km != null && km.isDeviceSecure();
+        int can = checkBiometricCanAuthenticate(activity);
         if (can != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
-          android.util.Log.w("SarScan", "canAuthenticate=" + can);
+          android.util.Log.w("SarScan", "canAuthenticate=" + can + " secure=" + deviceSecure);
+          // Fallback: se o telemóvel tem PIN/padrão/palavra-passe ativo,
+          // abre o ecrã nativo do Keyguard em vez de recusar logo.
+          if (deviceSecure) {
+            launchKeyguardFallback(activity, call, finish, title);
+            return;
+          }
           finish.accept(false, "canAuthenticate=" + can); return;
         }
         if (activePrompt != null) { try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {} }
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-          if (!done.get()) {
-            if (activePrompt != null) { try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {} }
-            finish.accept(false, "timeout-nativo");
-          }
-        }, 45000);
         androidx.biometric.BiometricPrompt prompt = new androidx.biometric.BiometricPrompt(
           (androidx.fragment.app.FragmentActivity) activity,
           androidx.core.content.ContextCompat.getMainExecutor(activity),
@@ -134,52 +176,49 @@ public class CallServicePlugin extends Plugin {
               finish.accept(false, "prompt-erro=" + code + ": " + msg);
             }
           });
-        androidx.biometric.BiometricPrompt.PromptInfo info =
+        androidx.biometric.BiometricPrompt.PromptInfo.Builder builder =
           new androidx.biometric.BiometricPrompt.PromptInfo.Builder()
-            .setTitle(call.getString("title", "Sincronizar dispositivos"))
-            .setSubtitle(call.getString("subtitle", "Confirma com a tua impressão digital ou palavra-passe"))
-            .setAllowedAuthenticators(
-              androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
-              | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-            .build();
+            .setTitle(title)
+            .setSubtitle(subtitle);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+          builder.setAllowedAuthenticators(
+            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+            | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+        } else {
+          // API < 30: setDeviceCredentialAllowed evita Unsupported/IllegalArgumentException
+          // no biometric:1.1.0 e mantém fallback para PIN/palavra-passe.
+          builder.setDeviceCredentialAllowed(true);
+        }
+        androidx.biometric.BiometricPrompt.PromptInfo info = builder.build();
         activePrompt = prompt;
-        // Só mostrar com a janela focada/resumed: authenticate() durante
-        // a transição da folha ou com painel rápido por cima pode nunca
-        // aparecer e a promise ficar pendurada. post() na decorView
-        // corre quando a janela está pronta a desenhar.
         activity.getWindow().getDecorView().post(() -> {
           if (done.get()) return;
+          if (activity.isFinishing() || activity.isDestroyed()) {
+            finish.accept(false, "sem-atividade"); return;
+          }
           try { prompt.authenticate(info); }
           catch (Throwable e) {
             android.util.Log.w("SarScan", "BiometricPrompt falhou: " + e);
-            finish.accept(false, "excecao:" + e);
+            if (deviceSecure) launchKeyguardFallback(activity, call, finish, title);
+            else finish.accept(false, "excecao:" + e);
           }
         });
       } catch (Throwable e) {
-        // Fallback: intent do Keyguard (dispositivo sem biometria).
-        try {
-          android.app.KeyguardManager km = (android.app.KeyguardManager)
-            getContext().getSystemService(Context.KEYGUARD_SERVICE);
-          Intent i = km != null && km.isDeviceSecure()
-            ? km.createConfirmDeviceCredentialIntent(
-                call.getString("title", "Sincronizar dispositivos"),
-                "Confirma com a tua impressão digital ou palavra-passe") : null;
-          if (i == null) { finish.accept(false, "sem-bloqueio-ecra"); return; }
-          authCall = call;
-          activity.startActivityForResult(i, 7711);
-        } catch (Throwable e2) {
-          finish.accept(false, "excecao:" + e2);
-        }
+        android.util.Log.w("SarScan", "authenticate fallback: " + e);
+        launchKeyguardFallback(activity, call, finish, title);
       }
     });
   }
   @Override protected void handleOnActivityResult(int requestCode, int resultCode, Intent data) {
     super.handleOnActivityResult(requestCode, resultCode, data);
     if (requestCode == 7711 && authCall != null) {
+      PluginCall c = authCall;
+      authCall = null;
+      if (authDone != null && !authDone.compareAndSet(false, true)) return;
       JSObject r = new JSObject();
       r.put("ok", resultCode == android.app.Activity.RESULT_OK);
       r.put("reason", resultCode == android.app.Activity.RESULT_OK ? "ok" : "prompt-erro=10: cancelado");
-      authCall.resolve(r); authCall = null;
+      c.resolve(r);
     }
   }
   /** Estado real NFC/biometria. São permissões NORMAIS no Android:
@@ -200,14 +239,24 @@ public class CallServicePlugin extends Plugin {
     }
     boolean biometric = false;
     int biometricStatus = -1;
+    String biometricError = null;
     try {
-      biometricStatus = androidx.biometric.BiometricManager.from(getContext()).canAuthenticate(
-        androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
-        | androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+      biometricStatus = checkBiometricCanAuthenticate(getContext());
       biometric = biometricStatus == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS;
-    } catch (Throwable ignored) {}
+    } catch (Throwable e) {
+      biometricError = e.toString();
+      android.util.Log.w("SarScan", "deviceCapabilities biometric erro: " + e);
+    }
+    if (!biometric) {
+      try {
+        android.app.KeyguardManager km = (android.app.KeyguardManager)
+          getContext().getSystemService(Context.KEYGUARD_SERVICE);
+        if (km != null && km.isDeviceSecure()) biometric = true;
+      } catch (Throwable ignored) {}
+    }
     r.put("biometricAvailable", biometric);
     r.put("biometricStatus", biometricStatus);
+    if (biometricError != null) r.put("biometricError", biometricError);
     call.resolve(r);
   }
   /** Abre as definições NFC do Android para o utilizador ligar. */
@@ -263,15 +312,18 @@ public class CallServicePlugin extends Plugin {
   }
   private PluginCall nfcCall;
   private void disableReaderSafe() {
-    // Desligar sem ter ligado: "Reader mode Binder was never registered"
-    // (log do dispositivo 27/12 22:59) — só desligar se estiver ligado.
-    if (!readerEnabled) return;
-    readerEnabled = false;
-    try {
-      android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
-      android.app.Activity activity = getActivity();
-      if (adapter != null && activity != null) adapter.disableReaderMode(activity);
-    } catch (Exception ignored) {}
+    android.app.Activity activity = getActivity();
+    if (activity == null) { readerEnabled = false; return; }
+    activity.runOnUiThread(() -> {
+      if (!readerEnabled) return;
+      readerEnabled = false;
+      try {
+        android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
+        if (adapter != null) adapter.disableReaderMode(activity);
+      } catch (Exception e) {
+        android.util.Log.w("SarScan", "disableReaderMode falhou: " + e);
+      }
+    });
   }
   /** Leitor NFC ativo (qualquer aba da Comunidade): resolve com o código
    * do outro dispositivo ao aproximar. */
@@ -279,8 +331,10 @@ public class CallServicePlugin extends Plugin {
     android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
     android.app.Activity activity = getActivity();
     if (adapter == null || !adapter.isEnabled() || activity == null) { call.reject("NFC indisponível"); return; }
+    if (nfcCall != null) { try { nfcCall.reject("substituido"); } catch (Exception ignored) {} }
     nfcCall = call;
     readerWanted = true;
+    setPreferredNfc(false);
     enableReader(adapter, activity);
   }
   /** Liga/desliga SÓ o leitor (sem apagar o payload HCE): permite
@@ -288,40 +342,62 @@ public class CallServicePlugin extends Plugin {
    * reconhecerem ao aproximar, sem ninguém abrir modal nenhum. */
   @PluginMethod public void nfcReader(PluginCall call) {
     boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
-    if (!on) { readerWanted = false; disableReaderSafe(); setPreferredNfc(true); call.resolve(); return; }
+    if (!on) {
+      readerWanted = false;
+      disableReaderSafe();
+      if (SarNfcService.payload != null) setPreferredNfc(true);
+      call.resolve();
+      return;
+    }
     android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
     android.app.Activity activity = getActivity();
     if (adapter == null || !adapter.isEnabled() || activity == null) { call.reject("NFC indisponível"); return; }
     readerWanted = true;
+    setPreferredNfc(false);
     enableReader(adapter, activity);
     call.resolve();
   }
   private void enableReader(android.nfc.NfcAdapter adapter, android.app.Activity activity) {
-    activity.runOnUiThread(() -> { readerEnabled = true; adapter.enableReaderMode(activity, tag -> {
+    activity.runOnUiThread(() -> {
+      if (!readerWanted || activity.isFinishing() || activity.isDestroyed()) return;
       try {
-        android.nfc.tech.IsoDep iso = android.nfc.tech.IsoDep.get(tag);
-        if (iso == null) return;
-        iso.connect();
-        iso.setTimeout(1500);
-        byte[] aid = {(byte)0xF0,0x53,0x41,0x52,0x53,0x59,0x4E,0x43};
-        byte[] select = new byte[6 + aid.length];
-        select[1] = (byte)0xA4; select[2] = 0x04; select[4] = (byte)aid.length;
-        System.arraycopy(aid, 0, select, 5, aid.length);
-        byte[] resp = iso.transceive(select);
-        iso.close();
-        if (resp != null && resp.length > 2) {
-          String payload = new String(resp, 0, resp.length - 2, java.nio.charset.StandardCharsets.UTF_8);
-          JSObject data = new JSObject(); data.put("payload", payload);
-          notifyListeners("nfcPayload", data);
-          if (nfcCall != null) {
-            JSObject r = new JSObject(); r.put("payload", payload);
-            PluginCall c = nfcCall; nfcCall = null; c.resolve(r);
+        readerEnabled = true;
+        adapter.enableReaderMode(activity, tag -> {
+          android.nfc.tech.IsoDep iso = null;
+          try {
+            iso = android.nfc.tech.IsoDep.get(tag);
+            if (iso == null) return;
+            iso.connect();
+            iso.setTimeout(1500);
+            byte[] aid = {(byte)0xF0,0x53,0x41,0x52,0x53,0x59,0x4E,0x43};
+            byte[] select = new byte[6 + aid.length];
+            select[1] = (byte)0xA4; select[2] = 0x04; select[4] = (byte)aid.length;
+            System.arraycopy(aid, 0, select, 5, aid.length);
+            byte[] resp = iso.transceive(select);
+            if (resp != null && resp.length > 2
+                && (resp[resp.length - 2] & 0xFF) == 0x90
+                && (resp[resp.length - 1] & 0xFF) == 0x00) {
+              String payload = new String(resp, 0, resp.length - 2, java.nio.charset.StandardCharsets.UTF_8);
+              JSObject data = new JSObject(); data.put("payload", payload);
+              notifyListeners("nfcPayload", data);
+              if (nfcCall != null) {
+                JSObject r = new JSObject(); r.put("payload", payload);
+                PluginCall c = nfcCall; nfcCall = null; c.resolve(r);
+              }
+            }
+          } catch (Exception e) {
+            android.util.Log.w("SarScan", "NFC IsoDep erro: " + e);
+          } finally {
+            if (iso != null) { try { iso.close(); } catch (Exception ignored) {} }
           }
-        }
-      } catch (Exception ignored) {}
-    }, android.nfc.NfcAdapter.FLAG_READER_NFC_A | android.nfc.NfcAdapter.FLAG_READER_NFC_B
-        | android.nfc.NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
-        | android.nfc.NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS, null); });
+        }, android.nfc.NfcAdapter.FLAG_READER_NFC_A | android.nfc.NfcAdapter.FLAG_READER_NFC_B
+            | android.nfc.NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
+            | android.nfc.NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS, null);
+      } catch (Exception e) {
+        readerEnabled = false;
+        android.util.Log.w("SarScan", "enableReaderMode falhou: " + e);
+      }
+    });
   }
   @PluginMethod public void nfcStop(PluginCall call) {
     SarNfcService.payload = null;

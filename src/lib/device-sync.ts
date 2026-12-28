@@ -408,6 +408,7 @@ export type NativeDeviceCapabilities = {
   nfcEnabled?: boolean;
   biometricAvailable?: boolean;
   biometricStatus?: number;
+  biometricError?: string;
 };
 export async function getNativeDeviceCapabilities(): Promise<NativeDeviceCapabilities | null> {
   const n = await nativeSync();
@@ -441,10 +442,11 @@ export async function confirmWithDeviceCredentialDetailed(
   }
   if (!n.authenticate) return { ok: false, reason: "plugin-sem-authenticate" };
   try {
-    // Teto de 12s: nunca ficar "A pedir a tua digital..." preso.
+    // Teto de 40s (alinhado ao nativo de 45s): evita cortar o prompt
+    // enquanto o utilizador ainda digita o PIN ou toca no sensor.
     const r = await Promise.race([
       n.authenticate({ title }),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 12_000)),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 40_000)),
     ]);
     if (r.ok) return { ok: true, reason: "ok" };
     return { ok: false, reason: r.reason ?? "recusado" };
