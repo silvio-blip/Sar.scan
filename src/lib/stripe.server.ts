@@ -46,6 +46,13 @@ async function loadKeys() {
   const validPublishableKey = /^pk_(live|test)_/.test(publishableKey.trim())
     ? publishableKey.trim()
     : "";
+  // Modo teste/live tem de coincidir nas duas chaves, senão a Stripe
+  // rejeita a confirmação no browser.
+  const secretMode = secret.startsWith("sk_live_") ? "live" : secret.startsWith("sk_test_") ? "test" : "";
+  const pubMode = validPublishableKey.startsWith("pk_live_") ? "live" : validPublishableKey.startsWith("pk_test_") ? "test" : "";
+  if (secretMode && pubMode && secretMode !== pubMode) {
+    throw new Error("Chaves Stripe em modos diferentes (teste/live) na BD privada. Corrige para as duas no mesmo modo.");
+  }
   return { secret, webhookSecret, publishableKey: validPublishableKey };
 }
 
@@ -248,6 +255,9 @@ export async function createStripePaymentIntentInternal(data: {
     );
   }
   const customerId = await ensureCustomer(stripe, user);
+  // Garante preço ÚNICO (one-time) do pack na Stripe: se o registado
+  // for recorrente antigo, cria preço único novo e atualiza a BD.
+  await ensureOneTimePrice(stripe, pack.id);
   const method = (PAY_METHODS as readonly string[]).includes(data.method || "")
     ? (data.method as string) : "card";
   const savable = method === "card" || method === "sepa_debit";

@@ -85,28 +85,85 @@ const COUNTRIES = COUNTRY_CODES.map((code) => [code, regionNames?.of(code) || co
 function countryName(code: string) { return COUNTRIES.find(([c]) => c === code)?.[1] || regionNames?.of(code) || code; }
 
 
-function MethodIcon({ m }: { m: MethodId }) {
-  const badge = "flex h-7 min-w-9 items-center justify-center rounded-[8px] px-1.5 text-[10px] font-extrabold leading-none";
+// Logo oficial de cada provedor a ocupar o card inteiro: o utilizador
+// identifica só a olhar, sem nome/hint por baixo.
+function MbMark({ color, word, wordSize }: { color: string; word: string; wordSize: number }) {
+  // MB a negrito entre os dois brackets (vermelho MB WAY / azul Multibanco)
+  return (
+    <svg viewBox="0 0 120 64" className="h-full w-full" role="img" aria-hidden="true">
+      <path d="M14 6 h34 M14 6 v7 M48 6 v7" stroke={color} strokeWidth="6" strokeLinecap="round" fill="none" />
+      <path d="M14 58 h34 M14 58 v-7 M48 58 v-7" stroke={color} strokeWidth="6" strokeLinecap="round" fill="none" />
+      <text x="31" y="43" textAnchor="middle" fontSize="27" fontWeight="900" fill="#111" fontFamily="Arial, sans-serif" letterSpacing="-1">MB</text>
+      <text x="56" y="40" fontSize={wordSize} fontWeight="700" fill="#111" fontFamily="Arial, sans-serif">{word}</text>
+    </svg>
+  );
+}
+
+function GoogleG() {
+  return (
+    <svg viewBox="0 0 48 48" className="h-8 w-8 shrink-0" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/>
+      <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
+      <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/>
+    </svg>
+  );
+}
+
+function Wordmark({ text, color, bg, italic, size = 19 }: { text: string; color: string; bg?: string; italic?: boolean; size?: number }) {
+  return (
+    <span className="flex h-full w-full items-center justify-center rounded-[10px] px-1 font-extrabold leading-none tracking-tight"
+      style={{ color, background: bg || "transparent", fontStyle: italic ? "italic" : "normal", fontSize: size, fontFamily: "Arial, Helvetica, sans-serif" }}>
+      {text}
+    </span>
+  );
+}
+
+function MethodLogo({ m }: { m: MethodId }) {
   switch (m) {
-    case "mb_way": return <span className={`${badge} bg-[#e2001a] text-white`}>MB<br/>WAY</span>;
-    case "multibanco": return <span className={`${badge} bg-[#003399] text-[#ffcc00]`}>MB</span>;
-    case "card": return (<span className="flex items-center gap-1"><span className="text-[11px] font-extrabold italic text-[#1a1f71]">VISA</span><span className="relative flex"><span className="size-3.5 rounded-full bg-[#eb001b]" /><span className="-ml-1.5 size-3.5 rounded-full bg-[#f79e1b]/90" /></span></span>);
-    case "wallet": return (<span className={`${badge} border border-black/10 bg-white`}><span className="text-[#4285f4]">G</span><span className="text-[#ea4335]">o</span><span className="text-[#fbbc05]">o</span><span className="text-[#4285f4]">g</span><span className="text-[#34a853]">l</span><span className="text-[#ea4335]">e</span><span className="ml-0.5 text-neutral-700">Pay</span></span>);
-    case "sepa_debit": return <span className={`${badge} bg-[#003399] text-white`}>SEPA</span>;
-    case "ideal": return <span className={`${badge} bg-[#cc0066] text-white`}>iDEAL</span>;
-    case "bancontact": return <span className={`${badge} bg-[#005498] text-[#ffcc00]`}>BC</span>;
-    case "eps": return <span className={`${badge} bg-[#e2001a] text-white`}>eps</span>;
-    case "p24": return <span className={`${badge} bg-[#d13239] text-white`}>P24</span>;
-    case "blik": return <span className={`${badge} bg-black text-white`}>BLIK</span>;
-    case "boleto": return <span className={`${badge} bg-[#00a651] text-white`}>Boleto</span>;
-    default: {
-      const colors: Record<string, string> = { paypal: "#003087", klarna: "#ffb3c7", revolut_pay: "#000000", twint: "#e2001a", swish: "#e6007e", vipps: "#ff5b24", mobilepay: "#5a78ff", alipay: "#1677ff", wechat_pay: "#07c160", cashapp: "#00d632", affirm: "#4a4af4", afterpay_clearpay: "#b2fce4", zip: "#aa8fff", amazon_pay: "#ff9900", link: "#00d66f" };
-      const label = (METHOD_LABEL[m]?.label || m).slice(0, 8);
-      return <span className={badge} style={{ background: colors[m] || "#171717", color: m === "klarna" || m === "afterpay_clearpay" ? "#171717" : "#fff" }}>{label}</span>;
-    }
+    case "mb_way": return <MbMark color="#e2001a" word="WAY" wordSize={19} />;
+    case "multibanco": return <MbMark color="#0090d4" word="MULTIBANCO" wordSize={10.5} />;
+    case "card": return (
+      <span className="flex h-full w-full items-center justify-center gap-2">
+        <span className="text-[21px] font-black italic tracking-tight text-[#1a1f71]" style={{ fontFamily: "Arial, sans-serif" }}>VISA</span>
+        <span className="relative flex" aria-hidden="true">
+          <span className="size-7 rounded-full bg-[#eb001b]" />
+          <span className="-ml-3 size-7 rounded-full bg-[#f79e1b]/85" />
+        </span>
+      </span>
+    );
+    case "wallet": return (
+      <span className="flex h-full w-full items-center justify-center gap-1.5">
+        <GoogleG />
+        <span className="text-[21px] font-medium text-[#3c4043]" style={{ fontFamily: "Arial, sans-serif" }}>Pay</span>
+      </span>
+    );
+    case "paypal": return <Wordmark text="PayPal" color="#003087" italic size={20} />;
+    case "klarna": return <Wordmark text="Klarna." color="#17120f" bg="#ffb3c7" size={19} />;
+    case "ideal": return <Wordmark text="iDEAL" color="#fff" bg="#cc0066" size={20} />;
+    case "blik": return <Wordmark text="BLIK" color="#fff" bg="#000" size={21} />;
+    case "bancontact": return <Wordmark text="Bancontact" color="#005498" size={14} />;
+    case "eps": return <Wordmark text="eps" color="#e2001a" size={24} />;
+    case "p24": return <Wordmark text="Przelewy24" color="#d13239" size={13} />;
+    case "sepa_debit": return <Wordmark text="SEPA" color="#fff" bg="#003399" size={20} />;
+    case "boleto": return <Wordmark text="boleto" color="#00a651" size={19} />;
+    case "revolut_pay": return <Wordmark text="Revolut" color="#fff" bg="#000" size={17} />;
+    case "twint": return <Wordmark text="TWINT" color="#fff" bg="#e2001a" size={19} />;
+    case "swish": return <Wordmark text="swish" color="#fff" bg="#e6007e" size={20} />;
+    case "vipps": return <Wordmark text="vipps" color="#fff" bg="#ff5b24" size={20} />;
+    case "mobilepay": return <Wordmark text="MobilePay" color="#fff" bg="#5a78ff" size={14} />;
+    case "alipay": return <Wordmark text="Alipay" color="#fff" bg="#1677ff" size={19} />;
+    case "wechat_pay": return <Wordmark text="WeChat Pay" color="#fff" bg="#07c160" size={14} />;
+    case "cashapp": return <Wordmark text="$" color="#fff" bg="#00d632" size={26} />;
+    case "affirm": return <Wordmark text="affirm" color="#4a4af4" size={20} />;
+    case "afterpay_clearpay": return <Wordmark text="Afterpay" color="#000" bg="#b2fce4" size={16} />;
+    case "zip": return <Wordmark text="zip" color="#fff" bg="#aa8fff" size={22} />;
+    case "amazon_pay": return <Wordmark text="amazon pay" color="#ff9900" size={15} />;
+    case "link": return <Wordmark text="Link" color="#fff" bg="#00d66f" size={20} />;
+    default: return <Wordmark text={METHOD_LABEL[m]?.label || m} color="#171717" size={15} />;
   }
 }
-const SAVABLE: MethodId[] = ["card", "sepa_debit"];
+
 
 function detectCountry(): string {
   try {
@@ -131,6 +188,18 @@ const elementStyle = {
   },
   invalid: { color: "#dc2626" },
 };
+
+function erroPT(e: any): string {
+  const msg = String(e?.message || e || "");
+  if (/mount\(\)|valid DOM element/i.test(msg)) return "Os campos do cartão ainda estão a carregar. Tenta outra vez.";
+  if (/payment_method_not_available/i.test(msg)) return "Este método não está disponível para este pagamento.";
+  if (/payment_method_provider_decline|customer_decline/i.test(msg)) return "Pagamento recusado na app MB WAY.";
+  if (/payment_intent_payment_attempt_expired|expired/i.test(msg)) return "O pedido expirou. Tenta outra vez.";
+  if (/card.*declin|declined/i.test(msg)) return "Cartão recusado. Verifica os dados ou usa outro cartão.";
+  if (/incomplete|invalid.*card|incorrect/i.test(msg)) return "Dados do cartão incompletos ou inválidos.";
+  if (/[à-ÿ]|Pagamento|Cartão|método|número|Preenche|Escreve|Falta|indisponível|cancelado/i.test(msg)) return msg;
+  return "Falha na tentativa de pagamento. Tenta outra vez.";
+}
 
 async function stripeFor(publishableKey: string) {
   const stripe: any = await loadStripe(publishableKey);
@@ -177,10 +246,10 @@ function CountryPicker({ country, setCountry }: { country: string; setCountry: (
 }
 
 function MethodGrid({
-  country, setCountry, method, setMethod, methods, showSaveBadge,
+  country, setCountry, method, setMethod, methods,
 }: {
   country: string; setCountry: (c: string) => void;
-  method: MethodId; setMethod: (m: MethodId) => void; methods: MethodId[]; showSaveBadge?: boolean;
+  method: MethodId; setMethod: (m: MethodId) => void; methods: MethodId[];
 }) {
   return (
     <div className="space-y-3">
@@ -190,7 +259,7 @@ function MethodGrid({
       </div>
       <div className="grid grid-cols-3 gap-2">
         {methods.map((m) => {
-          const { label, hint } = METHOD_LABEL[m] ?? { label: m, hint: "" };
+          const { label } = METHOD_LABEL[m] ?? { label: m, hint: "" };
           const active = method === m;
           return (
             <button
@@ -198,15 +267,15 @@ function MethodGrid({
               type="button"
               onClick={() => setMethod(m)}
               aria-pressed={active}
-              className={`flex min-w-0 flex-col items-start gap-1 rounded-[16px] border p-3 text-left transition ${
+              aria-label={label}
+              title={label}
+              className={`flex h-[62px] min-w-0 items-center justify-center overflow-hidden rounded-[16px] border bg-white p-1.5 transition ${
                 active
-                  ? "border-lime-600 bg-lime-600/[0.08] ring-1 ring-lime-600/40"
-                  : "border-black/10 bg-white hover:border-black/25"
+                  ? "border-lime-600 ring-2 ring-lime-600/50"
+                  : "border-black/10 hover:border-black/25"
               }`}
             >
-              <MethodIcon m={m} />
-              <span className="w-full truncate text-[13px] font-bold text-neutral-900">{label}</span>
-              <span className="w-full truncate text-[11px] text-black/50">{showSaveBadge ? (SAVABLE.includes(m) ? "Guardável" : "Ao pagar") : hint}</span>
+              <MethodLogo m={m} />
             </button>
           );
         })}
@@ -281,22 +350,33 @@ export function StripeEmbeddedPayment({
       stripeRef.current = stripe;
       const elements = stripe.elements({ locale: "pt" });
       elsRef.current = elements;
+      if (cancelled) return;
       if (method === "card") {
+        if (!numRef.current || !expRef.current || !cvcRef.current) return;
         elements.create("cardNumber", { style: elementStyle, placeholder: "1234 1234 1234 1234" }).mount(numRef.current);
         elements.create("cardExpiry", { style: elementStyle }).mount(expRef.current);
         elements.create("cardCvc", { style: elementStyle }).mount(cvcRef.current);
       } else {
+        if (!ibanRef.current) return;
         elements.create("iban", { style: elementStyle, supportedCountries: ["SEPA"] }).mount(ibanRef.current);
       }
-    })().catch((e) => setError(e?.message || "Pagamento indisponível."));
-    return () => { cancelled = true; };
+    })().catch((e) => setError(erroPT(e)));
+    return () => {
+      cancelled = true;
+      try { elsRef.current?.getElement("cardNumber")?.destroy(); } catch { /* ignore */ }
+      try { elsRef.current?.getElement("cardExpiry")?.destroy(); } catch { /* ignore */ }
+      try { elsRef.current?.getElement("cardCvc")?.destroy(); } catch { /* ignore */ }
+      try { elsRef.current?.getElement("iban")?.destroy(); } catch { /* ignore */ }
+    };
   }, [method, useSaved, token]);
 
-  const pollVerify = async (intentId: string) => {
-    for (let i = 0; i < 10; i += 1) {
+  const pollVerify = async (intentId: string, tries = 45) => {
+    // MB WAY: aprovação na app demora; em teste ~30s. Esperar até ~90s.
+    for (let i = 0; i < tries; i += 1) {
       const v = await verifyStripePaymentIntent({ token, paymentIntentId: intentId });
       if (v.success) return v;
-      await new Promise((r) => setTimeout(r, 1500));
+      if (v.status === "requires_payment_method" || v.status === "canceled") return null;
+      await new Promise((r) => setTimeout(r, 2000));
     }
     return null;
   };
@@ -390,7 +470,7 @@ export function StripeEmbeddedPayment({
       toast.info("Pagamento a confirmar. O pack ativa assim que for confirmado.");
       onSuccess({ success: false, pending: true });
     } catch (e: any) {
-      setError(e?.message || "Pagamento não concluído.");
+      setError(erroPT(e));
       setWaiting(false);
     } finally {
       setBusy(false);
@@ -517,29 +597,12 @@ export function StripePaymentMethods({ token }: { token: string }) {
   const [methods, setMethods] = useState<StripeSavedMethod[]>([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
-  const [country, setCountry] = useState(detectCountry);
-  const [stripeMethods, setStripeMethods] = useState<string[] | null>(null);
-  useEffect(() => {
-    let alive = true;
-    listStripeCountryMethods(token, country)
-      .then((d) => { if (alive && d.methods?.length) setStripeMethods(d.methods); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [token, country]);
-  const countryMethods = useMemo<MethodId[]>(
-    () => stripeMethods ?? METHODS_BY_COUNTRY[country] ?? ["card", "wallet"],
-    [stripeMethods, country],
-  );
-  const savable = SAVABLE;
-  const [method, setMethod] = useState<MethodId>("card");
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const numRef = useRef<HTMLDivElement>(null);
   const expRef = useRef<HTMLDivElement>(null);
   const cvcRef = useRef<HTMLDivElement>(null);
-  const ibanRef = useRef<HTMLDivElement>(null);
   const elsRef = useRef<any>(null);
   const stripeRef = useRef<any>(null);
   const keyRef = useRef<string>("");
@@ -557,7 +620,6 @@ export function StripePaymentMethods({ token }: { token: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  useEffect(() => { if (!countryMethods.includes(method)) setMethod(countryMethods[0] ?? "card"); }, [countryMethods, method]);
 
   useEffect(() => {
     if (!adding) return;
@@ -570,44 +632,38 @@ export function StripePaymentMethods({ token }: { token: string }) {
       stripeRef.current = stripe;
       const elements = stripe.elements({ locale: "pt" });
       elsRef.current = elements;
-      if (method === "card") {
-        elements.create("cardNumber", { style: elementStyle, placeholder: "1234 1234 1234 1234" }).mount(numRef.current);
-        elements.create("cardExpiry", { style: elementStyle }).mount(expRef.current);
-        elements.create("cardCvc", { style: elementStyle }).mount(cvcRef.current);
-      } else {
-        elements.create("iban", { style: elementStyle, supportedCountries: ["SEPA"] }).mount(ibanRef.current);
-      }
-    })().catch((e) => setError(e?.message || "Indisponível."));
-    return () => { cancelled = true; };
+      if (cancelled || !numRef.current || !expRef.current || !cvcRef.current) return;
+      elements.create("cardNumber", { style: elementStyle, placeholder: "1234 1234 1234 1234" }).mount(numRef.current);
+      elements.create("cardExpiry", { style: elementStyle }).mount(expRef.current);
+      elements.create("cardCvc", { style: elementStyle }).mount(cvcRef.current);
+    })().catch((e) => setError(erroPT(e)));
+    return () => {
+      cancelled = true;
+      try { elsRef.current?.getElement("cardNumber")?.destroy(); } catch { /* ignore */ }
+      try { elsRef.current?.getElement("cardExpiry")?.destroy(); } catch { /* ignore */ }
+      try { elsRef.current?.getElement("cardCvc")?.destroy(); } catch { /* ignore */ }
+      try { elsRef.current?.getElement("iban")?.destroy(); } catch { /* ignore */ }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adding, method]);
+  }, [adding]);
 
   const confirmAdd = async () => {
     setBusy(true);
     setError(null);
     try {
-      const setup = await createStripeSetupIntent(token, method);
+      const setup = await createStripeSetupIntent(token, "card");
       const stripe = stripeRef.current ?? (await stripeFor(setup.publishableKey));
-      let result: any;
-      if (method === "card") {
-        const card = elsRef.current?.getElement("cardNumber");
-        if (!card) throw new Error("Preenche os dados do cartão.");
-        result = await stripe.confirmCardSetup(setup.clientSecret, {
-          payment_method: { card, billing_details: { name: name || undefined } },
-        });
-      } else {
-        const iban = elsRef.current?.getElement("iban");
-        if (!iban || !name || !email) throw new Error("Nome, e-mail e IBAN são essenciais.");
-        result = await stripe.confirmSepaDebitSetup(setup.clientSecret, {
-          payment_method: { sepa_debit: iban, billing_details: { name, email } },
-        });
-      }
+      const card = elsRef.current?.getElement("cardNumber");
+      if (!card) throw new Error("Preenche os dados do cartão.");
+      const result: any = await stripe.confirmCardSetup(setup.clientSecret, {
+        payment_method: { card, billing_details: { name: name || undefined } },
+      });
       if (result?.error) throw new Error(result.error.message);
       setAdding(false);
       await reload();
-      toast.success("Método guardado.");
+      toast.success("Cartão guardado.");
     } catch (e: any) {
-      setError(e?.message || "Não foi possível guardar o método.");
+      setError(erroPT(e));
     } finally {
       setBusy(false);
     }
@@ -625,7 +681,7 @@ export function StripePaymentMethods({ token }: { token: string }) {
           <Loader2 className="size-4 animate-spin" /> A carregar…
         </p>
       ) : methods.length === 0 ? (
-        <p className="text-sm text-black/55">Ainda não tens métodos guardados.</p>
+        <p className="text-sm text-black/55">Ainda não tens cartão guardado.</p>
       ) : (
         <div className="space-y-2">
           {methods.map((m) => (
@@ -677,39 +733,25 @@ export function StripePaymentMethods({ token }: { token: string }) {
       {error && <p className="mt-3 rounded-[16px] bg-red-50 p-3 text-sm font-medium text-red-700">{error}</p>}
       {adding ? (
         <div className="mt-4 space-y-3">
-          <MethodGrid country={country} setCountry={setCountry} method={method} setMethod={setMethod}
-            methods={countryMethods} showSaveBadge />
-          {!SAVABLE.includes(method) ? (
-            <p className="rounded-[16px] bg-black/[0.04] p-3.5 text-sm text-neutral-900">
-              {METHOD_LABEL[method].label} não fica guardado: aparece no checkout e pagas no momento da compra, sem preencher nada agora.
-            </p>
-          ) : method === "card" ? (
-            <div className="space-y-2">
-              <div className={fieldCls}><div ref={numRef} className="w-full" /></div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className={fieldCls}><div ref={expRef} className="w-full" /></div>
-                <div className={fieldCls}><div ref={cvcRef} className="w-full" /></div>
-              </div>
+          <div className="space-y-2">
+            <div className={fieldCls}><div ref={numRef} className="w-full" /></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className={fieldCls}><div ref={expRef} className="w-full" /></div>
+              <div className={fieldCls}><div ref={cvcRef} className="w-full" /></div>
             </div>
-          ) : (
-            <div className="space-y-2">
-              <div className={fieldCls}><input className={inputCls} placeholder="Nome completo" value={name} onChange={(e) => setName(e.target.value)} /></div>
-              <div className={fieldCls}><input className={inputCls} placeholder="E-mail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-              <div className={fieldCls}><div ref={ibanRef} className="w-full" /></div>
-            </div>
-          )}
-          {SAVABLE.includes(method) && (<GlassButton material="tinted" size="lg" onClick={confirmAdd} disabled={busy}
+          </div>
+          <GlassButton material="tinted" size="lg" onClick={confirmAdd} disabled={busy}
             className="w-full bg-primary text-[15px] text-primary-foreground" style={{ height: 50 }}>
             {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
-            Guardar método
-          </GlassButton>)}
+            Guardar cartão
+          </GlassButton>
           <button type="button" onClick={() => setAdding(false)}
             className="w-full py-1 text-sm font-medium text-black/55">Cancelar</button>
         </div>
       ) : (
         <GlassButton onClick={() => setAdding(true)} disabled={busy || loading}
           className="mt-4 w-full text-sm text-neutral-900" style={{ height: 46 }}>
-          <Plus className="size-4" /> Adicionar método
+          <Plus className="size-4" /> Guardar cartão
         </GlassButton>
       )}
     </div>
