@@ -192,6 +192,7 @@ const elementStyle = {
 function erroPT(e: any): string {
   const msg = String(e?.message || e || "");
   if (/mount\(\)|valid DOM element/i.test(msg)) return "Os campos do cartão ainda estão a carregar. Tenta outra vez.";
+  if (/payment_intent_payment_attempt_failed|highest_risk|blocked.*risk|too risky/i.test(msg)) return "A Stripe bloqueou esta tentativa por risco. Confirma nome/e-mail e tenta outra vez, ou paga com cartão.";
   if (/payment_method_not_available/i.test(msg)) return "Este método não está disponível para este pagamento.";
   if (/payment_method_provider_decline|customer_decline/i.test(msg)) return "Pagamento recusado na app MB WAY.";
   if (/payment_intent_payment_attempt_expired|expired/i.test(msg)) return "O pedido expirou. Tenta outra vez.";
@@ -412,8 +413,14 @@ export function StripeEmbeddedPayment({
         return;
       }
       const intent = await createStripePaymentIntent({
-        token, plan: packId, savePaymentMethod: saveMethod && !useSaved, method: chosen,
+        token, plan: packId, savePaymentMethod: saveMethod && !useSaved, method: chosen, country,
       });
+      const billingName = name || intent.billing?.name || undefined;
+      const billingEmail = email || intent.billing?.email || undefined;
+      const billingDetails = {
+        name: billingName, email: billingEmail,
+        address: { country: intent.billing?.country || country },
+      };
       if (intent.method && intent.method !== chosen) throw new Error("Método não confirmado pelo servidor. Tenta outra vez.");
       keyRef.current = intent.publishableKey;
       const stripe = stripeRef.current ?? (await stripeFor(intent.publishableKey));
@@ -421,33 +428,40 @@ export function StripeEmbeddedPayment({
       const returnUrl = `${window.location.origin}/premium?stripe_return=1`;
       let result: any;
       if (useSaved) {
-        result = await stripe.confirmCardPayment(intent.clientSecret, { payment_method: useSaved });
+        result = await stripe.confirmCardPayment(intent.clientSecret, { payment_method: useSaved, return_url: returnUrl });
       } else if (chosen === "card") {
         const card = elsRef.current?.getElement("cardNumber");
         if (!card) throw new Error("Preenche os dados do cartão.");
         result = await stripe.confirmCardPayment(intent.clientSecret, {
-          payment_method: { card, billing_details: { name: name || undefined } },
+          payment_method: { card, billing_details: billingDetails },
           ...(saveMethod ? { setup_future_usage: "off_session" } : {}),
         });
-      } else if (chosen === "mb_way") {
+      } else if (chosen === "mb_way" || chosen === "multibanco") {
         const digits = phone.replace(/\D/g, "");
-        if (digits.length < 9) throw new Error("Escreve o número MB WAY (9 dígitos).");
-        result = await stripe.confirmMbWayPayment(intent.clientSecret, {
-          payment_method: { billing_details: { phone: `+351${digits.slice(-9)}` } },
+        if (chosen === "mb_way" && digits.length < 9) throw new Error("Escreve o número MB WAY (9 dígitos).");
+        if (chosen === "multibanco" && (!billingName || !billingEmail)) throw new Error("Nome e e-mail para a referência Multibanco.");
+        result = await stripe.confirmPayment({
+          clientSecret: intent.clientSecret,
+          confirmParams: {
+            return_url: returnUrl,
+            payment_method_data: {
+              type: chosen,
+              billing_details: {
+                ...billingDetails,
+                ...(chosen === "mb_way" ? { phone: `+351${digits.slice(-9)}` } : {}),
+              },
+            },
+          },
+          redirect: "if_required",
         });
-        if (!result.error) setWaiting(true);
-      } else if (chosen === "multibanco") {
-        if (!name || !email) throw new Error("Nome e e-mail para a referência Multibanco.");
-        result = await stripe.confirmMultibancoPayment(intent.clientSecret, {
-          payment_method: { billing_details: { name, email } },
-        });
+        if (chosen === "mb_way" && !result.error) setWaiting(true);
         const details = result?.paymentIntent?.next_action?.multibanco_display_details;
         if (details) { setVoucher(details); setBusy(false); return; }
       } else if (chosen === "sepa_debit") {
         const iban = elsRef.current?.getElement("iban");
         if (!iban || !name || !email) throw new Error("Nome, e-mail e IBAN são essenciais.");
         result = await stripe.confirmSepaDebitPayment(intent.clientSecret, {
-          payment_method: { sepa_debit: iban, billing_details: { name, email } },
+          payment_method: { sepa_debit: iban, billing_details: billingDetails },
           ...(saveMethod ? { setup_future_usage: "off_session" } : {}),
         });
       } else {
@@ -457,7 +471,7 @@ export function StripeEmbeddedPayment({
             return_url: returnUrl,
             payment_method_data: {
               type: chosen,
-              billing_details: { name: name || undefined, email: email || undefined },
+              billing_details: billingDetails,
               ...(chosen === "blik" ? { blik: { code: blikCode } } : {}),
             },
           },

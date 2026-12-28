@@ -19,6 +19,7 @@ export const createStripePaymentIntent = (data: {
   plan: PackId;
   savePaymentMethod: boolean;
   method?: string;
+  country?: string;
 }) => post("/api/stripe/payment-intent", data.token, data);
 
 export const verifyStripePaymentIntent = (data: { token: string; paymentIntentId: string }) =>

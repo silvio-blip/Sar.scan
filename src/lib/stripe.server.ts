@@ -243,6 +243,7 @@ export async function createStripePaymentIntentInternal(data: {
   plan: PackId;
   savePaymentMethod?: boolean;
   method?: string;
+  country?: string;
 }) {
   const user = await authUser(data.token);
   const pack = packById(data.plan);
@@ -255,9 +256,26 @@ export async function createStripePaymentIntentInternal(data: {
     );
   }
   const customerId = await ensureCustomer(stripe, user);
-  // Garante preço ÚNICO (one-time) do pack na Stripe: se o registado
-  // for recorrente antigo, cria preço único novo e atualiza a BD.
-  await ensureOneTimePrice(stripe, pack.id);
+  // Billing completo (nome/e-mail/país) em todos os métodos: sem isto
+  // o Radar bloqueava MB WAY/Multibanco/outros como highest_risk_level
+  // mesmo em teste (charges blocked), só o cartão passava.
+  const { data: profile } = await (supabaseAdmin as any)
+    .from("profiles").select("nome,email").eq("id", user.id).maybeSingle();
+  const billing = {
+    name: String(profile?.nome || "").trim() || undefined,
+    email: String(profile?.email || user.email || "").trim() || undefined,
+    country: /^[A-Z]{2}$/.test(String(data.country || "").toUpperCase())
+      ? String(data.country).toUpperCase() : "PT",
+  };
+  await stripe.customers.update(customerId, {
+    ...(billing.name ? { name: billing.name } : {}),
+    ...(billing.email ? { email: billing.email } : {}),
+    address: { country: billing.country },
+  }).catch(() => {});
+  // Garante preços ÚNICOS (one-time) de TODOS os packs na Stripe:
+  // recorrentes antigos (week/month/year) ficam inativos para compra;
+  // PaymentIntent é pagamento único, nunca subscription/SetupIntent.
+  for (const p of PACKS) await ensureOneTimePrice(stripe, p.id);
   const method = (PAY_METHODS as readonly string[]).includes(data.method || "")
     ? (data.method as string) : "card";
   const savable = method === "card" || method === "sepa_debit";
@@ -265,6 +283,7 @@ export async function createStripePaymentIntentInternal(data: {
     amount: pack.amount,
     currency: "eur",
     customer: customerId,
+    receipt_email: billing.email,
     payment_method_types: [method],
     ...(data.savePaymentMethod && savable ? { setup_future_usage: "off_session" as const } : {}),
     metadata: {
@@ -291,6 +310,7 @@ export async function createStripePaymentIntentInternal(data: {
     customerSessionClientSecret: null,
     pack: pack.id,
     method,
+    billing,
     amount: pack.amount,
     scans: pack.scans,
   };
