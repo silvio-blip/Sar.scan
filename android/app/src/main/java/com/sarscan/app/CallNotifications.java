@@ -127,15 +127,22 @@ public class CallNotifications {
     return pb.build();
   }
   public static Notification buildIncoming(Context c, String caller, String fromId, boolean video, String avatarUrl) {
-    return buildIncoming(c, caller, fromId, video, getCachedAvatar(avatarUrl), false);
+    return buildIncoming(c, caller, fromId, video, getCachedAvatar(avatarUrl), false, avatarUrl);
   }
-  private static Notification buildIncoming(Context c, String caller, String fromId, boolean video, Bitmap avatar, boolean onlyAlertOnce) {
+  private static Notification buildIncoming(Context c, String caller, String fromId, boolean video, Bitmap avatar, boolean onlyAlertOnce, String avatarUrl) {
     channels(c);
+    // Página de atendimento (Zerox): o full-screen intent abre a
+    // página inteira já com foto+nome, sem esperar pelo perfil JS.
     Intent open = new Intent(c, MainActivity.class);
     open.putExtra("sar_action", "incoming_call");
     open.putExtra("fromId", fromId);
+    open.putExtra("callerName", caller);
+    open.putExtra("video", video);
+    open.putExtra("callerAvatar", avatarUrl);
     Intent answer = new Intent(c, MainActivity.class);
     answer.putExtra("sar_action", "answer"); answer.putExtra("fromId", fromId);
+    answer.putExtra("callerName", caller); answer.putExtra("video", video);
+    answer.putExtra("callerAvatar", avatarUrl);
     PendingIntent answerPi = activity(c, 11, answer);
     PendingIntent declinePi = broadcast(c, 12, "com.sarscan.app.DECLINE", "fromId", fromId, null, null);
     String title = caller + " está a ligar-te";
@@ -162,12 +169,12 @@ public class CallNotifications {
     channels(c);
     Context appCtx = c.getApplicationContext();
     int gen = CALL_GEN.incrementAndGet();
-    NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, getCachedAvatar(avatarUrl), false));
+    NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, getCachedAvatar(avatarUrl), false, avatarUrl));
     fetchAvatarAsync(avatarUrl, () -> {
       if (CALL_GEN.get() != gen) return;
       Bitmap bmp = getCachedAvatar(avatarUrl);
       if (bmp != null) {
-        NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, bmp, true));
+        NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, bmp, true, avatarUrl));
       }
     });
   }
@@ -202,7 +209,7 @@ public class CallNotifications {
       if (CALL_GEN.get() != gen) return;
       Bitmap bmp = getCachedAvatar(avatarUrl);
       if (bmp != null) {
-        NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, bmp, true));
+        NotificationManagerCompat.from(appCtx).notify(ID_INCOMING, buildIncoming(appCtx, caller, fromId, video, bmp, true, avatarUrl));
       }
     });
   }

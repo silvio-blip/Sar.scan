@@ -16,6 +16,9 @@ import { isNativeApp } from "./native-app";
 export type NativeAction = {
   type: "incoming" | "answer" | "decline" | "end" | "mute" | "callEnded" | "reply" | "markSeen" | "openUrl";
   fromId?: string;
+  callerName?: string;
+  callerAvatar?: string;
+  video?: boolean;
   conversationId?: string;
   seq?: string;
   text?: string;

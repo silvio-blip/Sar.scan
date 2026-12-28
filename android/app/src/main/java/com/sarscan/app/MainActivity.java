@@ -159,6 +159,9 @@ public class MainActivity extends BridgeActivity {
                 // Ecrã de chamada direto (JS), sem navegar/recarregar.
                 a.put("type", "incoming");
                 a.put("fromId", intent.getStringExtra("fromId"));
+                a.put("callerName", intent.getStringExtra("callerName"));
+                a.put("callerAvatar", intent.getStringExtra("callerAvatar"));
+                a.put("video", intent.getBooleanExtra("video", false));
             } else if ("answer".equals(action)) {
                 // Atender por cima do bloqueio: mostrar já, pedir dispensa
                 // do keyguard (sem PIN continua por cima; com PIN o SO pede).
@@ -178,6 +181,9 @@ public class MainActivity extends BridgeActivity {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 a.put("type", "answer");
                 a.put("fromId", intent.getStringExtra("fromId"));
+                a.put("callerName", intent.getStringExtra("callerName"));
+                a.put("callerAvatar", intent.getStringExtra("callerAvatar"));
+                a.put("video", intent.getBooleanExtra("video", false));
             } else if ("reply".equals(action)) {
                 Bundle results = RemoteInput.getResultsFromIntent(intent);
                 CharSequence text = results != null ? results.getCharSequence("reply_text") : null;

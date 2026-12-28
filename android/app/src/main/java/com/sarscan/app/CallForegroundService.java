@@ -58,6 +58,9 @@ public class CallForegroundService extends Service {
           );
           callUi.putExtra("sar_action", "incoming_call");
           callUi.putExtra("fromId", fromId);
+          callUi.putExtra("callerName", title);
+          callUi.putExtra("callerAvatar", avatar);
+          callUi.putExtra("video", video);
           startActivity(callUi);
         } catch (Throwable ignored) {}
       }

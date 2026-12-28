@@ -1245,12 +1245,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const handle = (a: NativeAction) => {
       if (a.type === "incoming") {
         // Full-screen/ecrã bloqueado: mostrar ecrã de chamada já, sem
-        // navegar/recarregar. Atender fica no card (pendingAnswer não).
+        // navegar/recarregar. Cai na página de atendimento inteira.
         const targetId = a.fromId || callerIdRef.current || "";
         if (targetId && !["calling","connected"].includes(statusRef.current.type)) {
           callerIdRef.current = targetId;
           void fetchOtherUserProfileRef.current(targetId);
-          setOtherUser((cur) => (cur?.id === targetId ? cur : { id: targetId, nome: cur?.nome ?? null, avatar_url: cur?.avatar_url ?? null }));
+          setOtherUser((cur) => (cur?.id === targetId && cur.nome ? cur : { id: targetId, nome: a.callerName || cur?.nome || null, avatar_url: a.callerAvatar || cur?.avatar_url || null }));
+          if (typeof a.video === "boolean") { setCallVideo(a.video); callVideoRef.current = a.video; }
           statusRef.current = { type: "ringing" };
           setStatus({ type: "ringing" });
           setMinimized(false);
@@ -1270,7 +1271,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (targetId && !["calling","connected"].includes(statusRef.current.type)) {
           callerIdRef.current = targetId;
           void fetchOtherUserProfileRef.current(targetId);
-          setOtherUser((cur) => (cur?.id === targetId ? cur : { id: targetId, nome: cur?.nome ?? null, avatar_url: cur?.avatar_url ?? null }));
+          setOtherUser((cur) => (cur?.id === targetId && cur.nome ? cur : { id: targetId, nome: a.callerName || cur?.nome || null, avatar_url: a.callerAvatar || cur?.avatar_url || null }));
+          if (typeof a.video === "boolean") { setCallVideo(a.video); callVideoRef.current = a.video; }
           statusRef.current = { type: "ringing" };
           setStatus({ type: "ringing" });
           pendingAnswerRef.current = true;
@@ -1389,6 +1391,94 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           {otherUser?.nome || "Chamada"} · {status.type === "connected" ? formatTime(callDuration) : "a chamar…"}
           {muted ? " · mutado" : ""} — toca para voltar
         </button>
+      ) : status.type === "ringing" ? (
+        /* Página de atendimento (Zerox): chamada a entrar é PÁGINA
+           INTEIRA — foto de perfil grande, nome, Recusar/Atender —
+           nunca só notificação nem cartão no topo. Com ecrã
+           apagado/bloqueado o full-screen intent nativo acorda o
+           telemóvel e cai aqui (showWhenLocked/turnScreenOn).
+           Atender transforma-se na página de chamada em curso;
+           Recusar termina sem matar o listener da próxima. */
+        <motion.div
+          initial={{ opacity: 0, scale: 1.04 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed inset-0 z-[120] mx-auto flex w-full max-w-[500px] flex-col overflow-hidden bg-[#0a1f14] text-white"
+          role="alertdialog"
+          aria-label={`Chamada de ${otherUser?.nome || "utilizador"}`}
+        >
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/60" />
+          <div
+            className="relative z-10 flex items-center justify-between px-4"
+            style={{ paddingTop: "max(14px, var(--safe-top, 14px))" }}
+          >
+            <span className="flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1.5 text-xs font-bold">
+              {callVideo ? <Video className="size-3.5" strokeWidth={1.8} /> : <Phone className="size-3.5" strokeWidth={1.8} />}
+              {callVideo ? "Vídeo" : "Voz"} · encriptada
+            </span>
+            <button
+              aria-label="Esconder chamada"
+              title="Esconder (quem liga continua a chamar)"
+              onClick={() => {
+                incomingHiddenRef.current = true;
+                setIncomingHidden(true);
+                ringingAudioRef.current?.pause();
+                void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
+                stopVibration();
+                activeNotificationRef.current?.close();
+                activeNotificationRef.current = null;
+              }}
+              className="pressable flex size-10 items-center justify-center rounded-full bg-white/12 text-white"
+            >
+              <ChevronDown className="size-5" strokeWidth={1.7} />
+            </button>
+          </div>
+          <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+            <span className="relative">
+              <span className="absolute inset-0 animate-ping rounded-[36px] bg-[#aeff00]/30" />
+              {otherUser?.avatar_url ? (
+                <img
+                  src={otherUser.avatar_url}
+                  alt=""
+                  className="relative size-36 rounded-[36px] object-cover ring-4 ring-white/20"
+                />
+              ) : (
+                <span className="relative flex size-36 items-center justify-center rounded-[36px] bg-white/15 text-6xl font-bold ring-4 ring-white/20">
+                  {(otherUser?.nome || "?").slice(0, 1).toUpperCase()}
+                </span>
+              )}
+            </span>
+            <p className="mt-2 text-3xl font-bold tracking-tight">{otherUser?.nome || "Atleta Sar Scan"}</p>
+            <p className="rounded-full bg-black/35 px-4 py-1.5 text-sm font-semibold text-white/90">
+              {pendingAnswer ? "A conectar à chamada…" : "Está a ligar-te…"}
+            </p>
+          </div>
+          <div
+            className="relative z-10 flex items-end justify-center gap-16 px-6"
+            style={{ paddingBottom: "max(40px, var(--safe-bottom, 40px))" }}
+          >
+            <span className="flex flex-col items-center gap-2">
+              <button
+                onClick={rejectCall}
+                aria-label="Recusar"
+                className="pressable flex size-[72px] items-center justify-center rounded-full bg-red-500 text-white shadow-[0_16px_40px_rgba(239,68,68,0.45)]"
+              >
+                <PhoneOff className="size-8" strokeWidth={1.8} />
+              </button>
+              <span className="text-sm font-bold">Recusar</span>
+            </span>
+            <span className="flex flex-col items-center gap-2">
+              <button
+                onClick={() => void answerCall()}
+                aria-label="Atender"
+                className="pressable flex size-[72px] animate-bounce items-center justify-center rounded-full bg-[#aeff00] text-black shadow-[0_16px_40px_rgba(174,255,0,0.4)]"
+              >
+                <Phone className="size-8" strokeWidth={1.8} />
+              </button>
+              <span className="text-sm font-bold">Atender</span>
+            </span>
+          </div>
+        </motion.div>
       ) : (status.type === "calling" || status.type === "connected") ? (
         /* Quem liga / em chamada: página inteira com avatar do utilizador
            (Zerox). Fechar/minimizar mantém a chamada (barra verde no topo). */
