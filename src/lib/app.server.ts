@@ -6,6 +6,7 @@ import {
   createStripePaymentIntentInternal,
   createStripeSetupIntentInternal,
   deleteStripePaymentMethodInternal,
+  listStripeCountryMethodsInternal,
   listStripePaymentMethodsInternal,
   setDefaultStripePaymentMethodInternal,
   syncStripePlansInternal,
@@ -892,6 +893,8 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     createStripePaymentIntentInternal({ token, plan: body.plan, savePaymentMethod: Boolean(body.savePaymentMethod), method: body.method })));
   app.post("/api/stripe/verify-payment", stripeRoute((token, body) =>
     verifyStripePaymentIntentInternal(token, body.paymentIntentId)));
+  app.post("/api/stripe/country-methods", stripeRoute((token, body) =>
+    listStripeCountryMethodsInternal({ token, country: body.country })));
   app.post("/api/stripe/payment-methods", stripeRoute((token) =>
     listStripePaymentMethodsInternal({ token })));
   app.post("/api/stripe/setup-intent", stripeRoute((token, body) =>

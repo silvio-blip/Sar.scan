@@ -189,7 +189,46 @@ export async function syncStripePlansInternal(data: { token: string }) {
   return { ok: true, results };
 }
 
-const PAY_METHODS = ["card","mb_way","multibanco","sepa_debit","ideal","bancontact","eps","p24","blik","boleto"] as const;
+const PAY_METHODS = ["card","mb_way","multibanco","sepa_debit","ideal","bancontact","eps","p24","blik","boleto","paypal","klarna","revolut_pay","twint","swish","vipps","mobilepay","alipay","wechat_pay","cashapp","affirm","afterpay_clearpay","zip","amazon_pay","link"] as const;
+
+
+// Métodos ATIVOS na conta Stripe (via chave da BD privada), filtrados
+// pelos países onde cada método pode ser usado pelo comprador.
+const METHOD_COUNTRIES: Record<string, string[] | "ALL"> = {
+  card: "ALL", link: "ALL", paypal: "ALL", klarna: "ALL", revolut_pay: "ALL",
+  amazon_pay: "ALL", alipay: "ALL", wechat_pay: "ALL",
+  mb_way: ["PT"], multibanco: ["PT"],
+  sepa_debit: ["PT","ES","FR","DE","IT","IE","FI","NL","BE","AT","LU","GR","EE","LV","LT","SK","SI","MT","CY","HR"],
+  ideal: ["NL"], bancontact: ["BE"], eps: ["AT"], p24: ["PL"], blik: ["PL"],
+  boleto: ["BR"], twint: ["CH"], swish: ["SE"], vipps: ["NO"], mobilepay: ["DK","FI"],
+  cashapp: ["US"], affirm: ["US","CA"], afterpay_clearpay: ["US","GB","AU","NZ","CA"], zip: ["US"],
+};
+export async function listStripeCountryMethodsInternal(data: { token: string; country?: string }) {
+  await authUser(data.token);
+  const country = (data.country || "PT").toUpperCase().slice(0, 2);
+  const { stripe } = await getStripe(true);
+  let enabled: string[] = [];
+  try {
+    const configs: any = await (stripe as any).paymentMethodConfigurations.list({ limit: 10 });
+    const cfg = configs.data.find((c: any) => c.is_default) ?? configs.data.find((c: any) => c.active) ?? configs.data[0];
+    if (cfg) {
+      for (const [type, pref] of Object.entries<any>(cfg)) {
+        if (pref && typeof pref === "object" && "available" in pref && pref.available &&
+            pref.display_preference?.value !== "off") enabled.push(type);
+      }
+    }
+  } catch { /* fallback abaixo */ }
+  if (!enabled.length) enabled = [...PAY_METHODS];
+  const methods = enabled.filter((t) => {
+    const c = METHOD_COUNTRIES[t];
+    return c === "ALL" || (Array.isArray(c) && c.includes(country));
+  });
+  // Google/Apple Pay são carteiras sobre cartão: mostrar se cartão ativo.
+  if (enabled.includes("card") && !methods.includes("wallet")) methods.push("wallet");
+  const order = ["mb_way","multibanco","card","wallet","sepa_debit","ideal","bancontact","eps","blik","p24","twint","swish","vipps","mobilepay","boleto","paypal","klarna","revolut_pay","amazon_pay","link","alipay","wechat_pay","cashapp","affirm","afterpay_clearpay","zip"];
+  methods.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return { country, methods, source: enabled.length ? "stripe" : "fallback" };
+}
 
 /** Checkout design Sar Scan: PaymentIntent só com o método escolhido. */
 export async function createStripePaymentIntentInternal(data: {
@@ -241,6 +280,7 @@ export async function createStripePaymentIntentInternal(data: {
     publishableKey,
     customerSessionClientSecret: null,
     pack: pack.id,
+    method,
     amount: pack.amount,
     scans: pack.scans,
   };

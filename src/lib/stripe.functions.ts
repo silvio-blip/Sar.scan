@@ -48,3 +48,8 @@ export const setDefaultStripePaymentMethod = (token: string, paymentMethodId: st
 
 export const deleteStripePaymentMethod = (token: string, paymentMethodId: string) =>
   post("/api/stripe/payment-methods/delete", token, { paymentMethodId });
+
+export const listStripeCountryMethods = (token: string, country: string) =>
+  post("/api/stripe/country-methods", token, { country }) as Promise<{
+    country: string; methods: string[]; source: string;
+  }>;

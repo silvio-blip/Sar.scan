@@ -20,6 +20,7 @@ import {
   createStripePaymentIntent,
   createStripeSetupIntent,
   deleteStripePaymentMethod,
+  listStripeCountryMethods,
   listStripePaymentMethods,
   setDefaultStripePaymentMethod,
   verifyStripePaymentIntent,
@@ -30,19 +31,9 @@ import {
 // campos de cartão/IBAN tokenizados (nunca vemos o número completo),
 // sem Payment Element nem qualquer visual da Stripe no ecrã.
 
-type MethodId =
-  | "card"
-  | "mb_way"
-  | "multibanco"
-  | "sepa_debit"
-  | "ideal"
-  | "bancontact"
-  | "eps"
-  | "p24"
-  | "blik"
-  | "boleto";
+type MethodId = string;
 
-const METHOD_LABEL: Record<MethodId, { label: string; hint: string; Icon: any }> = {
+const METHOD_LABEL: Record<string, { label: string; hint: string; Icon: any }> = {
   card: { label: "Cartão", hint: "Visa · Mastercard", Icon: CreditCard },
   mb_way: { label: "MB WAY", hint: "Telemóvel", Icon: Smartphone },
   multibanco: { label: "Multibanco", hint: "Referência", Icon: Building2 },
@@ -53,30 +44,69 @@ const METHOD_LABEL: Record<MethodId, { label: string; hint: string; Icon: any }>
   p24: { label: "Przelewy24", hint: "Banco PL", Icon: Landmark },
   blik: { label: "BLIK", hint: "Código app", Icon: Smartphone },
   boleto: { label: "Boleto", hint: "Referência BR", Icon: Wallet },
+  wallet: { label: "Google Pay", hint: "Carteira", Icon: Wallet },
+  paypal: { label: "PayPal", hint: "Conta PayPal", Icon: Wallet },
+  klarna: { label: "Klarna", hint: "Paga depois", Icon: Wallet },
+  revolut_pay: { label: "Revolut Pay", hint: "Revolut", Icon: Wallet },
+  twint: { label: "TWINT", hint: "Suíça", Icon: Smartphone },
+  swish: { label: "Swish", hint: "Suécia", Icon: Smartphone },
+  vipps: { label: "Vipps", hint: "Noruega", Icon: Smartphone },
+  mobilepay: { label: "MobilePay", hint: "Telemóvel", Icon: Smartphone },
+  alipay: { label: "Alipay", hint: "Carteira", Icon: Wallet },
+  wechat_pay: { label: "WeChat Pay", hint: "Carteira", Icon: Wallet },
+  cashapp: { label: "Cash App", hint: "Carteira", Icon: Wallet },
+  affirm: { label: "Affirm", hint: "Prestações", Icon: Wallet },
+  afterpay_clearpay: { label: "Afterpay", hint: "Prestações", Icon: Wallet },
+  zip: { label: "Zip", hint: "Prestações", Icon: Wallet },
+  amazon_pay: { label: "Amazon Pay", hint: "Amazon", Icon: Wallet },
+  link: { label: "Link", hint: "1 clique", Icon: Wallet },
+
 };
 
 // Métodos relevantes por país do utilizador, país primeiro.
-const METHODS_BY_COUNTRY: Record<string, MethodId[]> = {
-  PT: ["mb_way", "card", "multibanco"],
-  ES: ["card", "sepa_debit"],
-  FR: ["card", "sepa_debit"],
-  DE: ["card", "sepa_debit"],
-  IT: ["card", "sepa_debit"],
-  IE: ["card", "sepa_debit"],
-  FI: ["card", "sepa_debit"],
-  NL: ["ideal", "card", "sepa_debit"],
-  BE: ["bancontact", "card", "sepa_debit"],
-  AT: ["eps", "card", "sepa_debit"],
-  PL: ["blik", "p24", "card"],
-  BR: ["card", "boleto"],
+const METHODS_BY_COUNTRY: Record<string, string[]> = {
+  PT: ["mb_way", "card", "multibanco", "wallet"],
+  ES: ["card", "sepa_debit", "wallet"],
+  FR: ["card", "sepa_debit", "wallet"],
+  DE: ["card", "sepa_debit", "wallet"],
+  IT: ["card", "sepa_debit", "wallet"],
+  IE: ["card", "sepa_debit", "wallet"],
+  FI: ["card", "sepa_debit", "wallet"],
+  NL: ["ideal", "card", "sepa_debit", "wallet"],
+  BE: ["bancontact", "card", "sepa_debit", "wallet"],
+  AT: ["eps", "card", "sepa_debit", "wallet"],
+  PL: ["blik", "p24", "card", "wallet"],
+  BR: ["card", "boleto", "wallet"],
 };
-const COUNTRIES = [
-  ["PT", "Portugal"], ["ES", "Espanha"], ["FR", "França"], ["DE", "Alemanha"],
-  ["IT", "Itália"], ["NL", "Países Baixos"], ["BE", "Bélgica"], ["AT", "Áustria"],
-  ["PL", "Polónia"], ["IE", "Irlanda"], ["FI", "Finlândia"], ["GB", "Reino Unido"],
-  ["US", "Estados Unidos"], ["BR", "Brasil"], ["CH", "Suíça"], ["SE", "Suécia"],
-  ["DK", "Dinamarca"], ["NO", "Noruega"], ["LU", "Luxemburgo"], ["GR", "Grécia"],
-] as const;
+const COUNTRY_CODES = ["PT","ES","FR","DE","IT","NL","BE","AT","PL","IE","FI","GB","US","BR","CH","SE","DK","NO","LU","GR","EE","LV","LT","SK","SI","MT","CY","HR","CZ","HU","RO","BG","CA","MX","AU","NZ","JP","SG","HK","AE","ZA","AR","CL","CO","PE","UY","IS","LI","MC","AD","SM","VA","GI","JE","GG","IM","FO","GL"];
+const regionNames = (() => { try { return new Intl.DisplayNames(["pt"], { type: "region" }); } catch { return null; } })();
+const COUNTRIES = COUNTRY_CODES.map((code) => [code, regionNames?.of(code) || code] as const)
+  .sort((a, b) => a[1].localeCompare(b[1], "pt"));
+function countryName(code: string) { return COUNTRIES.find(([c]) => c === code)?.[1] || regionNames?.of(code) || code; }
+
+
+function MethodIcon({ m }: { m: MethodId }) {
+  const badge = "flex h-7 min-w-9 items-center justify-center rounded-[8px] px-1.5 text-[10px] font-extrabold leading-none";
+  switch (m) {
+    case "mb_way": return <span className={`${badge} bg-[#e2001a] text-white`}>MB<br/>WAY</span>;
+    case "multibanco": return <span className={`${badge} bg-[#003399] text-[#ffcc00]`}>MB</span>;
+    case "card": return (<span className="flex items-center gap-1"><span className="text-[11px] font-extrabold italic text-[#1a1f71]">VISA</span><span className="relative flex"><span className="size-3.5 rounded-full bg-[#eb001b]" /><span className="-ml-1.5 size-3.5 rounded-full bg-[#f79e1b]/90" /></span></span>);
+    case "wallet": return (<span className={`${badge} border border-black/10 bg-white`}><span className="text-[#4285f4]">G</span><span className="text-[#ea4335]">o</span><span className="text-[#fbbc05]">o</span><span className="text-[#4285f4]">g</span><span className="text-[#34a853]">l</span><span className="text-[#ea4335]">e</span><span className="ml-0.5 text-neutral-700">Pay</span></span>);
+    case "sepa_debit": return <span className={`${badge} bg-[#003399] text-white`}>SEPA</span>;
+    case "ideal": return <span className={`${badge} bg-[#cc0066] text-white`}>iDEAL</span>;
+    case "bancontact": return <span className={`${badge} bg-[#005498] text-[#ffcc00]`}>BC</span>;
+    case "eps": return <span className={`${badge} bg-[#e2001a] text-white`}>eps</span>;
+    case "p24": return <span className={`${badge} bg-[#d13239] text-white`}>P24</span>;
+    case "blik": return <span className={`${badge} bg-black text-white`}>BLIK</span>;
+    case "boleto": return <span className={`${badge} bg-[#00a651] text-white`}>Boleto</span>;
+    default: {
+      const colors: Record<string, string> = { paypal: "#003087", klarna: "#ffb3c7", revolut_pay: "#000000", twint: "#e2001a", swish: "#e6007e", vipps: "#ff5b24", mobilepay: "#5a78ff", alipay: "#1677ff", wechat_pay: "#07c160", cashapp: "#00d632", affirm: "#4a4af4", afterpay_clearpay: "#b2fce4", zip: "#aa8fff", amazon_pay: "#ff9900", link: "#00d66f" };
+      const label = (METHOD_LABEL[m]?.label || m).slice(0, 8);
+      return <span className={badge} style={{ background: colors[m] || "#171717", color: m === "klarna" || m === "afterpay_clearpay" ? "#171717" : "#fff" }}>{label}</span>;
+    }
+  }
+}
+const SAVABLE: MethodId[] = ["card", "sepa_debit"];
 
 function detectCountry(): string {
   try {
@@ -108,31 +138,59 @@ async function stripeFor(publishableKey: string) {
   return stripe;
 }
 
+
+function CountryPicker({ country, setCountry }: { country: string; setCountry: (c: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const list = COUNTRIES.filter(([code, name]) => !query || norm(name).includes(norm(query)) || code.toLowerCase() === query.toLowerCase());
+  return (
+    <div className="relative">
+      <button type="button" aria-label="País de pagamento" aria-expanded={open}
+        onClick={() => { setOpen(!open); setQuery(""); }}
+        className="flex items-center gap-1.5 rounded-full bg-black/[0.05] px-3 py-1.5 text-[13px] font-medium text-neutral-900">
+        {countryName(country)}
+        <span className={`text-[10px] transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
+      </button>
+      {open && (
+        <div className="absolute right-0 z-30 mt-2 w-60 overflow-hidden rounded-[18px] border border-black/10 bg-white shadow-xl">
+          <div className="p-2">
+            <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)}
+              placeholder="Pesquisar país…" aria-label="Pesquisar país"
+              className="h-10 w-full rounded-[12px] bg-black/[0.05] px-3 text-sm text-neutral-900 outline-none placeholder:text-black/35" />
+          </div>
+          <div className="max-h-56 overflow-y-auto pb-2">
+            {list.map(([code, name]) => (
+              <button key={code} type="button"
+                onClick={() => { setCountry(code); localStorage.setItem("sar-pay-country", code); setOpen(false); }}
+                className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-sm ${code === country ? "bg-lime-600/[0.10] font-bold text-neutral-900" : "text-neutral-900 hover:bg-black/[0.04]"}`}>
+                {name}
+                {code === country && <ShieldCheck className="size-4 text-lime-700" />}
+              </button>
+            ))}
+            {list.length === 0 && <p className="px-4 py-3 text-sm text-black/50">Sem resultados.</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MethodGrid({
-  country, setCountry, method, setMethod, methods,
+  country, setCountry, method, setMethod, methods, showSaveBadge,
 }: {
   country: string; setCountry: (c: string) => void;
-  method: MethodId; setMethod: (m: MethodId) => void; methods: MethodId[];
+  method: MethodId; setMethod: (m: MethodId) => void; methods: MethodId[]; showSaveBadge?: boolean;
 }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] font-semibold uppercase tracking-wide text-black/50">Pagar com</p>
-        <select
-          aria-label="País de pagamento"
-          value={country}
-          onChange={(e) => { setCountry(e.target.value); localStorage.setItem("sar-pay-country", e.target.value); }}
-          className="max-w-[150px] rounded-full bg-black/[0.05] px-3 py-1.5 text-[13px] font-medium text-neutral-900 outline-none"
-        >
-          {COUNTRIES.map(([code, name]) => (
-            <option key={code} value={code}>{name}</option>
-          ))}
-          {!COUNTRIES.some(([c]) => c === country) && <option value={country}>{country}</option>}
-        </select>
+        <CountryPicker country={country} setCountry={setCountry} />
       </div>
       <div className="grid grid-cols-3 gap-2">
         {methods.map((m) => {
-          const { label, hint, Icon } = METHOD_LABEL[m];
+          const { label, hint } = METHOD_LABEL[m] ?? { label: m, hint: "" };
           const active = method === m;
           return (
             <button
@@ -146,9 +204,9 @@ function MethodGrid({
                   : "border-black/10 bg-white hover:border-black/25"
               }`}
             >
-              <Icon className={`size-5 ${active ? "text-lime-700" : "text-neutral-900"}`} />
+              <MethodIcon m={m} />
               <span className="w-full truncate text-[13px] font-bold text-neutral-900">{label}</span>
-              <span className="w-full truncate text-[11px] text-black/50">{hint}</span>
+              <span className="w-full truncate text-[11px] text-black/50">{showSaveBadge ? (SAVABLE.includes(m) ? "Guardável" : "Ao pagar") : hint}</span>
             </button>
           );
         })}
@@ -164,8 +222,16 @@ export function StripeEmbeddedPayment({
   onSuccess: (result: any) => void; onCancel: () => void;
 }) {
   const [country, setCountry] = useState(detectCountry);
-  const methods = useMemo(() => METHODS_BY_COUNTRY[country] ?? ["card"], [country]);
+  const [stripeMethods, setStripeMethods] = useState<string[] | null>(null);
+  const methods = useMemo(() => stripeMethods ?? METHODS_BY_COUNTRY[country] ?? ["card", "wallet"], [stripeMethods, country]);
   const [method, setMethod] = useState<MethodId>(methods[0]);
+  useEffect(() => {
+    let alive = true;
+    listStripeCountryMethods(token, country)
+      .then((d) => { if (alive && d.methods?.length) setStripeMethods(d.methods); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [token, country]);
   const [saved, setSaved] = useState<StripeSavedMethod[]>([]);
   const [useSaved, setUseSaved] = useState<string | null>(null);
   const [saveMethod, setSaveMethod] = useState(false);
@@ -239,10 +305,36 @@ export function StripeEmbeddedPayment({
     setBusy(true);
     setError(null);
     try {
-      const chosen: MethodId = useSaved ? "card" : method;
+      const chosen: MethodId = useSaved || method === "wallet" ? "card" : method;
+
+      if (!useSaved && method === "wallet") {
+        const cents = Math.round(parseFloat(priceLabel.replace(/[^0-9,.-]/g, "").replace(",", ".")) * 100);
+        const d = await listStripePaymentMethods(token).catch(() => null);
+        const key = d?.publishableKey || keyRef.current;
+        if (!key) throw new Error("Google Pay indisponível.");
+        const stripeW = await stripeFor(key);
+        const pr = stripeW.paymentRequest({ country, currency: country === "BR" ? "brl" : "eur", total: { label: packLabel, amount: cents }, requestPayerName: true, requestPayerEmail: true });
+        const can = await pr.canMakePayment();
+        if (!can) throw new Error("Google Pay / Apple Pay não está disponível neste dispositivo. Escolhe outro método.");
+        const intentW = await createStripePaymentIntent({ token, plan: packId, savePaymentMethod: false, method: "card" });
+        await new Promise<void>((resolve, reject) => {
+          pr.on("paymentmethod", async (ev: any) => {
+            const r = await stripeW.confirmCardPayment(intentW.clientSecret, { payment_method: ev.paymentMethod.id }, { handleActions: false });
+            if (r.error) { ev.complete("fail"); reject(new Error(r.error.message)); return; }
+            ev.complete("success");
+            const v = await pollVerify(intentW.paymentIntentId);
+            if (v) onSuccess(v); else onSuccess({ success: false, pending: true });
+            resolve();
+          });
+          pr.on("cancel", () => reject(new Error("Pagamento cancelado.")));
+          pr.show();
+        });
+        return;
+      }
       const intent = await createStripePaymentIntent({
         token, plan: packId, savePaymentMethod: saveMethod && !useSaved, method: chosen,
       });
+      if (intent.method && intent.method !== chosen) throw new Error("Método não confirmado pelo servidor. Tenta outra vez.");
       keyRef.current = intent.publishableKey;
       const stripe = stripeRef.current ?? (await stripeFor(intent.publishableKey));
       stripeRef.current = stripe;
@@ -426,10 +518,19 @@ export function StripePaymentMethods({ token }: { token: string }) {
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
   const [country, setCountry] = useState(detectCountry);
-  const savable = useMemo<MethodId[]>(
-    () => (METHODS_BY_COUNTRY[country] ?? ["card"]).filter((m) => m === "card" || m === "sepa_debit"),
-    [country],
+  const [stripeMethods, setStripeMethods] = useState<string[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    listStripeCountryMethods(token, country)
+      .then((d) => { if (alive && d.methods?.length) setStripeMethods(d.methods); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [token, country]);
+  const countryMethods = useMemo<MethodId[]>(
+    () => stripeMethods ?? METHODS_BY_COUNTRY[country] ?? ["card", "wallet"],
+    [stripeMethods, country],
   );
+  const savable = SAVABLE;
   const [method, setMethod] = useState<MethodId>("card");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -456,7 +557,7 @@ export function StripePaymentMethods({ token }: { token: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  useEffect(() => { if (!savable.includes(method)) setMethod(savable[0] ?? "card"); }, [savable, method]);
+  useEffect(() => { if (!countryMethods.includes(method)) setMethod(countryMethods[0] ?? "card"); }, [countryMethods, method]);
 
   useEffect(() => {
     if (!adding) return;
@@ -577,8 +678,12 @@ export function StripePaymentMethods({ token }: { token: string }) {
       {adding ? (
         <div className="mt-4 space-y-3">
           <MethodGrid country={country} setCountry={setCountry} method={method} setMethod={setMethod}
-            methods={savable.length ? savable : ["card"]} />
-          {method === "card" ? (
+            methods={countryMethods} showSaveBadge />
+          {!SAVABLE.includes(method) ? (
+            <p className="rounded-[16px] bg-black/[0.04] p-3.5 text-sm text-neutral-900">
+              {METHOD_LABEL[method].label} não fica guardado: aparece no checkout e pagas no momento da compra, sem preencher nada agora.
+            </p>
+          ) : method === "card" ? (
             <div className="space-y-2">
               <div className={fieldCls}><div ref={numRef} className="w-full" /></div>
               <div className="grid grid-cols-2 gap-2">
@@ -593,11 +698,11 @@ export function StripePaymentMethods({ token }: { token: string }) {
               <div className={fieldCls}><div ref={ibanRef} className="w-full" /></div>
             </div>
           )}
-          <GlassButton material="tinted" size="lg" onClick={confirmAdd} disabled={busy}
+          {SAVABLE.includes(method) && (<GlassButton material="tinted" size="lg" onClick={confirmAdd} disabled={busy}
             className="w-full bg-primary text-[15px] text-primary-foreground" style={{ height: 50 }}>
             {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
             Guardar método
-          </GlassButton>
+          </GlassButton>)}
           <button type="button" onClick={() => setAdding(false)}
             className="w-full py-1 text-sm font-medium text-black/55">Cancelar</button>
         </div>
