@@ -275,7 +275,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
       origin={origin}
       ariaLabel={displayedFoodName}
       closeLabel={t("common.close")}
-      closeOutside
+      showClose={false}
       panelClassName="max-w-sm rounded-[32px]"
       contentClassName="bg-white max-h-[88dvh] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] text-black [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
@@ -433,7 +433,7 @@ export function SearchFoodGlassDetail({ food, origin, onClose, onAdd }: Props) {
               })}
             </div>
 
-            <ModalSlideConfirm label={t("scanner.adjust")} pendingLabel={t("common.loading")} successLabel={t("common.success")} disabled={busy} onConfirm={handleAdd} />
+            <ModalSlideConfirm label={t("scanner.adjust")} pendingLabel={t("common.loading")} successLabel={t("common.success")} disabled={busy} onConfirm={handleAdd} cancelLabel={t("common.cancel")} onCancel={requestClose} />
           </div>
         </div>
         );

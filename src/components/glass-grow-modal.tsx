@@ -370,15 +370,27 @@ export function GlassGrowModal({
   );
 }
 
-/** Confirmar a arrastar, partilhado por todos os modais (sem código duplicado por secção). */
-export const ModalSlideConfirm = memo(function ModalSlideConfirm({ label, pendingLabel, successLabel, disabled, onConfirm }: {
+/** Confirmar a arrastar, partilhado por todos os modais (sem código duplicado por secção).
+ *  Com onCancel: sem X no topo (Zerox) — "Cancelar" pequeno, centrado,
+ *  texto clicável por baixo do botão principal, menor que ele. */
+export const ModalSlideConfirm = memo(function ModalSlideConfirm({ label, pendingLabel, successLabel, disabled, onConfirm, cancelLabel, onCancel }: {
   label: string; pendingLabel: string; successLabel: string; disabled?: boolean; onConfirm: () => void | Promise<void>;
+  cancelLabel?: string; onCancel?: () => void;
 }) {
   return (
     <div className="pt-1">
       <GlassSlideToConfirm size="lg" disabled={disabled} onConfirm={onConfirm} pendingLabel={pendingLabel} successLabel={successLabel} resetAfter={0} fillClassName="bg-primary text-[#0e1600]" className="w-full">
         {label}
       </GlassSlideToConfirm>
+      {onCancel && cancelLabel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="mx-auto mt-2 block px-3 py-1 text-center text-xs font-medium text-black/45 transition-colors hover:text-black/75 active:scale-[0.98]"
+        >
+          {cancelLabel}
+        </button>
+      )}
     </div>
   );
 });

@@ -223,7 +223,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
       variant="food"
       open={!!food}
       origin={origin}
-      closeOutside
+      showClose={false}
       onClose={onClose}
       onRequestClose={stopSpeech}
       ariaLabel={displayedFoodName || t("scanner.adjust")}
@@ -387,7 +387,7 @@ export function NutritionModal({ food, origin = null, onClose, onAdd }: Props) {
                 })}
               </div>
 
-              <ModalSlideConfirm label={t("scanner.adjust")} pendingLabel={t("common.loading")} successLabel={t("common.success")} disabled={busy} onConfirm={handleAdd} />
+              <ModalSlideConfirm label={t("scanner.adjust")} pendingLabel={t("common.loading")} successLabel={t("common.success")} disabled={busy} onConfirm={handleAdd} cancelLabel={t("common.cancel")} onCancel={requestClose} />
             </div>
           </div>
         ) : null;

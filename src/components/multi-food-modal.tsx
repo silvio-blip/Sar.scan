@@ -146,6 +146,7 @@ export function MultiFoodModal({
       }}
       ariaLabel={t("scanner.recentScans")}
       closeLabel={t("common.close")}
+      showClose={false}
       panelClassName="max-w-sm rounded-[32px]"
       contentClassName="bg-white text-zinc-900 max-h-[min(88dvh,calc(100dvh-9rem))] overflow-x-hidden overflow-y-auto no-scrollbar rounded-[32px] shadow-[0_28px_70px_rgba(0,0,0,0.28)]"
     >
@@ -330,7 +331,7 @@ export function MultiFoodModal({
             </div>
           </div>
 
-          <ModalSlideConfirm label={t("scanner.adjust")} pendingLabel={t("common.loading")} successLabel={t("common.success")} disabled={busy || list.length === 0} onConfirm={handle} />
+          <ModalSlideConfirm label={t("scanner.adjust")} pendingLabel={t("common.loading")} successLabel={t("common.success")} disabled={busy || list.length === 0} onConfirm={handle} cancelLabel={t("common.cancel")} onCancel={requestClose} />
         </div>
       )}
     </GlassGrowModal>
