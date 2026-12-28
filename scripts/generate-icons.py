@@ -23,13 +23,13 @@ def _png_rgba(caminho, tamanho, pixel):
 
 
 def gerar_icone_png(caminho, tamanho, escala, fundo_branco, redondo=False):
-    """Logo atual exata (sar-logo.tsx): X azul partido, diagonais
-    19-81, largura 20, corte y44/56, gradiente #6FBCEB->#63B3E6->#4E9BDD.
-    PNG (não vetor: o vetor com clip-path+gradiente falhava no Samsung
-    e aparecia o ícone genérico branco)."""
+    """Logo atual exata (sar-logo.tsx): X verde limão partido, diagonais
+    19-81, largura 20, corte y44/56, gradiente #C8FF45->#AEFF00->#8BE000,
+    fundo #0E1600. PNG legacy é o que o gestor de ficheiros mostra no APK;
+    tem de ser igual ao adaptive instalado (nunca o azul antigo)."""
     import math
-    paradas = [(0.0, (0x6F, 0xBC, 0xEB)), (0.55, (0x63, 0xB3, 0xE6)),
-               (1.0, (0x4E, 0x9B, 0xDD))]
+    paradas = [(0.0, (0xC8, 0xFF, 0x45)), (0.55, (0xAE, 0xFF, 0x00)),
+               (1.0, (0x8B, 0xE0, 0x00))]
     def cor(t):
         for (t0, c0), (t1, c1) in zip(paradas, paradas[1:]):
             if t <= t1:
@@ -58,9 +58,9 @@ def gerar_icone_png(caminho, tamanho, escala, fundo_branco, redondo=False):
             mascara = 1.0
         if fundo_branco:
             r, g, b = cor(min(1.0, max(0.0, (lx / 100 + 1 - ly / 100) / 2)))
-            return (round(255 + (r - 255) * cob),
-                    round(255 + (g - 255) * cob),
-                    round(255 + (b - 255) * cob), round(255 * mascara))
+            return (round(0x0E + (r - 0x0E) * cob),
+                    round(0x16 + (g - 0x16) * cob),
+                    round(0x00 + (b - 0x00) * cob), round(255 * mascara))
         r, g, b = cor(min(1.0, max(0.0, (lx / 100 + 1 - ly / 100) / 2)))
         return (r, g, b, round(255 * cob * mascara))
     _png_rgba(caminho, tamanho, pixel)
@@ -68,17 +68,42 @@ def gerar_icone_png(caminho, tamanho, escala, fundo_branco, redondo=False):
 
 
 if __name__ == "__main__":
-    # Gera PNGs (Android legacy/adaptativo + PWA) a partir da logo exata.
-    # Os vetores no repo sao a fonte; PNG e gerado no build/Termux.
-    from pathlib import Path
+    # Gera TODOS os icones da mesma fonte: Android adaptive foreground +
+    # legacy quadrado/redondo (gestor de ficheiros/APK), PWA em
+    # brand-assets.ts (base64) e favicon.ico. Mesma cor em todo o lado.
+    import base64, re, tempfile
     R = Path(__file__).resolve().parent.parent
-    res = R / "android/app/src/main/res"; pub = R / "public/assets"
+    res = R / "android/app/src/main/res"
     for nome, f in {"mdpi":1,"hdpi":1.5,"xhdpi":2,"xxhdpi":3,"xxxhdpi":4}.items():
         gerar_icone_png(res/f"drawable-{nome}/ic_launcher_foreground.png", round(108*f), 0.62, False)
         gerar_icone_png(res/f"mipmap-{nome}/ic_launcher.png", round(48*f), 0.72, True)
         gerar_icone_png(res/f"mipmap-{nome}/ic_launcher_round.png", round(48*f), 0.62, True, True)
-    gerar_icone_png(pub/"icon-192.png",192,0.72,True)
-    gerar_icone_png(pub/"icon-512.png",512,0.72,True)
-    gerar_icone_png(pub/"icon-maskable-512.png",512,0.55,True)
-    gerar_icone_png(pub/"apple-touch-icon.png",180,0.72,True)
-    print("Icones PNG gerados da logo Sar Scan exata.")
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td); novos = {}
+        for chave, tam, esc in [("assets/icon-192.png",192,0.72),
+                                ("assets/icon-512.png",512,0.72),
+                                ("assets/icon-maskable-512.png",512,0.55),
+                                ("assets/apple-touch-icon.png",180,0.72)]:
+            gerar_icone_png(td/"i.png", tam, esc, True)
+            novos[chave] = base64.b64encode((td/"i.png").read_bytes()).decode()
+        # favicon.ico tambem em base64 (binario nao vai no envio Git texto)
+        entradas = []
+        for tam in (16, 32, 48, 64, 128, 256):
+            gerar_icone_png(td/"f.png", tam, 0.72, True)
+            entradas.append((tam, (td/"f.png").read_bytes()))
+        cab = struct.pack("<HHH", 0, 1, len(entradas)); offset = 6 + 16*len(entradas)
+        corpo = b""
+        for tam, dados in entradas:
+            cab += struct.pack("<BBBBHHII", tam % 256, tam % 256, 0, 0, 1, 32,
+                               len(dados), offset); offset += len(dados); corpo += dados
+        novos["favicon.ico"] = base64.b64encode(cab + corpo).decode()
+        ba = R/"src/lib/brand-assets.ts"; txt = ba.read_text()
+        if '"favicon.ico":' not in txt:
+            txt = txt.replace('  "assets/apple-touch-icon.png":',
+                              '  "favicon.ico": "",\n  "assets/apple-touch-icon.png":', 1)
+        for chave, b64 in novos.items():
+            txt, n = re.subn(r'("'+re.escape(chave)+r'":\s*")[A-Za-z0-9+/=]*(")',
+                             r'\g<1>'+b64+r'\g<2>', txt)
+            assert n == 1, chave
+        ba.write_text(txt)
+    print("Icones gerados: adaptive+legacy+PWA+favicon, X verde limao/#0E1600.")
