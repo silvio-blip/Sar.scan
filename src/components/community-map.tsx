@@ -489,9 +489,52 @@ export function CommunityMap(props: CommunityMapProps) {
   const active = props.active !== false;
   const [mapSlow, setMapSlow] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [runSheetPhase, setRunSheetPhase] = useState<
+    "closed" | "wide" | "open" | "closing-down" | "closing-narrow"
+  >("closed");
   const runCardDrag = useDragControls();
   const runCardContentRef = useRef<HTMLDivElement>(null);
-  const [runCardH, setRunCardH] = useState(230);
+  const runPillMeasureRef = useRef<HTMLDivElement>(null);
+  const runBodyMeasureRef = useRef<HTMLDivElement>(null);
+  const runPhaseTimerRef = useRef<number | null>(null);
+  const [pillWidth, setPillWidth] = useState(176);
+  const [bodyHeight, setBodyHeight] = useState(320);
+
+  // Medição e transição em duas fases declaradas abaixo dos estados de atividade/rota.
+
+  useEffect(() => {
+    if (runPhaseTimerRef.current) {
+      window.clearTimeout(runPhaseTimerRef.current);
+      runPhaseTimerRef.current = null;
+    }
+    if (controlsOpen) {
+      // Fase 1: estica na horizontal até à largura total.
+      setRunSheetPhase((prev) => (prev === "open" ? "open" : "wide"));
+      runPhaseTimerRef.current = window.setTimeout(() => {
+        // Fase 2: depois de esticar, sobe na vertical com o conteúdo junto.
+        setRunSheetPhase("open");
+      }, 210);
+    } else {
+      setRunSheetPhase((prev) => {
+        if (prev === "closed") return "closed";
+        // Fase 1 (fechar): desce na vertical com o conteúdo junto.
+        runPhaseTimerRef.current = window.setTimeout(() => {
+          // Fase 2 (fechar): recolhe na horizontal de volta ao tamanho da pílula.
+          setRunSheetPhase("closing-narrow");
+          runPhaseTimerRef.current = window.setTimeout(() => {
+            setRunSheetPhase("closed");
+          }, 210);
+        }, 230);
+        return "closing-down";
+      });
+    }
+    return () => {
+      if (runPhaseTimerRef.current) {
+        window.clearTimeout(runPhaseTimerRef.current);
+        runPhaseTimerRef.current = null;
+      }
+    };
+  }, [controlsOpen]);
   const [locatePrompt, setLocatePrompt] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [speedPaused, setSpeedPaused] = useState(false);
@@ -521,12 +564,6 @@ export function CommunityMap(props: CommunityMapProps) {
   }, [pos]);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [activity, setActivity] = useState(false); // atividade a decorrer = visível
-  // Depois de `activity`: nas dependências antes da declaração = TDZ, crash
-  // "Cannot access 'T' before initialization" ao abrir a Comunidade.
-  useEffect(() => {
-    const el = runCardContentRef.current;
-    if (el) setRunCardH(el.scrollHeight);
-  }, [activity, controlsOpen]);
   const [running, setRunning] = useState(true); // estado a correr / parado
   const [follow, setFollow] = useState(true);
   // Bússola tempo real (Zerox): ícone ativo = mapa/cone rodam continuamente
@@ -535,26 +572,36 @@ export function CommunityMap(props: CommunityMapProps) {
   const compassRef = useRef(true);
   compassRef.current = compassOn;
   const [people, setPeople] = useState<MapPerson[]>([]);
-  // Altura do card = conteúdo real já com largura expandida, com teto
-  // responsivo (sem vazio gigante nem sair do ecrã em telas pequenas).
-  useEffect(() => {
-    const el = runCardContentRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => {
-      const cap = Math.max(220, window.innerHeight - 210);
-      const h = Math.min(el.scrollHeight, cap);
-      setRunCardH((prev) => (Math.abs(prev - h) > 2 ? h : prev));
-    };
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    measure();
-    return () => ro.disconnect();
-  }, [people.length]);
   const [selected, setSelected] = useState<MapPerson | null>(null);
   const [route, setRoute] = useState<{ lat: number; lng: number }[]>([]);
   const [routeM, setRouteM] = useState(0);
   // Rota a pé até destino marcado no mapa (OSRM foot, grátis).
   const [planned, setPlanned] = useState<{ coords: { lat: number; lng: number }[]; distanceM: number; durationS: number; dest: { lat: number; lng: number }; label?: string } | null>(null);
+
+  // Mede a largura exata da pílula fechada e a altura real do corpo expandido
+  // para animar em duas fases líquidas sem distorcer o texto.
+  useEffect(() => {
+    const pill = runPillMeasureRef.current;
+    if (pill && runSheetPhase === "closed") {
+      const w = Math.ceil(pill.scrollWidth);
+      if (w > 60) setPillWidth(w);
+    }
+  }, [activity, running, routeM, runSheetPhase, privacy.trackingConsent]);
+
+  useEffect(() => {
+    const body = runBodyMeasureRef.current;
+    if (!body) return;
+    const update = () => {
+      const h = Math.ceil(body.scrollHeight);
+      if (h > 40) setBodyHeight(Math.min(h, Math.round(window.innerHeight * 0.56)));
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(body);
+    return () => ro.disconnect();
+  }, [activity, people.length, planned, runSheetPhase]);
+
   const [navigating, setNavigating] = useState(false);
   const navigatingRef = useRef(false);
   navigatingRef.current = navigating;
@@ -1580,13 +1627,27 @@ export function CommunityMap(props: CommunityMapProps) {
           </div>
         )}
         {locatePrompt && !pos && !locateDismissed && (
-          <div className="absolute inset-x-3 top-16 z-30 flex max-h-[calc(100dvh-220px)] flex-wrap items-center gap-3 overflow-y-auto rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
-              <MapPin className="size-5" strokeWidth={1.6} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="font-bold text-black">Não te localizámos</p>
-              <p className="text-sm leading-snug text-black/60">Permite a localização para o mapa centrar em ti. Só durante a atividade.</p>
+          <div
+            style={{ top: "calc(env(safe-area-inset-top, 0px) + 64px)" }}
+            className="absolute left-3 right-16 z-30 mx-auto max-w-[380px] rounded-[22px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]"
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
+                <MapPin className="size-5" strokeWidth={1.6} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-bold leading-tight text-black">Não te localizámos</p>
+                <p className="mt-1 break-words text-sm leading-snug text-black/60">
+                  Permite a localização para o mapa centrar em ti. Só durante a atividade.
+                </p>
+              </div>
+              <button
+                aria-label="Fechar"
+                onClick={() => setLocateDismissed(true)}
+                className="pressable flex size-8 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black"
+              >
+                <X className="size-4" strokeWidth={1.7} />
+              </button>
             </div>
             <button
               onClick={() => {
@@ -1597,12 +1658,9 @@ export function CommunityMap(props: CommunityMapProps) {
                   { enableHighAccuracy: true, timeout: 15000 },
                 );
               }}
-              className="pressable shrink-0 rounded-full bg-black px-4 py-2.5 text-sm font-bold text-white"
+              className="pressable mt-3 w-full rounded-full bg-black px-4 py-2.5 text-sm font-bold text-white"
             >
               Permitir localização
-            </button>
-            <button aria-label="Fechar" onClick={() => setLocateDismissed(true)} className="pressable flex size-8 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black">
-              <X className="size-4" strokeWidth={1.7} />
             </button>
           </div>
         )}
@@ -1688,30 +1746,30 @@ export function CommunityMap(props: CommunityMapProps) {
         )}
         {/* Sem consentimento: explicação ANTES de pedir GPS */}
         {!privacy.trackingConsent && controlsOpen && (
-          <div style={{ bottom: navClear }} className="absolute inset-x-3 z-30 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
+          <div style={{ bottom: navClear }} className="liquid-stretch absolute inset-x-3 z-30 mx-auto max-w-[400px] rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
             <div className="flex items-start gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-black text-[#4ade80]">
                 <ShieldCheck className="size-5" strokeWidth={1.6} />
               </span>
               <div className="min-w-0">
-                <p className="font-bold text-black">O mapa só te localiza com a tua permissão</p>
-                <p className="mt-1 text-sm leading-snug text-black/60">
+                <p className="font-bold leading-tight text-black">O mapa só te localiza com a tua permissão</p>
+                <p className="mt-1 break-words text-sm leading-snug text-black/60">
                   A app <strong className="text-black">não rastreia sempre</strong> — só durante a atividade, só
                   para quem tu escolheres, e a presença expira sozinha. Podes parar e sair do mapa a qualquer
                   momento. Sem permissão, mostramos Lisboa aproximada.
                 </p>
               </div>
             </div>
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3.5 flex gap-2">
               <button
                 onClick={consentAndStart}
-                className="pressable flex flex-1 items-center justify-center gap-2 rounded-full bg-black py-3 font-bold text-white"
+                className="pressable flex flex-1 items-center justify-center gap-2 rounded-full bg-black px-4 py-2.5 text-sm font-bold text-white"
               >
-                <Navigation className="size-4" strokeWidth={1.7} /> Permitir e começar
+                <Navigation className="size-4 shrink-0" strokeWidth={1.7} /> Permitir e começar
               </button>
               <button
                 onClick={props.onOpenPrivacy}
-                className="pressable rounded-full bg-black/[0.06] px-4 py-3 font-semibold text-black"
+                className="pressable shrink-0 rounded-full bg-black/[0.06] px-4 py-2.5 text-sm font-semibold text-black"
               >
                 Privacidade
               </button>
@@ -1720,9 +1778,9 @@ export function CommunityMap(props: CommunityMapProps) {
         )}
 
         {privacy.trackingConsent && geoError && (
-          <div style={{ bottom: navClear }} className="absolute inset-x-3 z-30 flex items-start gap-2.5 rounded-[24px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
+          <div style={{ bottom: navClear }} className="absolute inset-x-3 z-30 mx-auto flex max-w-[400px] items-start gap-2.5 rounded-[22px] bg-white p-4 shadow-[0_18px_44px_rgba(0,0,0,0.35)]">
             <MapPin className="mt-0.5 size-5 shrink-0 text-black" strokeWidth={1.6} />
-            <p className="text-sm leading-snug text-black/70">
+            <p className="break-words text-sm leading-snug text-black/70">
               <strong className="text-black">Sem localização.</strong> {geoError} O mapa fica centrado em Lisboa
               aproximada.
             </p>
@@ -1826,193 +1884,269 @@ export function CommunityMap(props: CommunityMapProps) {
         </AnimatePresence>
       </div>
 
-      {/* Controlos de atividade e visibilidade — flutuam sobre o mapa,
-          sempre acima da barra de navegação. */}
+      {/* Controlos de atividade e visibilidade — animação líquida real em duas fases:
+          Abrir: 1) estica na horizontal -> 2) sobe na vertical com os elementos juntos.
+          Fechar: 1) desce na vertical com os elementos juntos -> 2) recolhe na horizontal. */}
       {privacy.trackingConsent && (
-        <motion.div
-          drag="y"
-          dragListener={false}
-          dragControls={runCardDrag}
-          dragConstraints={{ top: 0, bottom: 0 }}
-          dragElastic={{ top: 0, bottom: 0.6 }}
-          onDragEnd={(_, info) => { if (info.offset.y > 56 || info.velocity.y > 420) setControlsOpen(false); }}
-          initial={false}
-          // SÓ abre/fecha à mão (Zerox): alvo único por estado, sem
-          // keyframes — antes, cada atualização de pessoas mudava
-          // runCardH e a animação de keyframes REINICIAVA desde grande
-          // (modal a piscar/abrir sozinho quando um amigo começava).
-          // 2 tempos mantidos via delays por propriedade: abrir =
-          // largura primeiro, altura depois; fechar = reverse exato.
-          animate={controlsOpen ? {
-            width: "calc(100% - 24px)",
-            height: runCardH,
-            borderRadius: 24,
-            backgroundColor: "rgba(255,255,255,0.97)",
-          } : {
-            width: activity ? "min(340px, calc(100% - 24px))" : "min(240px, calc(100% - 24px))",
-            height: 48,
-            borderRadius: 999,
-            backgroundColor: "rgba(255,255,255,0.97)",
-          }}
-          transition={controlsOpen ? {
-            width: { duration: 0.29, ease: [0.32, 0.72, 0.24, 1] },
-            height: { duration: 0.34, delay: 0.28, ease: [0.32, 0.72, 0.24, 1] },
-            borderRadius: { duration: 0.62, ease: [0.32, 0.72, 0.24, 1] },
-          } : {
-            height: { duration: 0.29, ease: [0.32, 0.72, 0.24, 1] },
-            width: { duration: 0.34, delay: 0.28, ease: [0.32, 0.72, 0.24, 1] },
-            borderRadius: { duration: 0.62, ease: [0.32, 0.72, 0.24, 1] },
-          }}
-          style={{ bottom: navClear, x: "-50%" }}
-          className="absolute left-1/2 z-30 overflow-hidden shadow-[0_18px_44px_rgba(0,0,0,0.3)]"
+        <div
+          style={{ bottom: navClear }}
+          className="pointer-events-none fixed inset-x-0 z-30 flex justify-center px-3"
         >
-          <div ref={runCardContentRef} className="max-h-full space-y-3 overflow-y-auto p-3 [scrollbar-width:none]">
-          <div className={`flex items-center gap-1.5 ${controlsOpen ? "justify-center" : "justify-between"}`}>
-          <button
-            onClick={() => {
-              if (!controlsOpen && runCardContentRef.current)
-                setRunCardH(runCardContentRef.current.scrollHeight);
-              setControlsOpen((o) => !o);
-            }}
-            onPointerDown={(e) => { if (controlsOpen) runCardDrag.start(e); }}
-            aria-expanded={controlsOpen}
-            style={{ touchAction: controlsOpen ? "none" : undefined }}
-            className={`pressable flex min-w-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold ${controlsOpen ? "bg-black/[0.06] text-black" : "flex-1 justify-start bg-transparent text-black"}`}>
-            <span className="h-1.5 w-6 shrink-0 rounded-full bg-black/25" />
-            <span className="min-w-0 truncate tabular-nums">
-              {activity ? (
-                <RunTimerReadout
-                  startedAt={startedAt}
-                  totalPausedRef={totalPausedRef}
-                  pausedSinceRef={pausedSinceRef}
-                  routeM={routeM}
-                />
-              ) : (
-                "Iniciar corrida"
-              )}{" "}
-              {controlsOpen ? "▾" : "▴"}
-            </span>
-          </button>
-          {activity && !controlsOpen && (
-            <div className="flex shrink-0 gap-1">
-              <button aria-label={running ? "Pausar" : "Continuar"} onClick={(e) => { e.stopPropagation(); setRunning((r) => !r); }} className="pressable flex size-8 items-center justify-center rounded-full bg-black text-white">
-                {running ? <Pause className="size-4" /> : <Play className="size-4" />}
-              </button>
-              <button aria-label="Mudar estado" onClick={(e) => { e.stopPropagation(); setRunning((r) => !r); }} className="pressable flex size-8 items-center justify-center rounded-full bg-black/[0.07] text-black">
-                <Footprints className="size-4" />
-              </button>
-              <button aria-label="Parar atividade" onClick={(e) => { e.stopPropagation(); setConfirmStop(true); }} className="pressable flex size-8 items-center justify-center rounded-full bg-black/[0.07] text-black">
-                <Square className="size-3.5" />
-              </button>
-            </div>
-          )}
-          </div>
-          <motion.div
-            initial={false}
-            animate={{ opacity: controlsOpen ? 1 : 0 }}
-            transition={{ duration: 0.25, delay: controlsOpen ? 0.34 : 0 }}
-            style={{ pointerEvents: controlsOpen ? "auto" : "none" }}
-            aria-hidden={!controlsOpen}
-            className="space-y-3"
-          >
-          <div className="flex gap-2">
-            {!activity ? (
-              <button
-                onClick={startActivity}
-                className="pressable flex min-w-0 flex-1 items-center justify-center gap-2 truncate rounded-full bg-black px-2 py-3.5 text-sm font-bold text-white"
+          {(() => {
+            const isWide =
+              runSheetPhase === "wide" ||
+              runSheetPhase === "open" ||
+              runSheetPhase === "closing-down";
+            const isExpanded = runSheetPhase === "open";
+            const showBody = runSheetPhase !== "closed";
+            const headerHeight = 48;
+            const targetWidth = isWide ? "min(420px, calc(100vw - 24px))" : `${pillWidth}px`;
+            const targetHeight = isExpanded ? `${headerHeight + bodyHeight}px` : `${headerHeight}px`;
+            const targetRadius = isExpanded ? "24px" : "9999px";
+            return (
+              <motion.div
+                drag={isExpanded ? "y" : false}
+                dragListener={false}
+                dragControls={runCardDrag}
+                dragConstraints={{ top: 0, bottom: 0 }}
+                dragElastic={{ top: 0, bottom: 0.45 }}
+                onDragEnd={(_, info) => {
+                  if (info.offset.y > 56 || info.velocity.y > 420) setControlsOpen(false);
+                }}
+                style={{
+                  width: targetWidth,
+                  height: targetHeight,
+                  borderRadius: targetRadius,
+                  transformOrigin: "50% 100%",
+                  transition: [
+                    "width 220ms cubic-bezier(0.22, 1.28, 0.36, 1)",
+                    "height 260ms cubic-bezier(0.22, 1.22, 0.36, 1)",
+                    "border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                  ].join(", "),
+                }}
+                className="pointer-events-auto relative flex flex-col justify-end overflow-hidden bg-white/[0.98] shadow-[0_16px_40px_rgba(0,0,0,0.3)] will-change-[width,height]"
               >
-                <Play className="size-4" strokeWidth={1.8} /> Iniciar atividade
-              </button>
-            ) : (
-              <>
-                <button
-                  onClick={() => setRunning((r) => !r)}
-                  className="pressable min-w-0 flex-1 truncate rounded-full bg-black/[0.06] px-2 py-3.5 text-sm font-bold text-black"
-                >
-                  {running ? "Estou parado" : "Estou a correr"}
-                </button>
-                <button
-                  onClick={() => setConfirmStop(true)}
-                  className="pressable flex min-w-0 flex-1 items-center justify-center gap-2 truncate rounded-full bg-black px-2 py-3.5 text-sm font-bold text-white"
-                >
-                  <Square className="size-4" strokeWidth={1.8} /> Parar atividade
-                </button>
-              </>
-            )}
-            <button
-              onClick={props.onOpenPrivacy}
-              aria-label="Privacidade da localização"
-              className="pressable flex size-[50px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black"
-            >
-              <ShieldCheck className="size-5" strokeWidth={1.6} />
-            </button>
-          </div>
-          <div>
-            <p className="section-label mb-2">Em atividade perto de ti ({people.length})</p>
-            {people.length === 0 ? (
-              <p className="text-sm text-black/45">Ninguém visível agora.</p>
-            ) : (
-              <ul className="max-h-36 space-y-1 overflow-y-auto">
-                {people.map((person) => (
-                  <li key={person.id}>
-                    <button onClick={() => setSelected(person)} className="pressable flex w-full items-center gap-2.5 rounded-2xl bg-black/[0.04] px-3 py-2 text-left">
-                      <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08] text-xs font-bold text-black">
-                        {person.avatarUrl ? <img src={person.avatarUrl} alt="" className="h-full w-full object-cover" /> : initials(person.name)}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-black">{person.name}{person.isFriend ? " · amigo" : ""}</span>
-                      <span className="shrink-0 text-xs font-semibold text-black/50">{person.status === "running" ? "A correr" : "Parado"} · {person.approx ? "≈ " : ""}{fmtDistance(person.distanceM)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <div>
-            <p className="section-label mb-2">Rota a pé</p>
-            {planned ? (
-              <div className="flex items-center gap-2 rounded-2xl bg-black/[0.04] px-3 py-2.5">
-                <RouteIcon className="size-5 shrink-0 text-black" strokeWidth={1.6} />
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-black">
-                  {fmtDistance(planned.distanceM)} · cerca de {Math.max(1, Math.round(planned.durationS / 60))} min a pé
-                </span>
-                <button onClick={() => { setControlsOpen(false); setPickingDest(true); }} className="pressable shrink-0 rounded-full bg-black/[0.07] px-3 py-1.5 text-xs font-bold text-black">Mudar</button>
-                <button onClick={clearPlanned} className="pressable shrink-0 rounded-full bg-black px-3 py-1.5 text-xs font-bold text-white">Limpar</button>
-              </div>
-            ) : (
-              <button
-                onClick={() => { setControlsOpen(false); setPickingDest(true); }}
-                className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.06] py-3 text-sm font-bold text-black"
-              >
-                <Flag className="size-4" strokeWidth={1.7} /> Marcar destino no mapa
-              </button>
-            )}
-            <p className="mt-2 px-1 text-xs leading-snug text-black/50">
-              A rota é sempre por caminhos a pé. O teu rastro é marcado no mapa em tempo real enquanto a atividade decorre.
-            </p>
-          </div>
-          <div>
-            <p className="section-label mb-2">Quem me vê</p>
-            <div className="grid grid-cols-4 gap-1 rounded-full bg-black/[0.05] p-1">
-              {visibilityOptions.map((o) => (
-                <button
-                  key={o.id}
-                  onClick={() => onPrivacyChange({ ...privacy, visibility: o.id })}
-                  className={`pressable min-w-0 truncate rounded-full px-1 py-2 text-[13px] font-semibold transition-colors ${
-                    privacy.visibility === o.id ? "bg-black text-white" : "text-black/55"
+                {/* Cabeçalho fixo em cima (sobe junto com o card quando ele cresce na vertical) */}
+                <div
+                  ref={runPillMeasureRef}
+                  className={`flex h-12 shrink-0 items-center gap-1.5 px-2 ${
+                    isWide ? "w-full justify-center" : "w-fit"
                   }`}
                 >
-                  {o.label}
-                </button>
-              ))}
-            </div>
-            <p className="mt-2 px-1 text-xs leading-snug text-black/50">
-              Estranhos veem só uma posição aproximada; a exata é só para amigos autorizados. Sem histórico público
-              de localização — a presença expira quando paras.
-            </p>
-          </div>
-          </motion.div>
-          </div>
-        </motion.div>
+                  <button
+                    type="button"
+                    onClick={() => setControlsOpen((v) => !v)}
+                    onPointerDown={isExpanded ? (e) => runCardDrag.start(e) : undefined}
+                    aria-expanded={controlsOpen}
+                    style={isExpanded ? { touchAction: "none" } : undefined}
+                    className={`pressable flex min-w-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold text-black transition-colors ${
+                      isWide ? "bg-black/[0.06] px-4" : ""
+                    }`}
+                  >
+                    <span className="h-1.5 w-6 shrink-0 rounded-full bg-black/25" />
+                    <span className="min-w-0 truncate tabular-nums">
+                      {activity ? (
+                        <RunTimerReadout
+                          startedAt={startedAt}
+                          totalPausedRef={totalPausedRef}
+                          pausedSinceRef={pausedSinceRef}
+                          routeM={routeM}
+                        />
+                      ) : (
+                        "Iniciar corrida"
+                      )}{" "}
+                      {controlsOpen ? "▾" : "▴"}
+                    </span>
+                  </button>
+                  {activity && !isWide && (
+                    <div className="flex shrink-0 gap-1 pr-0.5">
+                      <button
+                        aria-label={running ? "Pausar" : "Continuar"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRunning((r) => !r);
+                        }}
+                        className="pressable flex size-8 items-center justify-center rounded-full bg-black text-white"
+                      >
+                        {running ? <Pause className="size-4" /> : <Play className="size-4" />}
+                      </button>
+                      <button
+                        aria-label="Mudar estado"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRunning((r) => !r);
+                        }}
+                        className="pressable flex size-8 items-center justify-center rounded-full bg-black/[0.07] text-black"
+                      >
+                        <Footprints className="size-4" />
+                      </button>
+                      <button
+                        aria-label="Parar atividade"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmStop(true);
+                        }}
+                        className="pressable flex size-8 items-center justify-center rounded-full bg-black/[0.07] text-black"
+                      >
+                        <Square className="size-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Corpo expansível: só aparece e sobe depois de esticar na horizontal;
+                    ao fechar desce e desaparece junto com o card antes de encolher na horizontal. */}
+                {showBody && (
+                  <div
+                    ref={runCardContentRef}
+                    style={{
+                      height: isExpanded ? `${bodyHeight}px` : "0px",
+                      opacity: isExpanded ? 1 : 0,
+                      transform: isExpanded ? "translate3d(0, 0, 0)" : "translate3d(0, 22px, 0)",
+                      transition: [
+                        "height 260ms cubic-bezier(0.22, 1.22, 0.36, 1)",
+                        "opacity 200ms ease-out",
+                        "transform 260ms cubic-bezier(0.22, 1.18, 0.36, 1)",
+                      ].join(", "),
+                      pointerEvents: isExpanded ? "auto" : "none",
+                    }}
+                    className="w-full overflow-y-auto [scrollbar-width:none]"
+                  >
+                    <div ref={runBodyMeasureRef} className="space-y-3 px-3.5 pb-3.5 pt-1">
+                      <div className="flex gap-2">
+                        {!activity ? (
+                          <button
+                            onClick={startActivity}
+                            className="pressable flex min-w-0 flex-1 items-center justify-center gap-2 truncate rounded-full bg-black px-3 py-3 text-sm font-bold text-white"
+                          >
+                            <Play className="size-4" strokeWidth={1.8} /> Iniciar atividade
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => setRunning((r) => !r)}
+                              className="pressable min-w-0 flex-1 truncate rounded-full bg-black/[0.06] px-2 py-3 text-sm font-bold text-black"
+                            >
+                              {running ? "Estou parado" : "Estou a correr"}
+                            </button>
+                            <button
+                              onClick={() => setConfirmStop(true)}
+                              className="pressable flex min-w-0 flex-1 items-center justify-center gap-2 truncate rounded-full bg-black px-2 py-3 text-sm font-bold text-white"
+                            >
+                              <Square className="size-4" strokeWidth={1.8} /> Parar atividade
+                            </button>
+                          </>
+                        )}
+                        <button
+                          onClick={props.onOpenPrivacy}
+                          aria-label="Privacidade da localização"
+                          className="pressable flex size-[46px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black"
+                        >
+                          <ShieldCheck className="size-5" strokeWidth={1.6} />
+                        </button>
+                      </div>
+                      <div>
+                        <p className="section-label mb-2">Em atividade perto de ti ({people.length})</p>
+                        {people.length === 0 ? (
+                          <p className="text-sm text-black/45">Ninguém visível agora.</p>
+                        ) : (
+                          <ul className="max-h-36 space-y-1 overflow-y-auto">
+                            {people.map((person) => (
+                              <li key={person.id}>
+                                <button
+                                  onClick={() => setSelected(person)}
+                                  className="pressable flex w-full items-center gap-2.5 rounded-2xl bg-black/[0.04] px-3 py-2 text-left"
+                                >
+                                  <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08] text-xs font-bold text-black">
+                                    {person.avatarUrl ? (
+                                      <img src={person.avatarUrl} alt="" className="h-full w-full object-cover" />
+                                    ) : (
+                                      initials(person.name)
+                                    )}
+                                  </span>
+                                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-black">
+                                    {person.name}
+                                    {person.isFriend ? " · amigo" : ""}
+                                  </span>
+                                  <span className="shrink-0 text-xs font-semibold text-black/50">
+                                    {person.status === "running" ? "A correr" : "Parado"} ·{" "}
+                                    {person.approx ? "≈ " : ""}
+                                    {fmtDistance(person.distanceM)}
+                                  </span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                      <div>
+                        <p className="section-label mb-2">Rota a pé</p>
+                        {planned ? (
+                          <div className="flex items-center gap-2 rounded-2xl bg-black/[0.04] px-3 py-2.5">
+                            <RouteIcon className="size-5 shrink-0 text-black" strokeWidth={1.6} />
+                            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-black">
+                              {fmtDistance(planned.distanceM)} · cerca de{" "}
+                              {Math.max(1, Math.round(planned.durationS / 60))} min a pé
+                            </span>
+                            <button
+                              onClick={() => {
+                                setControlsOpen(false);
+                                setPickingDest(true);
+                              }}
+                              className="pressable shrink-0 rounded-full bg-black/[0.07] px-3 py-1.5 text-xs font-bold text-black"
+                            >
+                              Mudar
+                            </button>
+                            <button
+                              onClick={clearPlanned}
+                              className="pressable shrink-0 rounded-full bg-black px-3 py-1.5 text-xs font-bold text-white"
+                            >
+                              Limpar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setControlsOpen(false);
+                              setPickingDest(true);
+                            }}
+                            className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.06] py-3 text-sm font-bold text-black"
+                          >
+                            <Flag className="size-4" strokeWidth={1.7} /> Marcar destino no mapa
+                          </button>
+                        )}
+                        <p className="mt-2 px-1 text-xs leading-snug text-black/50">
+                          A rota é sempre por caminhos a pé. O teu rastro é marcado no mapa em tempo real enquanto a
+                          atividade decorre.
+                        </p>
+                      </div>
+                      <div>
+                        <p className="section-label mb-2">Quem me vê</p>
+                        <div className="grid grid-cols-4 gap-1 rounded-full bg-black/[0.05] p-1">
+                          {visibilityOptions.map((o) => (
+                            <button
+                              key={o.id}
+                              onClick={() => onPrivacyChange({ ...privacy, visibility: o.id })}
+                              className={`pressable min-w-0 truncate rounded-full px-1 py-2 text-[13px] font-semibold transition-colors ${
+                                privacy.visibility === o.id ? "bg-black text-white" : "text-black/55"
+                              }`}
+                            >
+                              {o.label}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="mt-2 px-1 text-xs leading-snug text-black/50">
+                          Estranhos veem só uma posição aproximada; a exata é só para amigos autorizados. Sem histórico
+                          público de localização — a presença expira quando paras.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            );
+          })()}
+        </div>
       )}
     </div>,
     document.body,

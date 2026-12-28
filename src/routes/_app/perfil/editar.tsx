@@ -10,19 +10,23 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ArrowLeft, Camera, Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { isInstalledApp, dataURLtoFile } from "@/lib/utils";
-import { useBiometricUnlockToggle } from "@/lib/biometric-unlock";
 import { useTranslation } from "@/lib/strings";
+import { getMyPrivacyPrefs, updateMyPrivacyPrefs } from "@/lib/community";
+import { useCommunityInbox } from "@/lib/community-inbox";
 
 export const Route = createFileRoute("/_app/perfil/editar")({ component: EditarPerfil });
 
 function EditarPerfil() {
   const { user, profile, refresh } = useAuth();
+  const { setPrivacyPrefs } = useCommunityInbox();
   const { t } = useTranslation();
   const nav = useNavigate();
   const [nome, setNome] = useState(profile?.nome ?? "");
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatar_url ?? "");
   const [saving, setSaving] = useState(false);
   const [publicProfile, setPublicProfile] = useState<boolean | null>(null);
+  const [showOnlineStatus, setShowOnlineStatus] = useState(true);
+  const [showReadReceipts, setShowReadReceipts] = useState(true);
   const nomeDirtyRef = useRef(false);
   const avatarDirtyRef = useRef(false);
 
@@ -36,12 +40,17 @@ function EditarPerfil() {
     let alive = true;
     void (async () => {
       try {
-        const { data, error } = await supabase
-          .from("community_profiles")
-          .select("profile_privacy")
-          .eq("user_id", user.id)
-          .maybeSingle();
+        const [{ data, error }, prefs] = await Promise.all([
+          supabase
+            .from("community_profiles")
+            .select("profile_privacy")
+            .eq("user_id", user.id)
+            .maybeSingle(),
+          getMyPrivacyPrefs(user.id),
+        ]);
         if (!alive) return;
+        setShowOnlineStatus(prefs.showOnlineStatus);
+        setShowReadReceipts(prefs.showReadReceipts);
         if (error) {
           console.warn("[EditarPerfil] Erro ao ler privacidade:", error);
           setPublicProfile(false);
@@ -59,7 +68,6 @@ function EditarPerfil() {
     };
   }, [user?.id]);
 
-  const biometric = useBiometricUnlockToggle();
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const initials = (nome || profile?.email || "U").slice(0, 2).toUpperCase();
@@ -253,16 +261,30 @@ function EditarPerfil() {
         .update({ nome: trimmedName, avatar_url: nextAvatar })
         .eq("id", user.id);
       if (error) {
-        toast.error(error.message);
+        const msg = String(error.message || "");
+        toast.error(
+          msg.includes("community_fold")
+            ? "Falta correr o SQL de permissões (community_fold) no Supabase para guardar o perfil público."
+            : msg,
+        );
         return;
       }
       if (publicProfile !== null) {
         const privacyError = await persistPrivacy(user.id, publicProfile, trimmedName, nextAvatar);
         if (privacyError) {
-          toast.error(privacyError.message || "Não foi possível guardar a privacidade do perfil.");
+          const msg = String(privacyError.message || "");
+          toast.error(
+            msg.includes("community_fold")
+              ? "Falta correr o SQL de permissões (community_fold) no Supabase para guardar o perfil público."
+              : msg || "Não foi possível guardar a privacidade do perfil.",
+          );
           return;
         }
       }
+      await Promise.all([
+        updateMyPrivacyPrefs(user.id, { showOnlineStatus, showReadReceipts }).catch(() => undefined),
+        setPrivacyPrefs({ showOnlineStatus, showReadReceipts }).catch(() => undefined),
+      ]);
       await Promise.race([
         refresh(),
         new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
@@ -355,7 +377,7 @@ function EditarPerfil() {
         </div>
       </div>
 
-      <div className="glass-card flex items-center gap-4 p-5">
+      <div className="glass-card liquid-card flex items-center gap-4 p-5">
         <div className="min-w-0 flex-1">
           <p className="font-bold text-neutral-900">Perfil público</p>
           <p className="mt-0.5 text-sm leading-snug text-black/55">
@@ -377,42 +399,45 @@ function EditarPerfil() {
         </button>
       </div>
 
-      <div className="glass-card flex items-center gap-4 p-5">
+      <div className="glass-card liquid-card flex items-center gap-4 p-5">
         <div className="min-w-0 flex-1">
-          <p className="font-bold text-neutral-900">Desbloquear com biometria</p>
+          <p className="font-bold text-neutral-900">Mostrar estado online</p>
           <p className="mt-0.5 text-sm leading-snug text-black/55">
-            {biometric.native === false
-              ? "Só na aplicação instalada: ao abrir, pede a tua digital, rosto ou palavra-passe do telemóvel."
-              : biometric.available === false
-                ? "Este telemóvel não tem digital/rosto nem PIN ativo. Ativa o bloqueio de ecrã nas definições para poderes usar."
-                : biometric.on
-                  ? "Ativo: sempre que a aplicação abrir, pede a tua digital, rosto ou palavra-passe antes de entrar."
-                  : "Ao abrir a aplicação, pede a tua digital, rosto ou palavra-passe do telemóvel antes de entrar."}
+            {showOnlineStatus
+              ? "Os teus contactos veem quando estás online ou visto por último."
+              : "Se desligares, também não vês quando os outros estão online."}
           </p>
-          {biometric.busy && (
-            <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-neutral-700">
-              <Loader2 className="size-3.5 animate-spin" />
-              A abrir pedido de digital ou palavra-passe…
-            </p>
-          )}
-          {biometric.msg && (
-            <p role="alert" className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium leading-snug text-amber-900 ring-1 ring-amber-200">
-              {biometric.msg}
-            </p>
-          )}
         </div>
         <button
           type="button"
           role="switch"
-          aria-checked={biometric.on}
-          aria-busy={biometric.busy}
-          aria-label="Desbloquear com biometria"
-          onClick={() => void biometric.toggle()}
-          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] active:opacity-80 ${biometric.on ? "bg-[#22c55e]" : "bg-black/22"}`}
+          aria-checked={showOnlineStatus}
+          aria-label="Mostrar estado online"
+          onClick={() => setShowOnlineStatus((v) => !v)}
+          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] ${showOnlineStatus ? "bg-[#22c55e]" : "bg-black/22"}`}
         >
-          <span className={`pointer-events-none absolute left-1 top-1 flex size-6 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200 ease-out ${biometric.on ? "translate-x-6" : "translate-x-0"}`}>
-            {biometric.busy && <Loader2 className="size-3.5 animate-spin text-neutral-600" />}
-          </span>
+          <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200 ease-out ${showOnlineStatus ? "translate-x-6" : "translate-x-0"}`} />
+        </button>
+      </div>
+
+      <div className="glass-card liquid-card flex items-center gap-4 p-5">
+        <div className="min-w-0 flex-1">
+          <p className="font-bold text-neutral-900">Confirmações de leitura (Visto)</p>
+          <p className="mt-0.5 text-sm leading-snug text-black/55">
+            {showReadReceipts
+              ? "Mostra o visto duplo verde quando as mensagens são lidas."
+              : "Se desligares, também não vês quando os outros leem as tuas mensagens."}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showReadReceipts}
+          aria-label="Confirmações de leitura"
+          onClick={() => setShowReadReceipts((v) => !v)}
+          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] ${showReadReceipts ? "bg-[#22c55e]" : "bg-black/22"}`}
+        >
+          <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200 ease-out ${showReadReceipts ? "translate-x-6" : "translate-x-0"}`} />
         </button>
       </div>
 

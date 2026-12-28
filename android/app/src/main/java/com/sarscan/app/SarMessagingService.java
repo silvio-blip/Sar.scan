@@ -1,24 +1,45 @@
 package com.sarscan.app;
-import android.app.ActivityManager;
+import android.app.KeyguardManager;
 import android.content.Context;
+import android.os.PowerManager;
 import androidx.annotation.NonNull;
 import com.capacitorjs.plugins.pushnotifications.MessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 import java.util.Map;
-/** FCM data-only de chamada/mensagem tratado nativamente (app fechada
- * acorda a tocar/vibrar com botões). Outros pushes: comportamento
- * normal do plugin Capacitor (super). Conteúdo de mensagem NUNCA vem
- * no push (E2E): aqui só nome do remetente; o texto desencriptado no
- * dispositivo substitui a notificação via plugin quando o JS acorda. */
+/** FCM data-only de chamada/mensagem/convites tratado nativamente (app fechada
+ * acorda a tocar/vibrar com botões e avatar do remetente). */
 public class SarMessagingService extends MessagingService {
   @Override public void onMessageReceived(@NonNull RemoteMessage msg) {
+    PowerManager.WakeLock wl = null;
+    try {
+      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+      if (pm != null) {
+        wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sarscan:fcm_delivery");
+        wl.setReferenceCounted(false);
+        wl.acquire(8_000L);
+      }
+    } catch (Throwable ignored) {}
+    try {
+      handleMessage(msg);
+    } finally {
+      if (wl != null) {
+        try { if (wl.isHeld()) wl.release(); } catch (Throwable ignored) {}
+      }
+    }
+  }
+  private void handleMessage(@NonNull RemoteMessage msg) {
     Map<String, String> d = msg.getData();
     String kind = d.get("kind");
     if ("call".equals(kind)) {
       if (isForeground()) { super.onMessageReceived(msg); return; }
       String caller = d.getOrDefault("callerName", "Sar Scan");
-      CallForegroundService.start(this, caller, d.get("fromUserId"), true,
-        "1".equals(d.get("video")), false, d.get("callerAvatar"));
+      try {
+        CallForegroundService.start(this, caller, d.get("fromUserId"), true,
+          "1".equals(d.get("video")), false, d.get("callerAvatar"));
+      } catch (Throwable ignored) {
+        CallNotifications.showIncoming(this, caller, d.get("fromUserId"),
+          "1".equals(d.get("video")), d.get("callerAvatar"));
+      }
       return;
     }
     if ("call-ended".equals(kind)) {
@@ -41,20 +62,31 @@ public class SarMessagingService extends MessagingService {
         d.get("conversationId"), d.get("seq"), d.get("fromUserId"), d.get("callerAvatar"));
       return;
     }
+    if ("friend_request".equals(kind) || "run".equals(kind) || "group_invite".equals(kind)) {
+      String sender = d.getOrDefault("callerName", "Sar Scan");
+      String title = d.get("title");
+      if (title == null || title.isEmpty()) {
+        title = "friend_request".equals(kind)
+          ? ("Pedido de amizade de " + sender)
+          : "group_invite".equals(kind)
+            ? ("Convite para grupo de " + sender)
+            : ("Convite de corrida de " + sender);
+      }
+      String text = d.get("body");
+      String uniqueKey = kind + ":" + d.getOrDefault("fromUserId", "") + ":" + d.getOrDefault("conversationId", "");
+      CallNotifications.showInvite(this, title, text, d.get("url"), d.get("callerAvatar"), uniqueKey);
+      return;
+    }
     super.onMessageReceived(msg);
   }
   private boolean isForeground() {
-    // App aberta no ecrã: nada de push/ring do sistema, a chamada e a
-    // mensagem acontecem direto dentro da app (realtime/banner interno).
-    if (AppForeground.isVisible()) return true;
+    if (!AppForeground.isVisible()) return false;
     try {
-      ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-      for (ActivityManager.RunningAppProcessInfo p : am.getRunningAppProcesses()) {
-        if (p.processName.equals(getPackageName()))
-          return p.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-            || p.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
-      }
+      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+      if (pm != null && !pm.isInteractive()) return false;
+      KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+      if (km != null && km.isKeyguardLocked()) return false;
     } catch (Throwable ignored) {}
-    return false;
+    return true;
   }
 }

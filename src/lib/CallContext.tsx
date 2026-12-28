@@ -76,6 +76,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const otherUserRef = useRef<UserProfile | null>(null);
   const callerIdRef = useRef<string | null>(null);
   const pendingAnswerRef = useRef(false);
+  const [pendingAnswer, setPendingAnswer] = useState(false);
+  const peerReadyRef = useRef(false);
   const [showVoicePermissionDialog, setShowVoicePermissionDialog] = useState(false);
   const [muted, setMuted] = useState(false);
   const [callVideo, setCallVideo] = useState(false);
@@ -151,6 +153,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     ringingAudioRef.current?.pause();
+    void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
     dialingAudioRef.current?.pause();
     stopDialingToneRef.current?.();
     stopVibration();
@@ -274,7 +277,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // ao atender entrar direto sem prompt a meio nem desligar.
     void ensureNativeCallPermissions(false).catch(() => undefined);
     if (incomingHiddenRef.current) return;
-    ringingAudioRef.current?.play().catch(() => undefined);
+    const plugin = nativeCallPlugin();
+    if (plugin?.playRingtone || isInstalledApp()) {
+      void plugin?.playRingtone?.().catch(() => undefined);
+    } else {
+      ringingAudioRef.current?.play().catch(() => undefined);
+    }
     startVibration();
   }, [startVibration]);
   const startRingingRef = useRef(startRinging);
@@ -386,6 +394,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       incomingCallRef.current?.close();
 
       ringingAudioRef.current?.pause();
+      void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
       dialingAudioRef.current?.pause();
       stopVibration();
 
@@ -400,12 +409,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
       }
       ringingAudioRef.current?.pause();
+      void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
       dialingAudioRef.current?.pause();
       stopVibration();
       // Estado final visível e auto-fecha (efeito abaixo): quem ligou e
       // foi recusado vê "recusada"; quem tocava e o outro cancelou vê
       // "não atendida"; em chamada vê "terminada". Tentar outra vez fica.
       pendingAnswerRef.current = false;
+      setPendingAnswer(false);
       void nativeCallPlugin()?.stop?.().catch(() => undefined);
       const finalStatus =
         signalType === "BUSY"
@@ -637,8 +648,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const respondPeerId = useCallback((targetId: string) => {
     let tries = 0;
     const go = () => {
-      if (peerIdRef.current) sendCallSignal(targetId, "CALL_RESPONSE", { peerId: peerIdRef.current });
-      else if (tries++ < 30) setTimeout(go, 500);
+      if (peerReadyRef.current && peerIdRef.current) {
+        sendCallSignal(targetId, "CALL_RESPONSE", { peerId: peerIdRef.current });
+      } else if (tries++ < 40) {
+        setTimeout(go, 400);
+      }
     };
     go();
   }, [sendCallSignal]);
@@ -654,13 +668,16 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // PeerJS via CALL_RESPONSE e atender automaticamente ao chegar.
       if (statusRef.current.type === "ringing" && otherId) {
         pendingAnswerRef.current = true;
+        setPendingAnswer(true);
         respondPeerId(otherId);
       }
       return;
     }
     try {
       pendingAnswerRef.current = false;
+      setPendingAnswer(false);
       ringingAudioRef.current?.pause();
+      void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
       stopVibration();
       void nativeCallPlugin()?.stop?.().catch(() => undefined);
       // Permissão NATIVA primeiro (plugin registado): pedido do
@@ -668,13 +685,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const stream = await acquireCallStream(callVideoRef.current);
       setLocalStream(stream);
       localStreamRef.current = stream;
+      stopDialingTone();
+      statusRef.current = { type: "connected" };
+      setStatus({ type: "connected" });
       if (user?.id && otherId) {
         void supabase.from("active_calls").update({ status: "connected" })
           .match({ caller_id: otherId, receiver_id: user.id }).then(() => {}, () => {});
       }
-      stopDialingTone();
-      statusRef.current = { type: "connected" };
-      setStatus({ type: "connected" });
       const currentIncoming = incomingCallRef.current;
       setIncomingCall(null);
       incomingCallRef.current = null;
@@ -696,6 +713,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toast.error("Permite o microfone e toca Atender outra vez — a chamada continua a tocar.");
       setShowVoicePermissionDialog(true);
       pendingAnswerRef.current = false;
+      setPendingAnswer(false);
       statusRef.current = { type: "ringing" };
       setStatus({ type: "ringing" });
     }
@@ -865,9 +883,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (
               nextRow.receiver_id === user.id &&
               nextRow.status === "connected" &&
-              currentStatus.type === "ringing"
+              currentStatus.type === "ringing" &&
+              !pendingAnswerRef.current
             ) {
               ringingAudioRef.current?.pause();
+              void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
               stopVibration();
               if (activeNotificationRef.current) {
                 activeNotificationRef.current.close();
@@ -926,12 +946,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setOtherUser((cur) => (cur?.id === from ? cur : { id: from, nome: cur?.nome ?? null, avatar_url: cur?.avatar_url ?? null }));
           setStatus({ type: "ringing" });
           startRingingRef.current();
-          // Responder com o nosso PeerId: quem liga inicia a ligação PeerJS.
+          // Responder com o nosso PeerId assim que o PeerJS estiver aberto.
           const respond = (tries = 0) => {
-            if (peerIdRef.current) {
+            if (peerReadyRef.current && peerIdRef.current) {
               sendCallSignal(from, "CALL_RESPONSE", { peerId: peerIdRef.current });
-            } else if (tries < 20) {
-              setTimeout(() => respond(tries + 1), 500);
+            } else if (tries < 30) {
+              setTimeout(() => respond(tries + 1), 400);
             }
           };
           respond();
@@ -1009,13 +1029,20 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       peerInstance = newPeer;
       setPeer(newPeer);
       peerRef.current = newPeer;
+      peerReadyRef.current = false;
       setPeerId(finalId);
       peerIdRef.current = finalId;
 
       newPeer.on("open", (pId) => {
         console.log("Peer successfully open with ID:", pId);
+        peerReadyRef.current = true;
         setPeerId(pId);
         peerIdRef.current = pId;
+        // Se estava a aguardar atendimento fora da app, reenvia já o PeerId aberto.
+        const waitId = callerIdRef.current || otherUserRef.current?.id;
+        if (pendingAnswerRef.current && waitId) {
+          sendCallSignal(waitId, "CALL_RESPONSE", { peerId: pId });
+        }
         // Se cair e voltar, forçamos um status idle se não estiver em chamada real
         if (statusRef.current.type === "ended") {
           resetCall();
@@ -1084,9 +1111,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             toast.error("Erro de conexão persistente. Tente recarregar a página.");
           }
         } else if (errorType === "peer-unavailable") {
-          // This happens if the handshake target went offline
+          // Liberta activeCallRef para um próximo CALL_RESPONSE poder religar.
+          if (statusRef.current.type === "calling") {
+            activeCallRef.current = null;
+            setActiveCall(null);
+          }
           console.log("Target peer unavailable");
         } else if (errorType === "disconnected" || errorType === "network") {
+          peerReadyRef.current = false;
           console.log("Peer disconnected, attempting to reconnect...");
           if (!newPeer.destroyed) {
             try {
@@ -1201,26 +1233,43 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const handle = (a: NativeAction) => {
       if (a.type === "answer") {
-        // Atender na notificação: trazer a cena da chamada para a
-        // frente dentro da app e atender, mesmo que o estado ainda
-        // não tenha restaurado (app morta/fechada).
+        // Atender na notificação: parar toque nativo, trazer ecrã da
+        // chamada para a frente e ligar sem desligar nem spammar sinais.
+        void nativeCallPlugin()?.stop?.().catch(() => undefined);
+        ringingAudioRef.current?.pause();
+        void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
+        stopVibration();
         setMinimized(false);
         incomingHiddenRef.current = false;
         setIncomingHidden(false);
-        if (a.fromId && statusRef.current.type === "idle") {
-          callerIdRef.current = a.fromId;
-          void fetchOtherUserProfileRef.current(a.fromId);
+        const targetId = a.fromId || callerIdRef.current || otherUserRef.current?.id || "";
+        if (targetId && (statusRef.current.type === "idle" || statusRef.current.type === "ringing")) {
+          callerIdRef.current = targetId;
+          void fetchOtherUserProfileRef.current(targetId);
+          setOtherUser((cur) => (cur?.id === targetId ? cur : { id: targetId, nome: cur?.nome ?? null, avatar_url: cur?.avatar_url ?? null }));
           statusRef.current = { type: "ringing" };
           setStatus({ type: "ringing" });
           pendingAnswerRef.current = true;
-          respondPeerIdRef.current(a.fromId);
+          setPendingAnswer(true);
+          if (incomingCallRef.current) {
+            void answerCallRef.current();
+          } else {
+            respondPeerIdRef.current(targetId);
+            let retries = 0;
+            const retryHandshake = () => {
+              if (!pendingAnswerRef.current || statusRef.current.type !== "ringing") return;
+              if (incomingCallRef.current) {
+                void answerCallRef.current();
+                return;
+              }
+              if (retries++ < 10) {
+                respondPeerIdRef.current(targetId);
+                setTimeout(retryHandshake, 3000);
+              }
+            };
+            setTimeout(retryHandshake, 3000);
+          }
         }
-        let tries = 0;
-        const tryAnswer = () => {
-          if (statusRef.current.type === "ringing") void answerCallRef.current();
-          else if (tries++ < 60) setTimeout(tryAnswer, 500);
-        };
-        tryAnswer();
       } else if (a.type === "decline" || a.type === "end") {
         void nativeCallPlugin()?.stop?.().catch(() => undefined);
         if (["ringing", "calling", "connected"].includes(statusRef.current.type)) {
@@ -1290,7 +1339,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // Atender/Recusar padrão (som/vibração voltam ao abrir).
             incomingHiddenRef.current = false;
             setIncomingHidden(false);
-            ringingAudioRef.current?.play().catch(() => undefined);
+            const plugin = nativeCallPlugin();
+            if (plugin?.playRingtone || isInstalledApp()) {
+              void plugin?.playRingtone?.().catch(() => undefined);
+            } else {
+              ringingAudioRef.current?.play().catch(() => undefined);
+            }
             startVibration();
           }}
           aria-label={`Abrir chamada de ${otherUser?.nome || "utilizador"}`}
@@ -1430,6 +1484,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
               incomingHiddenRef.current = true;
               setIncomingHidden(true);
               ringingAudioRef.current?.pause();
+              void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
               stopVibration();
               activeNotificationRef.current?.close();
               activeNotificationRef.current = null;
@@ -1449,7 +1504,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{otherUser?.nome || "Atleta Sar Scan"}</p>
               <p className="text-sm text-white/60">
-                {status.type === "ringing" && "A ligar-te… chamada de voz encriptada"}
+                {status.type === "ringing" && (pendingAnswer ? "A conectar à chamada…" : "A ligar-te… chamada de voz encriptada")}
                 {status.type === "calling" && "A chamar… a notificar o outro telemóvel"}
                 {status.type === "connected" && `Em chamada · ${formatTime(callDuration)}${muted ? " · microfone mutado" : ""}`}
                 {status.type === "ended" && "Chamada terminada"}

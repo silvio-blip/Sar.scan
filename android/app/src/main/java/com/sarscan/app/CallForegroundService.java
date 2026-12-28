@@ -7,8 +7,8 @@ import android.os.*;
  * vibração) com notificação heads-up/full-screen, e em curso com
  * notificação ongoing Mutar/Desligar fora da app. */
 public class CallForegroundService extends Service {
-  private Ringtone ringtone;
   private Vibrator vibrator;
+  private PowerManager.WakeLock wakeLock;
   public IBinder onBind(Intent i) { return null; }
   public int onStartCommand(Intent i, int flags, int id) {
     String title = i != null ? i.getStringExtra("title") : null;
@@ -17,12 +17,8 @@ public class CallForegroundService extends Service {
     boolean video = i != null && i.getBooleanExtra("video", false);
     boolean muted = i != null && i.getBooleanExtra("muted", false);
     String avatar = i != null ? i.getStringExtra("avatar") : null;
-    // A tocar com a app já aberta: sem notificação/ring do sistema,
-    // o ecrã de chamada dentro da app trata de tudo.
-    if (ringing && AppForeground.isVisible()) {
-      // startForegroundService() obriga a startForeground() mesmo para
-      // parar já — sem isto o Android mata o processo
-      // (ForegroundServiceDidNotStartInTimeException, log 27/12 21:01).
+    // A tocar com a app já aberta E ecrã ligado/desbloqueado: sem serviço.
+    if (ringing && AppForeground.isVisible() && isScreenInteractiveAndUnlocked()) {
       try {
         CallNotifications.channels(this);
         startForeground(CallNotifications.ID_INCOMING,
@@ -45,23 +41,58 @@ public class CallForegroundService extends Service {
         startForeground(notifId, n);
       }
     } catch (Throwable e) {
-      // Sem permissão FGS de microfone neste momento: notificação direta na mesma.
       androidx.core.app.NotificationManagerCompat.from(this).notify(notifId, n);
     }
-    if (ringing) startRinging(); else stopRinging();
+    if (ringing) {
+      wakeScreen();
+      startRinging();
+      CallNotifications.refreshIncomingAvatarAsync(this, title != null ? title : "Sar Scan", fromId, video, avatar);
+      if (!isScreenInteractiveAndUnlocked()) {
+        try {
+          Intent callUi = new Intent(this, MainActivity.class);
+          callUi.setFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK
+              | Intent.FLAG_ACTIVITY_SINGLE_TOP
+              | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+              | Intent.FLAG_ACTIVITY_CLEAR_TOP
+          );
+          callUi.putExtra("sar_action", "incoming_call");
+          callUi.putExtra("fromId", fromId);
+          startActivity(callUi);
+        } catch (Throwable ignored) {}
+      }
+    } else {
+      stopRinging();
+    }
     return START_STICKY;
   }
-  private void startRinging() {
-    if (ringtone == null) {
-      try {
-        android.net.Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-        ringtone = RingtoneManager.getRingtone(this, uri);
-        if (ringtone != null) {
-          if (Build.VERSION.SDK_INT >= 28) ringtone.setLooping(true);
-          ringtone.play();
-        }
-      } catch (Throwable ignored) {}
+  private boolean isScreenInteractiveAndUnlocked() {
+    try {
+      PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+      if (pm != null && !pm.isInteractive()) return false;
+      KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+      if (km != null && km.isKeyguardLocked()) return false;
+      return true;
+    } catch (Throwable ignored) {
+      return true;
     }
+  }
+  @SuppressWarnings("deprecation")
+  private void wakeScreen() {
+    try {
+      if (wakeLock != null && wakeLock.isHeld()) return;
+      PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+      if (pm == null) return;
+      int level = PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+        | PowerManager.ACQUIRE_CAUSES_WAKEUP
+        | PowerManager.ON_AFTER_RELEASE;
+      wakeLock = pm.newWakeLock(level, "sarscan:incoming_call");
+      wakeLock.setReferenceCounted(false);
+      wakeLock.acquire(30_000L);
+    } catch (Throwable ignored) {}
+  }
+  private void startRinging() {
+    SystemRingtonePlayer.play(this);
     if (vibrator == null) {
       vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
       if (vibrator != null) {
@@ -73,12 +104,24 @@ public class CallForegroundService extends Service {
     }
   }
   private void stopRinging() {
-    if (ringtone != null) { try { ringtone.stop(); } catch (Throwable ignored) {} ringtone = null; }
+    SystemRingtonePlayer.stop();
     if (vibrator != null) { vibrator.cancel(); vibrator = null; }
+    if (wakeLock != null) {
+      try { if (wakeLock.isHeld()) wakeLock.release(); } catch (Throwable ignored) {}
+      wakeLock = null;
+    }
   }
   public void onDestroy() { stopRinging(); super.onDestroy(); }
   public static void start(Context c, String title, String fromId, boolean ringing, boolean video, boolean muted, String avatar) {
-    if (ringing && AppForeground.isVisible()) return; // app aberta: chamada dentro da app
+    if (ringing && AppForeground.isVisible()) {
+      try {
+        PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+        boolean interactive = pm == null || pm.isInteractive();
+        boolean unlocked = km == null || !km.isKeyguardLocked();
+        if (interactive && unlocked) return;
+      } catch (Throwable ignored) { return; }
+    }
     Intent i = new Intent(c, CallForegroundService.class);
     i.putExtra("title", title); i.putExtra("fromId", fromId);
     i.putExtra("ringing", ringing); i.putExtra("video", video); i.putExtra("muted", muted); i.putExtra("avatar", avatar);

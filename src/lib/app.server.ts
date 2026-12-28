@@ -585,6 +585,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       if (!admin) return res.status(500).json({ error: "Supabase Admin não disponível." });
       const [
         { data: fr },
+        { data: pendingFr },
         { data: mine },
         { data: members },
         { data: inCall },
@@ -592,11 +593,19 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         { data: sender },
         { data: senderCp },
         { data: msgRow },
+        { data: convRow },
       ] = await Promise.all([
         admin.from("friendships").select("id")
           .eq("status", "accepted")
           .or(`and(requester_id.eq.${user.id},addressee_id.eq.${targetUserId}),and(requester_id.eq.${targetUserId},addressee_id.eq.${user.id})`)
           .maybeSingle(),
+        kind === "friend_request"
+          ? admin.from("friendships").select("id")
+              .eq("status", "pending")
+              .eq("requester_id", user.id)
+              .eq("addressee_id", targetUserId)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
         admin.from("run_participants").select("run_id").eq("user_id", user.id),
         conversationId
           ? admin.from("conversation_members").select("user_id").eq("conversation_id", conversationId).in("user_id", [user.id, targetUserId])
@@ -610,8 +619,11 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         kind === "message" && conversationId && seq
           ? admin.from("community_messages").select("body").eq("conversation_id", conversationId).eq("seq", Number(seq)).eq("sender_id", user.id).maybeSingle()
           : Promise.resolve({ data: null }),
+        kind === "message" && conversationId
+          ? admin.from("conversations").select("kind,title").eq("id", conversationId).maybeSingle()
+          : Promise.resolve({ data: null }),
       ]);
-      let allowed = !!fr;
+      let allowed = !!fr || !!(kind === "friend_request" && pendingFr);
       if (!allowed && conversationId) {
         allowed = (members ?? []).length >= 2;
       }
@@ -633,15 +645,14 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       let pushTitle = String(title || "Sar Scan Comunidade").slice(0, 80);
       let pushBody = String(body || "").slice(0, 180);
       // Nome real de quem liga/envia (perfil) — notificação nativa:
-      // "X está a ligar-te" / mensagem com nome do remetente. Conteúdo
-      // da mensagem NUNCA vai no push (E2E, só desencripta no aparelho).
+      // "X está a ligar-te" / mensagem/convite com nome e foto do remetente.
       const senderName = String(senderCp?.display_name || sender?.nome || "Sar Scan").slice(0, 60);
-      // Foto de perfil EXATA de quem liga/envia (Zerox): vai no push
-      // para a notificação nativa mostrar o avatar real.
       const rawAvatar = String(sender?.avatar_url || senderCp?.avatar_url || "");
       const callerAvatar = /^https:\/\//.test(rawAvatar) ? rawAvatar.slice(0, 500) : "";
       if (kind === "message") {
-        pushTitle = senderName;
+        pushTitle = convRow?.kind === "group" && convRow?.title
+          ? `${senderName} · ${String(convRow.title).slice(0, 40)}`
+          : senderName;
         // Texto exato (Zerox): confirmar na BD (cópia temporária) que a
         // mensagem é mesmo deste remetente/conversa antes de a pôr no push.
         pushBody = msgRow?.body
@@ -653,15 +664,28 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       } else if (kind === "call-ended") {
         pushTitle = "Chamada terminada";
         pushBody = `${senderName} cancelou a chamada.`;
+      } else if (kind === "friend_request") {
+        pushTitle = `Pedido de amizade de ${senderName}`;
+        pushBody = "Toca para ver e responder ao pedido na Comunidade.";
+      } else if (kind === "run") {
+        pushTitle = `Convite de corrida de ${senderName}`;
+        pushBody = String(body || "Convidou-te para uma corrida na Comunidade.").slice(0, 180);
+      } else if (kind === "group_invite") {
+        pushTitle = `Convite para grupo de ${senderName}`;
+        pushBody = String(body || `Convidou-te para o grupo "${title || "Grupo Sar Scan"}". Toca para aceitar ou recusar.`).slice(0, 180);
       }
       const pushUrl = kind === "message" && conversationId
         ? `/comunidade?seccao=mensagens&conversa=${conversationId}&pessoa=${user.id}`
         : kind === "call" || kind === "call-ended"
           ? `/comunidade?seccao=mensagens&pessoa=${user.id}`
-          : typeof url === "string" && url.startsWith("/") ? url : "/comunidade";
-      // Web Push + FCM EM PARALELO (Zerox: sem demora). Antes o Web
-      // Push ia um a um com await ANTES do FCM — uma subscrição web
-      // morta atrasava o push Android segundos.
+          : kind === "friend_request"
+            ? `/comunidade?seccao=amigos`
+            : kind === "run"
+              ? (conversationId ? `/comunidade?seccao=mensagens&conversa=${conversationId}` : "/comunidade?seccao=corridas")
+              : kind === "group_invite"
+                ? `/comunidade?seccao=mensagens`
+                : typeof url === "string" && url.startsWith("/") ? url : "/comunidade";
+      // Web Push + FCM EM PARALELO (Zerox: sem demora).
       const webPromise = (async () => {
         let ok = false;
         const { data: subs } = await admin.from("push_tokens").select("token")
@@ -684,8 +708,8 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         body: pushBody,
         type: type as PushType,
         url: pushUrl,
-        data: { kind: String(kind || "community"), fromUserId: user.id, callerName: senderName, callerAvatar, body: pushBody, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
-        dataOnly: kind === "call" || kind === "call-ended" || kind === "message",
+        data: { kind: String(kind || "community"), fromUserId: user.id, callerName: senderName, callerAvatar, title: pushTitle, body: pushBody, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
+        dataOnly: kind === "call" || kind === "call-ended" || kind === "message" || kind === "friend_request" || kind === "run" || kind === "group_invite",
       }) : Promise.resolve(null);
       const [webSent, sent] = await Promise.all([webPromise, fcmPromise]);
       if (!sent) return res.json({ success: webSent, web: webSent, busy, message: webSent ? undefined : "Sem token push registado." });

@@ -136,6 +136,14 @@ export type ConversationSummary = {
   id: string;
   kind: ConversationKind;
   title: string | null;
+  avatarUrl?: string | null;
+  groupStatus?: "pending" | "active" | "cancelled";
+  onlyAdminsEdit?: boolean;
+  myRole?: "admin" | "member";
+  myInviteStatus?: "pending" | "accepted" | "declined";
+  archived?: boolean;
+  memberRoles?: Record<string, "admin" | "member">;
+  memberStatuses?: Record<string, "pending" | "accepted" | "declined">;
   createdBy: string | null;
   runId: string | null;
   memberIds: string[];
@@ -718,6 +726,15 @@ export async function sendFriendRequest(myId: string, peerId: string): Promise<v
     .from("friendships")
     .insert({ requester_id: myId, addressee_id: peerId, status: "pending" });
   assertNoError(error, "Não foi possível enviar o pedido de amizade.");
+  void apiAuthHeaders()
+    .then((headers) =>
+      fetch(getApiUrl("/api/community/notify"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ targetUserId: peerId, kind: "friend_request", url: "/comunidade?seccao=amigos" }),
+      }),
+    )
+    .catch(() => undefined);
 }
 
 export async function respondFriendRequest(
@@ -919,82 +936,477 @@ export async function createGroupConversation(
   myId: string,
   title: string,
   memberIds: string[],
+  opts?: { avatarUrl?: string | null; onlyAdminsEdit?: boolean },
 ): Promise<string> {
-  const { data, error } = await db
-    .from("conversations")
-    .insert({ kind: "group", title, created_by: myId })
-    .select("id")
-    .single();
-  assertNoError(error, "Não foi possível criar o grupo.");
-  const conversationId = String((data as Row).id);
-  const members = [...new Set([myId, ...memberIds])];
-  await addConversationMembers(
-    conversationId,
-    members.map((userId) => ({
-      userId,
+  const cleanTitle = title.trim().slice(0, 120);
+  const invitees = [...new Set(memberIds)].filter((id) => id !== myId);
+  const initialStatus = invitees.length > 0 ? "pending" : "active";
+  const members = [myId, ...invitees];
+
+  let conversationId: string | null = null;
+
+  // 1) Tenta RPC atómica security definer (evita qualquer erro de recursão RLS).
+  const rpcRes = await db.rpc("create_group_with_invites", {
+    p_title: cleanTitle,
+    p_avatar_url: opts?.avatarUrl ?? null,
+    p_only_admins_edit: opts?.onlyAdminsEdit ?? true,
+    p_member_ids: invitees,
+  });
+  if (!rpcRes.error && rpcRes.data) {
+    conversationId = String(rpcRes.data);
+  } else {
+    const rpcMsg = String(rpcRes.error?.message || "");
+    const rpcMissing =
+      rpcRes.error?.code === "PGRST202" ||
+      rpcRes.error?.code === "42883" ||
+      /could not find the function|does not exist/i.test(rpcMsg);
+    if (!rpcMissing && rpcRes.error) {
+      assertNoError(rpcRes.error, "Não foi possível criar o grupo.");
+    }
+
+    // 2) Fallback caso o SQL novo ainda não tenha sido corrido.
+    let inserted = await db
+      .from("conversations")
+      .insert({
+        kind: "group",
+        title: cleanTitle,
+        created_by: myId,
+        avatar_url: opts?.avatarUrl ?? null,
+        group_status: initialStatus,
+        only_admins_edit: opts?.onlyAdminsEdit ?? true,
+      })
+      .select("id")
+      .single();
+    if (inserted.error && /column .* does not exist/i.test(String(inserted.error.message || ""))) {
+      inserted = await db
+        .from("conversations")
+        .insert({ kind: "group", title: cleanTitle, created_by: myId })
+        .select("id")
+        .single();
+    }
+    assertNoError(inserted.error, "Não foi possível criar o grupo.");
+    conversationId = String((inserted.data as Row).id);
+
+    const fullMemberRows = members.map((userId) => ({
+      conversation_id: conversationId,
+      user_id: userId,
       role: userId === myId ? "admin" : "member",
-    })),
-  );
+      invite_status: userId === myId ? "accepted" : "pending",
+    }));
+    const mRes = await db
+      .from("conversation_members")
+      .upsert(fullMemberRows, { onConflict: "conversation_id,user_id" });
+    if (mRes.error && /column .* does not exist/i.test(String(mRes.error.message || ""))) {
+      await addConversationMembers(
+        conversationId,
+        members.map((userId) => ({
+          userId,
+          role: userId === myId ? "admin" : "member",
+        })),
+      );
+    } else if (mRes.error) {
+      const msg = String(mRes.error.message || "");
+      if (/infinite recursion/i.test(msg)) {
+        throw new CommunityError(
+          "Falta correr o novo script SQL no Supabase para corrigir a permissão de grupos (infinite recursion).",
+        );
+      }
+      assertNoError(mRes.error, "Não foi possível adicionar os membros ao grupo.");
+    }
+  }
+
   await upsertLocalConversation({
     conversationId,
     kind: "group",
-    title,
+    title: cleanTitle,
     memberIds: members,
   });
+
+  // Notifica os convidados por push (fire-and-forget).
+  for (const targetUserId of invitees) {
+    void apiAuthHeaders()
+      .then((headers) =>
+        fetch(getApiUrl("/api/community/notify"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify({
+            targetUserId,
+            kind: "group_invite",
+            title: cleanTitle,
+            conversationId,
+            url: "/comunidade?seccao=mensagens",
+          }),
+        }),
+      )
+      .catch(() => undefined);
+  }
   return conversationId;
+}
+
+export async function deleteGroupConversation(conversationId: string): Promise<void> {
+  const rpcRes = await db.rpc("delete_group_conversation", {
+    p_conversation_id: conversationId,
+  });
+  if (!rpcRes.error) return;
+  const rpcMsg = String(rpcRes.error.message || "");
+  const rpcMissing =
+    rpcRes.error.code === "PGRST202" ||
+    rpcRes.error.code === "42883" ||
+    /could not find the function|does not exist/i.test(rpcMsg);
+  if (!rpcMissing) {
+    assertNoError(rpcRes.error, "Não foi possível eliminar o grupo.");
+  }
+  // Fallback caso o SQL novo ainda não esteja aplicado.
+  await db.from("community_messages").delete().eq("conversation_id", conversationId);
+  await db.from("conversation_members").delete().eq("conversation_id", conversationId);
+  const { error } = await db.from("conversations").delete().eq("id", conversationId);
+  assertNoError(error, "Não foi possível eliminar o grupo.");
+}
+
+export type PrivacyPrefs = {
+  showOnlineStatus: boolean;
+  showReadReceipts: boolean;
+};
+
+export type PeerPresenceInfo = {
+  userId: string;
+  online: boolean;
+  lastSeenAt: string | null;
+  visible: boolean;
+};
+
+export async function getMyPrivacyPrefs(myId: string): Promise<PrivacyPrefs> {
+  const { data, error } = await db
+    .from("community_profiles")
+    .select("show_online_status,show_read_receipts")
+    .eq("user_id", myId)
+    .maybeSingle();
+  if (error || !data) {
+    return { showOnlineStatus: true, showReadReceipts: true };
+  }
+  return {
+    showOnlineStatus: (data as Row).show_online_status !== false,
+    showReadReceipts: (data as Row).show_read_receipts !== false,
+  };
+}
+
+export async function updateMyPrivacyPrefs(
+  myId: string,
+  patch: Partial<PrivacyPrefs>,
+): Promise<void> {
+  const payload: Record<string, unknown> = {};
+  if (patch.showOnlineStatus !== undefined) payload.show_online_status = patch.showOnlineStatus;
+  if (patch.showReadReceipts !== undefined) payload.show_read_receipts = patch.showReadReceipts;
+  if (Object.keys(payload).length === 0) return;
+  const { error } = await db
+    .from("community_profiles")
+    .update(payload)
+    .eq("user_id", myId);
+  if (error && !/column .* does not exist/i.test(String(error.message || ""))) {
+    throw friendly(error, "Não foi possível guardar as preferências de privacidade.");
+  }
+}
+
+export async function pingMyPresence(myId: string): Promise<void> {
+  const { error } = await db
+    .from("community_profiles")
+    .update({ last_seen_at: new Date().toISOString() })
+    .eq("user_id", myId);
+  if (error) {
+    // Silencioso se a coluna ainda não existir antes do SQL.
+  }
+}
+
+export async function getPeerPresence(userIds: string[]): Promise<Record<string, PeerPresenceInfo>> {
+  const unique = [...new Set(userIds.filter(Boolean))];
+  if (unique.length === 0) return {};
+  const { data, error } = await db.rpc("get_peer_presence", { p_user_ids: unique });
+  if (error || !Array.isArray(data)) return {};
+  const out: Record<string, PeerPresenceInfo> = {};
+  for (const row of data as Row[]) {
+    const uid = str(row.user_id);
+    if (!uid) continue;
+    out[uid] = {
+      userId: uid,
+      online: Boolean(row.online),
+      lastSeenAt: str(row.last_seen_at),
+      visible: row.visible !== false,
+    };
+  }
+  return out;
+}
+
+export async function getConversationReadStates(
+  conversationId: string,
+): Promise<Record<string, number>> {
+  const { data, error } = await db.rpc("get_conversation_read_states", {
+    p_conversation_id: conversationId,
+  });
+  if (error || !Array.isArray(data)) return {};
+  const out: Record<string, number> = {};
+  for (const row of data as Row[]) {
+    const uid = str(row.user_id);
+    if (!uid) continue;
+    out[uid] = Number(row.last_read_seq ?? 0) || 0;
+  }
+  return out;
+}
+
+export async function respondGroupInvite(
+  myId: string,
+  conversationId: string,
+  accept: boolean,
+): Promise<void> {
+  const rpcName = accept ? "accept_group_invite" : "decline_group_invite";
+  const rpcRes = await db.rpc(rpcName, { p_conversation_id: conversationId });
+  if (!rpcRes.error) return;
+  // Fallback caso as RPCs ainda não estejam aplicadas.
+  const { error } = await db
+    .from("conversation_members")
+    .update({ invite_status: accept ? "accepted" : "declined" })
+    .eq("conversation_id", conversationId)
+    .eq("user_id", myId);
+  if (error) throw new CommunityError(error.message || "Não foi possível responder ao convite.");
+  if (accept) {
+    await db
+      .from("conversations")
+      .update({ group_status: "active" })
+      .eq("id", conversationId);
+  }
+}
+
+export async function updateGroupSettings(
+  conversationId: string,
+  patch: { title?: string; avatarUrl?: string | null; onlyAdminsEdit?: boolean },
+): Promise<void> {
+  const payload: Record<string, unknown> = {};
+  if (patch.title !== undefined) payload.title = patch.title.trim().slice(0, 120);
+  if (patch.avatarUrl !== undefined) payload.avatar_url = patch.avatarUrl;
+  if (patch.onlyAdminsEdit !== undefined) payload.only_admins_edit = patch.onlyAdminsEdit;
+  const { error } = await db.from("conversations").update(payload).eq("id", conversationId);
+  assertNoError(error, "Não foi possível atualizar o grupo.");
+}
+
+export async function setGroupMemberRole(
+  conversationId: string,
+  targetUserId: string,
+  role: "admin" | "member",
+): Promise<void> {
+  const { error } = await db
+    .from("conversation_members")
+    .update({ role })
+    .eq("conversation_id", conversationId)
+    .eq("user_id", targetUserId);
+  assertNoError(error, "Não foi possível alterar o cargo do membro.");
+}
+
+export async function addGroupMembers(
+  myId: string,
+  conversationId: string,
+  title: string,
+  userIds: string[],
+): Promise<void> {
+  const invitees = [...new Set(userIds)].filter((id) => id !== myId);
+  if (invitees.length === 0) return;
+  const rows = invitees.map((userId) => ({
+    conversation_id: conversationId,
+    user_id: userId,
+    role: "member",
+    invite_status: "pending",
+  }));
+  const res = await db
+    .from("conversation_members")
+    .upsert(rows, { onConflict: "conversation_id,user_id" });
+  if (res.error && /column .* does not exist/i.test(String(res.error.message || ""))) {
+    await addConversationMembers(
+      conversationId,
+      invitees.map((userId) => ({ userId, role: "member" })),
+    );
+  } else {
+    assertNoError(res.error, "Não foi possível convidar membros.");
+  }
+  for (const targetUserId of invitees) {
+    void apiAuthHeaders()
+      .then((headers) =>
+        fetch(getApiUrl("/api/community/notify"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify({
+            targetUserId,
+            kind: "group_invite",
+            title,
+            conversationId,
+            url: "/comunidade?seccao=mensagens",
+          }),
+        }),
+      )
+      .catch(() => undefined);
+  }
+}
+
+export async function removeGroupMember(
+  conversationId: string,
+  targetUserId: string,
+): Promise<void> {
+  const { error } = await db
+    .from("conversation_members")
+    .delete()
+    .eq("conversation_id", conversationId)
+    .eq("user_id", targetUserId);
+  assertNoError(error, "Não foi possível remover o membro.");
+}
+
+export async function setConversationArchived(
+  myId: string,
+  conversationId: string,
+  archived: boolean,
+): Promise<void> {
+  const { error } = await db
+    .from("conversation_members")
+    .update({ archived })
+    .eq("conversation_id", conversationId)
+    .eq("user_id", myId);
+  if (error && !/column .* does not exist/i.test(String(error.message || ""))) {
+    throw new CommunityError("Não foi possível atualizar o arquivo da conversa.");
+  }
+}
+
+export async function listUserNicknames(myId: string): Promise<Record<string, string>> {
+  const { data, error } = await db
+    .from("user_nicknames")
+    .select("target_user_id,nickname")
+    .eq("owner_id", myId);
+  if (error) return {};
+  const map: Record<string, string> = {};
+  for (const row of (data ?? []) as Row[]) {
+    const id = str(row.target_user_id);
+    const nick = str(row.nickname);
+    if (id && nick) map[id] = nick;
+  }
+  return map;
+}
+
+export async function setUserNickname(
+  myId: string,
+  targetUserId: string,
+  nickname: string,
+): Promise<void> {
+  const clean = nickname.trim().slice(0, 40);
+  if (!clean) {
+    await db
+      .from("user_nicknames")
+      .delete()
+      .eq("owner_id", myId)
+      .eq("target_user_id", targetUserId);
+    return;
+  }
+  const { error } = await db.from("user_nicknames").upsert(
+    {
+      owner_id: myId,
+      target_user_id: targetUserId,
+      nickname: clean,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "owner_id,target_user_id" },
+  );
+  if (error && !/relation .* does not exist/i.test(String(error.message || ""))) {
+    throw new CommunityError("Não foi possível guardar a alcunha.");
+  }
 }
 
 async function listMyConversationsInner(
   myId: string,
 ): Promise<ConversationSummary[]> {
-  const { data: memberships, error } = await db
+  let memberships = await db
     .from("conversation_members")
-    .select("conversation_id,last_read_seq")
+    .select("conversation_id,last_read_seq,role,invite_status,archived")
     .eq("user_id", myId);
-  assertNoError(error, "Não foi possível carregar as conversas.");
-  const membershipRows = (memberships ?? []) as Row[];
+  if (memberships.error && /column .* does not exist/i.test(String(memberships.error.message || ""))) {
+    memberships = await db
+      .from("conversation_members")
+      .select("conversation_id,last_read_seq,role")
+      .eq("user_id", myId);
+  }
+  assertNoError(memberships.error, "Não foi possível carregar as conversas.");
+  const membershipRows = (memberships.data ?? []) as Row[];
   const ids = membershipRows.map((r) => String(r.conversation_id));
   if (ids.length === 0) return [];
 
-  const [conversations, allMembers, localMetas] = await Promise.all([
+  const [conversations, allMembersRes, localMetas] = await Promise.all([
     db.from("conversations").select("*").in("id", ids),
-    db.from("conversation_members").select("conversation_id,user_id").in("conversation_id", ids),
+    db
+      .from("conversation_members")
+      .select("conversation_id,user_id,role,invite_status")
+      .in("conversation_id", ids)
+      .then((res: { data: Row[] | null; error: { message?: string } | null }) =>
+        res.error && /column .* does not exist/i.test(String(res.error.message || ""))
+          ? db.from("conversation_members").select("conversation_id,user_id,role").in("conversation_id", ids)
+          : res,
+      ),
     listLocalConversations(),
   ]);
   assertNoError(conversations.error, "Não foi possível carregar as conversas.");
-  assertNoError(allMembers.error, "Não foi possível carregar as conversas.");
+  assertNoError(allMembersRes.error, "Não foi possível carregar as conversas.");
 
   const membersByConversation = new Map<string, string[]>();
-  for (const row of (allMembers.data ?? []) as Row[]) {
-    const list = membersByConversation.get(String(row.conversation_id)) ?? [];
-    list.push(String(row.user_id));
-    membersByConversation.set(String(row.conversation_id), list);
+  const rolesByConversation = new Map<string, Record<string, "admin" | "member">>();
+  const statusesByConversation = new Map<string, Record<string, "pending" | "accepted" | "declined">>();
+  for (const row of (allMembersRes.data ?? []) as Row[]) {
+    const cid = String(row.conversation_id);
+    const uid = String(row.user_id);
+    const list = membersByConversation.get(cid) ?? [];
+    list.push(uid);
+    membersByConversation.set(cid, list);
+    const roles = rolesByConversation.get(cid) ?? {};
+    roles[uid] = row.role === "admin" ? "admin" : "member";
+    rolesByConversation.set(cid, roles);
+    const statuses = statusesByConversation.get(cid) ?? {};
+    const st = row.invite_status;
+    statuses[uid] = st === "pending" || st === "declined" ? st : "accepted";
+    statusesByConversation.set(cid, statuses);
   }
   const localById = new Map(localMetas.map((m) => [m.conversationId, m]));
-  const readSeqById = new Map(
-    membershipRows.map((r) => [String(r.conversation_id), num(r.last_read_seq) ?? 0]),
+  const myMembershipById = new Map(
+    membershipRows.map((r) => [String(r.conversation_id), r]),
   );
 
-  const summaries: ConversationSummary[] = ((conversations.data ?? []) as Row[]).map(
-    (row) => {
+  const summaries: ConversationSummary[] = ((conversations.data ?? []) as Row[])
+    .map((row) => {
       const id = String(row.id);
       const local = localById.get(id);
+      const mem = myMembershipById.get(id);
+      const readSeq = num(mem?.last_read_seq) ?? 0;
       const lastSeq = Math.max(num(row.last_seq) ?? 0, local?.lastSeq ?? 0);
-      const unreadFromSeq = Math.max(0, lastSeq - (readSeqById.get(id) ?? 0));
+      const unreadFromSeq = Math.max(0, lastSeq - readSeq);
+      const groupStatusRaw = row.group_status;
+      const inviteRaw = mem?.invite_status;
       return {
         id,
         kind: (row.kind ?? "direct") as ConversationKind,
-        title: str(row.title),
-        createdBy: str(row.created_by),
-        runId: str(row.run_id),
+        title: str(row.title) || null,
+        avatarUrl: str(row.avatar_url) || null,
+        groupStatus: (groupStatusRaw === "pending" || groupStatusRaw === "cancelled"
+          ? groupStatusRaw
+          : "active") as "pending" | "active" | "cancelled",
+        onlyAdminsEdit: row.only_admins_edit !== false,
+        myRole: (mem?.role === "admin" ? "admin" : "member") as "admin" | "member",
+        myInviteStatus: (inviteRaw === "pending" || inviteRaw === "declined"
+          ? inviteRaw
+          : "accepted") as "pending" | "accepted" | "declined",
+        archived: Boolean(mem?.archived),
+        memberRoles: rolesByConversation.get(id) ?? {},
+        memberStatuses: statusesByConversation.get(id) ?? {},
+        createdBy: str(row.created_by) || null,
+        runId: str(row.run_id) || null,
         memberIds: membersByConversation.get(id) ?? local?.memberIds ?? [],
         lastSeq,
         lastMessageAt: local?.lastMessageAt ?? null,
         lastMessagePreview: local?.lastMessagePreview ?? null,
         unread: local?.unread ?? unreadFromSeq,
       };
-    },
-  );
+    })
+    .filter((c) => c.myInviteStatus !== "declined" && c.groupStatus !== "cancelled");
+
   return summaries.sort((a, b) =>
     (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? ""),
   );
@@ -1904,6 +2316,22 @@ export async function inviteToRun(
     conversationId,
     invitees.map((userId) => ({ userId, role: "member" })),
   );
+  for (const targetUserId of invitees) {
+    void apiAuthHeaders()
+      .then((headers) =>
+        fetch(getApiUrl("/api/community/notify"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify({
+            targetUserId,
+            kind: "run",
+            conversationId,
+            url: `/comunidade?seccao=mensagens&conversa=${conversationId}`,
+          }),
+        }),
+      )
+      .catch(() => undefined);
+  }
   return conversationId;
 }
 

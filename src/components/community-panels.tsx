@@ -10,12 +10,14 @@ import {
   ArchiveRestore,
   Ban,
   Check,
+  CheckCheck,
   ChevronDown,
   Coins,
   Flag,
   Footprints,
   Lock,
   MapPin,
+  MoreHorizontal,
   PhoneMissed,
   PhoneIncoming,
   PhoneOutgoing,
@@ -46,23 +48,24 @@ import {
   deleteMessageEveryone,
   deleteMessageMine,
   ensureCommunityProfile,
+  getConversationReadStates,
   getOrCreateDirectConversation,
+  getPeerPresence,
   getWallet,
   inviteToRun,
   joinRun,
   listBets,
   listBlocked,
   listFriends,
-  listMyConversations,
   listMyRunParticipations,
   listPeopleByIds,
   listRunParticipants,
   listRuns,
-  markConversationRead,
   placeBet,
   removeSafeZone,
   reportUser,
   removeFriend,
+  respondGroupInvite,
   respondRunInvite,
   respondFriendRequest,
   searchPeople,
@@ -79,8 +82,15 @@ import {
   type CommunityProfile,
   type ConversationSummary,
   type FriendEntry,
+  type PeerPresenceInfo,
   type Run,
 } from "@/lib/community";
+import { useCommunityInbox } from "@/lib/community-inbox";
+import {
+  ConversationOptionsSheet,
+  CreateGroupSheet,
+  GroupSettingsSheet,
+} from "@/components/community-group-sheets";
 import { listLocalMessages } from "@/lib/community-local";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { getApiUrl } from "@/lib/utils";
@@ -696,6 +706,7 @@ export function FriendsPanel({
 // ============================ MENSAGENS ============================
 interface LocalMsg {
   seq: number;
+  senderId: string;
   text: string;
   mine: boolean;
   ts: number;
@@ -708,6 +719,7 @@ function toMsg(raw: unknown, myId: string): LocalMsg | null {
   const sender = str(r.senderId ?? r.sender_id ?? r.from);
   return {
     seq,
+    senderId: sender,
     text: str(r.text ?? r.body ?? r.content),
     mine: r.mine === true || (sender !== "" && sender === myId),
     ts: r.createdAt ? Date.parse(str(r.createdAt)) : Date.now(),
@@ -749,6 +761,8 @@ export function MessagesPanel({
   friends,
   openWith,
   onOpened,
+  openConvId,
+  onOpenedConv,
   onCall,
   onOpenLocation,
 }: {
@@ -756,25 +770,62 @@ export function MessagesPanel({
   friends: Person[];
   openWith: Person | null;
   onOpened: () => void;
+  openConvId?: string | null;
+  onOpenedConv?: () => void;
   onCall: (p: Person, video?: boolean) => void;
   /** Localização partilhada abre DENTRO da app (mapa próprio + rota a pé). */
   onOpenLocation?: (loc: { lat: number; lng: number }, label: string) => void;
 }) {
+  const {
+    conversations: cachedConvs,
+    friends: cachedFriends,
+    nicknames,
+    archivedIds,
+    onlineIds,
+    showOnlineStatus,
+    showReadReceipts,
+    getDisplayName,
+    setNickname,
+    toggleArchive,
+    markRead,
+    setActiveConversationId,
+    refreshAll,
+  } = useCommunityInbox();
+
   const [active, setActive] = useState<Person | null>(null);
+  const [activeGroup, setActiveGroup] = useState<ConversationSummary | null>(null);
   const [convId, setConvId] = useState<string | null>(null);
   const [msgs, setMsgs] = useState<LocalMsg[]>([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<{ detail: string; session: boolean } | null>(null);
   const [menuFor, setMenuFor] = useState<LocalMsg | null>(null);
-  const [summaries, setSummaries] = useState<ConversationSummary[]>([]);
   const [query, setQuery] = useState("");
-  const [extraFriends, setExtraFriends] = useState<Person[]>([]);
   const [peerProfiles, setPeerProfiles] = useState<Record<string, Person>>({});
+  const [peerPresence, setPeerPresence] = useState<PeerPresenceInfo | null>(null);
+  const [readStates, setReadStates] = useState<Record<string, number>>({});
   const [profileOf, setProfileOf] = useState<Person | null>(null);
   const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
-  // Dentro da conversa/perfil: 4 dedos nunca abre a sincronização.
-  useSyncGestureOff(Boolean(active || profileOf || menuFor));
+  const [showArchived, setShowArchived] = useState(false);
+  const [showCreateGroup, setShowCreateGroup] = useState(false);
+  const [showGroupSettings, setShowGroupSettings] = useState(false);
+  const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
+  const [optionsFor, setOptionsFor] = useState<{
+    conversationId: string | null;
+    isDirect: boolean;
+    targetUserId?: string;
+    targetName: string;
+    person?: Person;
+  } | null>(null);
+
+  const pressTimerRef = useRef<number | null>(null);
+  const pressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressFiredRef = useRef(false);
+
+  // Dentro da conversa/perfil/modais: 4 dedos nunca abre a sincronização.
+  useSyncGestureOff(
+    Boolean(active || activeGroup || profileOf || menuFor || showCreateGroup || showGroupSettings || optionsFor),
+  );
   useEffect(() => {
     void listBlocked(myId)
       .then((rows) => setBlockedIds(new Set(rows.map(toPerson).filter(Boolean).map((p) => p!.id))))
@@ -783,30 +834,32 @@ export function MessagesPanel({
   const bottomRef = useRef<HTMLDivElement>(null);
   useEnsureCommunity(myId);
 
-  // Amigos aceites aparecem aqui mesmo que a lista do pai esteja velha
-  // (ex.: pedido aceite há segundos no separador Amigos).
+  // Mantém activeGroup sincronizado com a cache (quando nome/foto/membros mudam).
+  useEffect(() => {
+    if (!activeGroup) return;
+    const latest = cachedConvs.find((c) => c.id === activeGroup.id);
+    if (latest) setActiveGroup(latest);
+  }, [cachedConvs, activeGroup?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sincroniza conversa aberta com o contexto global (evita banner para a conversa atual).
+  useEffect(() => {
+    setActiveConversationId(convId);
+    return () => setActiveConversationId(null);
+  }, [convId, setActiveConversationId]);
+
+  // Amigos vêm pré-carregados da cache global + prop do pai.
   const allFriends = useMemo(() => {
     const byId = new Map<string, Person>();
-    for (const f of [...extraFriends, ...friends]) if (f.id !== myId) byId.set(f.id, f);
+    for (const f of [...cachedFriends, ...friends]) if (f.id !== myId) byId.set(f.id, f);
     return [...byId.values()];
-  }, [extraFriends, friends, myId]);
+  }, [cachedFriends, friends, myId]);
 
-  const refreshSummaries = useCallback(async () => {
-    try {
-      const rows = await listMyConversations(myId);
-      setSummaries(rows.filter((c) => c.kind === "direct"));
-    } catch {
-      /* mantém a lista atual */
-    }
-    try {
-      const data = await listFriends(myId);
-      setExtraFriends(
-        (data.friends ?? []).map(toPerson).filter((x): x is Person => !!x && x.id !== myId),
-      );
-    } catch {
-      /* mantém amigos atuais */
-    }
-  }, [myId]);
+  const membersMap = useMemo(() => {
+    const map: Record<string, Person> = { ...peerProfiles };
+    for (const f of allFriends) map[f.id] = f;
+    return map;
+  }, [peerProfiles, allFriends]);
+
   const convRef = useRef<string | null>(null);
   convRef.current = convId;
 
@@ -829,15 +882,21 @@ export function MessagesPanel({
 
   const open = useCallback(
     async (p: Person) => {
+      setActiveGroup(null);
       setActive(p);
       setMsgs([]);
+      setPeerPresence(null);
+      setReadStates({});
       setError(null);
       try {
-        // NUNCA confiar no convId em cache sem verificar: cache velha
-        // (outra conta no mesmo browser/conversa apagada) fazia o
-        // next_message_seq falhar sempre = "Mensagem não enviada" e
-        // partilhar localização também. Resolver fresco confirma
-        // existência + membros dos dois lados.
+        const cachedDirect = cachedConvs.find(
+          (c) => c.kind === "direct" && c.memberIds.includes(p.id),
+        );
+        if (cachedDirect) {
+          setConvId(cachedDirect.id);
+          void refreshMsgs(cachedDirect.id);
+          if (cachedDirect.lastSeq > 0) void markRead(cachedDirect.id, cachedDirect.lastSeq);
+        }
         const id = str(await getOrCreateDirectConversation(myId, p.id));
         if (id) {
           const all = loadConvs();
@@ -847,14 +906,76 @@ export function MessagesPanel({
         setConvId(id || null);
         if (id) {
           await refreshMsgs(id);
-          void markConversationRead(myId, id, Number.MAX_SAFE_INTEGER).catch(() => undefined);
+          const curConv = cachedConvs.find((c) => c.id === id);
+          if (curConv && curConv.lastSeq > 0) void markRead(id, curConv.lastSeq);
         }
       } catch (e) {
         setError({ detail: describeCommunityError(e), session: isSessionExpired(e) });
       }
     },
-    [myId, refreshMsgs],
+    [myId, refreshMsgs, cachedConvs, markRead],
   );
+
+  const openGroup = useCallback(
+    async (group: ConversationSummary) => {
+      setActive(null);
+      setActiveGroup(group);
+      setConvId(group.id);
+      setMsgs([]);
+      setPeerPresence(null);
+      setReadStates({});
+      setError(null);
+      await refreshMsgs(group.id);
+      if (group.lastSeq > 0) void markRead(group.id, group.lastSeq);
+    },
+    [refreshMsgs, markRead],
+  );
+
+  // Atualiza estado Online/Visto do contacto na conversa direta (privacidade recíproca).
+  useEffect(() => {
+    if (!active || activeGroup) {
+      setPeerPresence(null);
+      return;
+    }
+    if (!showOnlineStatus) {
+      setPeerPresence({ userId: active.id, online: false, lastSeenAt: null, visible: false });
+      return;
+    }
+    let alive = true;
+    const load = () => {
+      void getPeerPresence([active.id]).then((map) => {
+        if (!alive) return;
+        setPeerPresence(map[active.id] ?? null);
+      });
+    };
+    load();
+    const timer = window.setInterval(load, 20_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [active, activeGroup, showOnlineStatus]);
+
+  // Atualiza confirmações de leitura ("Visto") na conversa aberta (privacidade recíproca).
+  useEffect(() => {
+    if (!convId || !showReadReceipts) {
+      setReadStates({});
+      return;
+    }
+    let alive = true;
+    const load = () => {
+      void getConversationReadStates(convId).then((map) => {
+        if (!alive) return;
+        setReadStates(map);
+      });
+    };
+    load();
+    const timer = window.setInterval(load, 10_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [convId, showReadReceipts, msgs.length]);
 
   useEffect(() => {
     if (openWith) {
@@ -863,42 +984,105 @@ export function MessagesPanel({
     }
   }, [openWith, open, onOpened]);
 
-  // Inbox realtime + tombstones (apagar para todos) refrescam a conversa aberta
+  useEffect(() => {
+    if (!openConvId) return;
+    const target = cachedConvs.find((c) => c.id === openConvId);
+    if (target) {
+      if (target.kind === "group") void openGroup(target);
+      else {
+        const peerId = target.memberIds.find((id) => id !== myId) ?? "";
+        const person = membersMap[peerId] ?? ({ id: peerId, name: target.title || "Utilizador Sar Scan", avatarUrl: null, username: null } as Person);
+        void open(person);
+      }
+      onOpenedConv?.();
+    }
+  }, [openConvId, cachedConvs, membersMap, myId, open, openGroup, onOpenedConv]);
+
+  // Inbox realtime + tombstones (apagar para todos) refrescam a conversa aberta.
   useEffect(() => {
     const unsubs: (() => void)[] = [];
     try {
       unsubs.push(
         subscribeInbox(myId, (msg) => {
-          // Append imediato (sem reler o IndexedDB): a mensagem aparece
-          // no instante em que chega; o disco guarda atrás.
           if (convRef.current && msg.conversationId === convRef.current) {
             const m = toMsg(msg, myId);
-            if (m) setMsgs((prev) => prev.some((x) => x.seq === m.seq)
-              ? prev : [...prev, m].sort((a, b) => a.ts - b.ts));
-            else void refreshMsgs(convRef.current);
-          } else if (convRef.current) void refreshSummaries();
-          else void refreshSummaries();
+            if (m) {
+              setMsgs((prev) =>
+                prev.some((x) => x.seq === m.seq)
+                  ? prev
+                  : [...prev, m].sort((a, b) => a.ts - b.ts),
+              );
+              if (!m.mine) void markRead(msg.conversationId, m.seq);
+            } else {
+              void refreshMsgs(convRef.current);
+            }
+          }
         }),
       );
-    } catch { /* sem realtime */ }
+    } catch {
+      /* sem realtime */
+    }
     try {
       unsubs.push(
         subscribeTombstones(() => {
           if (convRef.current) void refreshMsgs(convRef.current);
         }),
       );
-    } catch { /* sem realtime */ }
+    } catch {
+      /* sem realtime */
+    }
     return () => unsubs.forEach((u) => u?.());
-  }, [myId, refreshMsgs, refreshSummaries]);
+  }, [myId, refreshMsgs, markRead]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [msgs.length, active]);
+  }, [msgs.length, active, activeGroup]);
 
-  // Envia com 1 retry em conversa resolvida fresca: se o convId em
-  // memória estiver velho/errado, o retry corrige sozinho em vez de
-  // falhar para sempre com "Mensagem não enviada".
+  // Atualização silenciosa em segundo plano (sem apagar cache nem piscar lista).
+  useEffect(() => {
+    if (!active && !activeGroup) void refreshAll(false);
+  }, [active, activeGroup, refreshAll]);
+
+  // Carrega perfis de membros/contactos desconhecidos.
+  useEffect(() => {
+    const ids = new Set<string>();
+    for (const c of cachedConvs) {
+      for (const id of c.memberIds) {
+        if (id && id !== myId && !allFriends.some((f) => f.id === id) && !peerProfiles[id]) {
+          ids.add(id);
+        }
+      }
+    }
+    const unknown = [...ids];
+    if (unknown.length === 0) return;
+    let cancelled = false;
+    listPeopleByIds(unknown)
+      .then((rows) => {
+        if (cancelled) return;
+        setPeerProfiles((cur) => {
+          const next = { ...cur };
+          for (const r of rows) {
+            const person = toPerson(r);
+            if (person) next[person.id] = person;
+          }
+          return next;
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cachedConvs, allFriends, myId]);
+
   const sendWithRetry = async (text: string) => {
+    if (activeGroup && convId) {
+      const recipients = activeGroup.memberIds.filter(
+        (id) => activeGroup.memberStatuses?.[id] !== "declined",
+      );
+      if (!recipients.includes(myId)) recipients.push(myId);
+      return { result: await sendMessage(myId, convId, recipients, text), id: convId };
+    }
     if (!active || !convId) throw new Error("Conversa ainda a abrir.");
     try {
       return { result: await sendMessage(myId, convId, [myId, active.id], text), id: convId };
@@ -913,13 +1097,17 @@ export function MessagesPanel({
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || !active || !convId) return;
+    if (!text || (!active && !activeGroup) || !convId) return;
     setSending(true);
     setDraft("");
     try {
       const { result, id } = await sendWithRetry(text);
       if (result?.noKeyFor?.length) {
-        toast.info(`${active.name.split(" ")[0]} ainda não ativou as mensagens seguras.`);
+        toast.info(
+          active
+            ? `${getDisplayName(active.id, active.name).split(" ")[0]} ainda não ativou as mensagens seguras.`
+            : "Alguns membros ainda não ativaram as mensagens seguras.",
+        );
       }
       await refreshMsgs(id);
     } catch (err) {
@@ -932,13 +1120,19 @@ export function MessagesPanel({
   };
 
   const shareLocation = async () => {
-    if (!active || !convId || sending) return;
-    if (!("geolocation" in navigator)) { toast.error("Este dispositivo não tem GPS."); return; }
+    if ((!active && !activeGroup) || !convId || sending) return;
+    if (!("geolocation" in navigator)) {
+      toast.error("Este dispositivo não tem GPS.");
+      return;
+    }
     setSending(true);
     let pos: GeolocationPosition;
     try {
       pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000 }),
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 15000,
+        }),
       );
     } catch {
       setSending(false);
@@ -946,12 +1140,17 @@ export function MessagesPanel({
       return;
     }
     try {
-      // Vai dentro da mensagem E2E normal: servidor só vê ciphertext.
-      // Erro de ENVIO não é erro de permissão (antes dizia que era).
       const text = `${LOC_PREFIX}${pos.coords.latitude.toFixed(6)},${pos.coords.longitude.toFixed(6)}`;
       const { result, id } = await sendWithRetry(text);
-      if (result?.noKeyFor?.length) toast.info(`${active.name.split(" ")[0]} ainda não ativou as mensagens seguras.`);
-      else toast.success("Localização partilhada (encriptada).");
+      if (result?.noKeyFor?.length) {
+        toast.info(
+          active
+            ? `${getDisplayName(active.id, active.name).split(" ")[0]} ainda não ativou as mensagens seguras.`
+            : "Alguns membros ainda não ativaram as mensagens seguras.",
+        );
+      } else {
+        toast.success("Localização partilhada (encriptada).");
+      }
       await refreshMsgs(id);
     } catch (err) {
       console.warn("[Comunidade] partilhar localização falhou:", err);
@@ -974,61 +1173,261 @@ export function MessagesPanel({
     }
   };
 
-  useEffect(() => {
-    if (!active) void refreshSummaries();
-  }, [active, refreshSummaries]);
+  const handleGroupInvite = async (conv: ConversationSummary, accept: boolean) => {
+    setBusyInviteId(conv.id);
+    try {
+      await respondGroupInvite(myId, conv.id, accept);
+      await refreshAll(true);
+      toast.success(accept ? `Entraste no grupo "${conv.title || "Grupo"}"!` : "Convite recusado.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não deu para responder ao convite.");
+    } finally {
+      setBusyInviteId(null);
+    }
+  };
 
-  useEffect(() => {
-    const unknown = summaries
-      .map((c) => c.memberIds.find((id) => id !== myId) ?? "")
-      .filter((id) => id && !allFriends.some((f) => f.id === id) && !peerProfiles[id]);
-    if (unknown.length === 0) return;
-    let cancelled = false;
-    listPeopleByIds(unknown)
-      .then((rows) => {
-        if (cancelled) return;
-        setPeerProfiles((cur) => {
-          const next = { ...cur };
-          for (const r of rows) {
-            const person = toPerson(r);
-            if (person) next[person.id] = person;
-          }
-          return next;
-        });
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summaries, allFriends, myId]);
+  const clearPressTimer = () => {
+    if (pressTimerRef.current) {
+      window.clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+    pressStartRef.current = null;
+  };
 
-  if (!active) {
+  const startLongPress = (
+    e: React.TouchEvent,
+    payload: NonNullable<typeof optionsFor>,
+  ) => {
+    clearPressTimer();
+    longPressFiredRef.current = false;
+    const t = e.touches[0];
+    pressStartRef.current = { x: t.clientX, y: t.clientY };
+    pressTimerRef.current = window.setTimeout(() => {
+      longPressFiredRef.current = true;
+      setOptionsFor(payload);
+      try {
+        navigator.vibrate?.(18);
+      } catch {
+        /* sem vibração */
+      }
+    }, 450);
+  };
+
+  const moveLongPress = (e: React.TouchEvent) => {
+    if (!pressStartRef.current) return;
+    const t = e.touches[0];
+    if (
+      Math.hypot(t.clientX - pressStartRef.current.x, t.clientY - pressStartRef.current.y) > 10
+    ) {
+      clearPressTimer();
+    }
+  };
+
+  if (!active && !activeGroup) {
     const peerOf = (c: ConversationSummary) => c.memberIds.find((id) => id !== myId) ?? "";
-    const knownPeers = new Set(summaries.map(peerOf));
-    const rows: { person: Person; preview: string; unread: number }[] = [
-      ...summaries.map((c) => ({
-        person:
-          allFriends.find((f) => f.id === peerOf(c)) ??
-          peerProfiles[peerOf(c)] ??
-          ({ id: peerOf(c), name: c.title || "Utilizador Sar Scan", avatarUrl: null, username: null } as Person),
+    const directConvs = cachedConvs.filter((c) => c.kind === "direct");
+    const pendingGroupInvites = cachedConvs.filter(
+      (c) => c.kind === "group" && c.myInviteStatus === "pending",
+    );
+    const activeGroupConvs = cachedConvs.filter(
+      (c) => c.kind === "group" && c.myInviteStatus !== "pending" && c.myInviteStatus !== "declined" && c.groupStatus !== "cancelled",
+    );
+    const knownPeers = new Set(directConvs.map(peerOf));
+
+    type RowItem =
+      | {
+          kind: "direct";
+          key: string;
+          convId: string | null;
+          person: Person;
+          displayName: string;
+          preview: string;
+          unread: number;
+          archived: boolean;
+          lastAt: number;
+        }
+      | {
+          kind: "group";
+          key: string;
+          convId: string;
+          conv: ConversationSummary;
+          displayName: string;
+          preview: string;
+          unread: number;
+          archived: boolean;
+          pendingCreation: boolean;
+          lastAt: number;
+        };
+
+    const allRows: RowItem[] = [
+      ...activeGroupConvs.map((c) => ({
+        kind: "group" as const,
+        key: `g:${c.id}`,
+        convId: c.id,
+        conv: c,
+        displayName: c.title || "Grupo",
         preview: c.lastMessagePreview?.startsWith("SARLOC:")
           ? "📍 Localização partilhada"
-          : c.lastMessagePreview || "Toca para conversar",
-        unread: c.unread,
+          : c.lastMessagePreview?.startsWith("__SAR_CALL_LOG__")
+            ? "Registo de chamada"
+            : c.lastMessagePreview ||
+              (c.groupStatus === "pending" ? "Aguardando aceitação" : `${c.memberIds.length} membros`),
+        unread: c.unread || 0,
+        archived: archivedIds.has(c.id),
+        pendingCreation: c.groupStatus === "pending",
+        lastAt: c.lastMessageAt ? Date.parse(c.lastMessageAt) : 0,
       })),
+      ...directConvs.map((c) => {
+        const pid = peerOf(c);
+        const person =
+          allFriends.find((f) => f.id === pid) ??
+          peerProfiles[pid] ??
+          ({ id: pid, name: c.title || "Utilizador Sar Scan", avatarUrl: null, username: null } as Person);
+        return {
+          kind: "direct" as const,
+          key: `d:${c.id}`,
+          convId: c.id,
+          person,
+          displayName: getDisplayName(person.id, person.name),
+          preview: c.lastMessagePreview?.startsWith("SARLOC:")
+            ? "📍 Localização partilhada"
+            : c.lastMessagePreview?.startsWith("__SAR_CALL_LOG__")
+              ? "Registo de chamada"
+              : c.lastMessagePreview || "Toca para conversar",
+          unread: c.unread || 0,
+          archived: archivedIds.has(c.id),
+          lastAt: c.lastMessageAt ? Date.parse(c.lastMessageAt) : 0,
+        };
+      }),
       ...allFriends
         .filter((f) => !knownPeers.has(f.id))
-        .map((person) => ({ person, preview: "Toca para conversar", unread: 0 })),
-    ].filter((r) => r.person.id);
+        .map((person) => ({
+          kind: "direct" as const,
+          key: `f:${person.id}`,
+          convId: null,
+          person,
+          displayName: getDisplayName(person.id, person.name),
+          preview: "Toca para conversar",
+          unread: 0,
+          archived: false,
+          lastAt: 0,
+        })),
+    ]
+      .filter((r) => (r.kind === "group" ? true : !!r.person.id))
+      .sort((a, b) => b.lastAt - a.lastAt);
+
     const norm = (v: string) => v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const q = norm(query.trim());
-    const visibleRows = q ? rows.filter((r) => norm(r.person.name).includes(q)) : rows;
+    const matchesQuery = (r: RowItem) => {
+      if (!q) return true;
+      if (norm(r.displayName).includes(q)) return true;
+      if (r.kind === "direct" && norm(r.person.name).includes(q)) return true;
+      return false;
+    };
+    const activeRows = allRows.filter((r) => !r.archived && matchesQuery(r));
+    const archivedRows = allRows.filter((r) => r.archived && matchesQuery(r));
+
+    const renderRow = (r: RowItem) => {
+      const payload: NonNullable<typeof optionsFor> =
+        r.kind === "group"
+          ? { conversationId: r.convId, isDirect: false, targetName: r.displayName }
+          : {
+              conversationId: r.convId,
+              isDirect: true,
+              targetUserId: r.person.id,
+              targetName: r.person.name,
+              person: r.person,
+            };
+      return (
+        <div
+          key={r.key}
+          role="button"
+          tabIndex={0}
+          aria-label={`Conversar com ${r.displayName}`}
+          onClick={() => {
+            if (longPressFiredRef.current) {
+              longPressFiredRef.current = false;
+              return;
+            }
+            if (r.kind === "group") void openGroup(r.conv);
+            else void open(r.person);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              if (r.kind === "group") void openGroup(r.conv);
+              else void open(r.person);
+            }
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setOptionsFor(payload);
+          }}
+          onTouchStart={(e) => startLongPress(e, payload)}
+          onTouchMove={moveLongPress}
+          onTouchEnd={clearPressTimer}
+          onTouchCancel={clearPressTimer}
+          className="liquid-card pressable flex w-full cursor-pointer select-none items-center gap-3 px-4 py-3 text-left"
+        >
+          {r.kind === "group" ? (
+            <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08] text-black">
+              {r.conv.avatarUrl ? (
+                <img src={r.conv.avatarUrl} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <Users className="size-5 text-black/60" strokeWidth={1.7} />
+              )}
+            </span>
+          ) : (
+            <button
+              aria-label={`Ver perfil de ${r.displayName}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setProfileOf(r.person);
+              }}
+              className="pressable shrink-0 rounded-full"
+            >
+              <Avatar person={r.person} />
+            </button>
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5">
+              <span className="truncate font-semibold text-black">{r.displayName}</span>
+              {r.kind === "group" && r.pendingCreation && (
+                <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  Aguardando
+                </span>
+              )}
+            </span>
+            <span className="block truncate text-sm text-black/50">{r.preview}</span>
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {r.unread > 0 ? (
+              <span className="flex size-6 items-center justify-center rounded-full bg-black text-xs font-bold text-[#4ade80]">
+                {r.unread}
+              </span>
+            ) : (
+              <MessageCircle className="size-4 text-black/30" strokeWidth={1.6} />
+            )}
+            <button
+              type="button"
+              aria-label={`Opções de ${r.displayName}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setOptionsFor(payload);
+              }}
+              className="pressable flex size-7 items-center justify-center rounded-full text-black/45 hover:bg-black/[0.06] hover:text-black"
+            >
+              <MoreHorizontal className="size-4" strokeWidth={1.8} />
+            </button>
+          </div>
+        </div>
+      );
+    };
+
     return (
       <div className="flex min-h-[52dvh] flex-col space-y-4">
-        {/* Pesquisa de conversas em cima (Zerox). */}
-        <div>
-          <label className="flex items-center gap-2.5 rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.14)]">
+        {/* Pesquisa de conversas + botão criar grupo */}
+        <div className="flex items-center gap-2">
+          <label className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full bg-white px-4 py-3 shadow-[0_10px_30px_rgba(0,0,0,0.14)]">
             <Search className="size-5 shrink-0 text-black/40" strokeWidth={1.6} />
             <input
               value={query}
@@ -1047,54 +1446,110 @@ export function MessagesPanel({
               </button>
             )}
           </label>
+          <button
+            type="button"
+            aria-label="Criar grupo"
+            title="Criar grupo"
+            onClick={() => setShowCreateGroup(true)}
+            className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-black text-[#4ade80] shadow-[0_10px_24px_rgba(0,0,0,0.18)]"
+          >
+            <Users className="size-5" strokeWidth={1.85} />
+          </button>
         </div>
+
         <div className="flex-1 space-y-4">
-        <div className="flex items-center justify-between gap-3 px-1">
-          <p className="flex items-center gap-2 text-sm text-black/55">
-            <Lock className="size-4 shrink-0" strokeWidth={1.6} />
-            Guardadas neste dispositivo e sincronizadas temporariamente.
-          </p>
-        </div>
-        {visibleRows.length === 0 ? (
-          <EmptyCard
-            title="Sem conversas ainda"
-            text="Adiciona amigos no separador Busca: assim que o pedido for aceite, a pessoa aparece aqui para conversarem. As mensagens ficam guardadas neste dispositivo e sincronizam temporariamente para os teus outros dispositivos."
-          />
-        ) : (
-          <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
-            {visibleRows.map(({ person: p, preview, unread }) => (
-              <div
-                key={p.id}
-                role="button"
-                tabIndex={0}
-                aria-label={`Conversar com ${p.name}`}
-                onClick={() => void open(p)}
-                onKeyDown={(e) => e.key === "Enter" && void open(p)}
-                className="pressable flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left"
-              >
-                <button
-                  aria-label={`Ver perfil de ${p.name}`}
-                  onClick={(e) => { e.stopPropagation(); setProfileOf(p); }}
-                  className="pressable shrink-0 rounded-full"
-                >
-                  <Avatar person={p} />
-                </button>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-black">{p.name}</span>
-                  <span className="block truncate text-sm text-black/50">{preview}</span>
-                </span>
-                {unread > 0 ? (
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-black text-xs font-bold text-[#4ade80]">
-                    {unread}
-                  </span>
-                ) : (
-                  <MessageCircle className="size-5 shrink-0 text-black/35" strokeWidth={1.6} />
-                )}
+          {pendingGroupInvites.length > 0 && (
+            <div className="space-y-2">
+              <p className="px-1 text-xs font-bold uppercase tracking-wider text-black/50">
+                Convites de grupo ({pendingGroupInvites.length})
+              </p>
+              <div className="glass-card liquid-pop divide-y divide-black/[0.05] overflow-hidden">
+                {pendingGroupInvites.map((g) => (
+                  <div key={g.id} className="flex items-center gap-3 px-4 py-3">
+                    <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08]">
+                      {g.avatarUrl ? (
+                        <img src={g.avatarUrl} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <Users className="size-5 text-black/60" strokeWidth={1.7} />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-black">{g.title || "Grupo"}</p>
+                      <p className="text-xs text-black/50">
+                        Convite pendente · {g.memberIds.length} pessoas
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busyInviteId === g.id}
+                        onClick={() => void handleGroupInvite(g, false)}
+                        className="pressable rounded-full bg-black/[0.07] px-3 py-1.5 text-xs font-bold text-black/70 disabled:opacity-50"
+                      >
+                        Recusar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyInviteId === g.id}
+                        onClick={() => void handleGroupInvite(g, true)}
+                        className="pressable rounded-full bg-black px-3 py-1.5 text-xs font-bold text-[#4ade80] disabled:opacity-50"
+                      >
+                        Aceitar
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-3 px-1">
+            <p className="flex items-center gap-2 text-sm text-black/55">
+              <Lock className="size-4 shrink-0" strokeWidth={1.6} />
+              Guardadas neste dispositivo e sincronizadas temporariamente.
+            </p>
           </div>
-        )}
+
+          {activeRows.length === 0 && archivedRows.length === 0 ? (
+            <EmptyCard
+              title="Sem conversas ainda"
+              text="Adiciona amigos no separador Busca: assim que o pedido for aceite, a pessoa aparece aqui para conversarem ou criares um grupo."
+            />
+          ) : (
+            <>
+              {activeRows.length > 0 && (
+                <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
+                  {activeRows.map(renderRow)}
+                </div>
+              )}
+
+              {archivedRows.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowArchived((v) => !v)}
+                    className="pressable flex w-full items-center justify-between rounded-2xl bg-black/[0.04] px-4 py-2.5 text-sm font-semibold text-black/70"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Archive className="size-4" strokeWidth={1.7} />
+                      Arquivadas ({archivedRows.length})
+                    </span>
+                    <ChevronDown
+                      className={`size-4 transition-transform ${showArchived ? "rotate-180" : ""}`}
+                      strokeWidth={1.8}
+                    />
+                  </button>
+                  {showArchived && (
+                    <div className="glass-card divide-y divide-black/[0.05] overflow-hidden">
+                      {archivedRows.map(renderRow)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
         </div>
+
         <AnimatePresence>
           {profileOf && (
             <ProfileSheet
@@ -1107,7 +1562,9 @@ export function MessagesPanel({
               onToggleBlock={(person, isBlocked) => {
                 setProfileOf(null);
                 void (isBlocked ? unblockUser(myId, person.id) : blockUser(myId, person.id))
-                  .then(() => toast.success(isBlocked ? `${person.name} desbloqueado.` : `${person.name} bloqueado.`))
+                  .then(() =>
+                    toast.success(isBlocked ? `${person.name} desbloqueado.` : `${person.name} bloqueado.`),
+                  )
                   .catch(() => toast.error("Não deu agora. Tenta outra vez."));
               }}
               onRemoveFriend={(person) => {
@@ -1125,15 +1582,62 @@ export function MessagesPanel({
             />
           )}
         </AnimatePresence>
+
+        <AnimatePresence>
+          {optionsFor && (
+            <ConversationOptionsSheet
+              targetName={optionsFor.targetName}
+              currentNickname={
+                optionsFor.isDirect && optionsFor.targetUserId
+                  ? nicknames[optionsFor.targetUserId] || ""
+                  : ""
+              }
+              isDirect={optionsFor.isDirect}
+              archived={Boolean(optionsFor.conversationId && archivedIds.has(optionsFor.conversationId))}
+              onSaveNickname={async (nickname) => {
+                if (!optionsFor.targetUserId) return;
+                await setNickname(optionsFor.targetUserId, nickname);
+              }}
+              onToggleArchive={async (nextArchived) => {
+                let targetConvId = optionsFor.conversationId;
+                if (!targetConvId && optionsFor.isDirect && optionsFor.targetUserId) {
+                  targetConvId = str(await getOrCreateDirectConversation(myId, optionsFor.targetUserId));
+                }
+                if (!targetConvId) throw new Error("Conversa não encontrada.");
+                await toggleArchive(targetConvId, nextArchived);
+              }}
+              onViewProfile={
+                optionsFor.person ? () => setProfileOf(optionsFor.person!) : undefined
+              }
+              onClose={() => setOptionsFor(null)}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {showCreateGroup && (
+            <CreateGroupSheet
+              myId={myId}
+              friends={Object.values(membersMap).filter((p) => p.id !== myId)}
+              nicknames={nicknames}
+              onCreated={async () => {
+                await refreshAll(true);
+              }}
+              onClose={() => setShowCreateGroup(false)}
+            />
+          )}
+        </AnimatePresence>
       </div>
     );
   }
 
-  // Conversa aberta (Zerox, referência WhatsApp adaptada ao Sar Scan):
-  // foto+nome+estado no topo, vídeo/voz, input inferior quase colado à
-  // barra de navegação (a barra fica visível por baixo).
-  // Portal body: fixed dentro do elástico ancorava ao ancestral e o
-  // input ficava longe da barra. Fundo = logo acima da cápsula da barra.
+  // Conversa aberta (direta ou grupo)
+  const isGroupChat = Boolean(activeGroup);
+  const headerName = activeGroup
+    ? activeGroup.title || "Grupo"
+    : getDisplayName(active!.id, active!.name);
+  const activeFirstName = headerName.split(" ")[0];
+
   return createPortal(
     <div
       data-no-elastic="1"
@@ -1153,121 +1657,280 @@ export function MessagesPanel({
           aria-label="Voltar às conversas"
           onClick={() => {
             setActive(null);
+            setActiveGroup(null);
             setConvId(null);
           }}
           className="pressable relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-black"
         >
           <ChevronDown className="size-5 rotate-90" strokeWidth={1.7} />
         </button>
-        <button
-          aria-label={`Ver perfil de ${active.name}`}
-          onClick={() => setProfileOf(active)}
-          className="pressable relative z-10 flex min-w-0 flex-1 items-center gap-3 text-left"
-        >
-          <Avatar person={active} size={42} />
-          <span className="min-w-0">
-            <span className="block truncate text-[17px] font-bold tracking-tight text-black">{active.name}</span>
-            <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-black/55">
-              <span className="size-2 shrink-0 rounded-full bg-[#22c55e]" />
-              {active.username ? `@${active.username} · ` : ""}Encriptado · só neste dispositivo
+
+        {activeGroup ? (
+          <button
+            aria-label={`Definições do grupo ${headerName}`}
+            onClick={() => setShowGroupSettings(true)}
+            className="pressable relative z-10 flex min-w-0 flex-1 items-center gap-3 text-left"
+          >
+            <span className="flex size-[42px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08]">
+              {activeGroup.avatarUrl ? (
+                <img src={activeGroup.avatarUrl} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <Users className="size-5 text-black/60" strokeWidth={1.7} />
+              )}
             </span>
-          </span>
-        </button>
-        <button
-          type="button"
-          aria-label={`Ligar a ${active.name}`}
-          title={`Ligar a ${active.name}`}
-          onClick={() => onCall(active, false)}
-          className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#4ade80]"
-        >
-          <Phone className="size-5" strokeWidth={1.6} />
-        </button>
+            <span className="min-w-0">
+              <span className="block truncate text-[17px] font-bold tracking-tight text-black">
+                {headerName}
+              </span>
+              <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-black/55">
+                <span
+                  className={`size-2 shrink-0 rounded-full ${
+                    activeGroup.groupStatus === "pending" ? "bg-amber-400" : "bg-[#22c55e]"
+                  }`}
+                />
+                {activeGroup.groupStatus === "pending"
+                  ? "Aguardando aceitação"
+                  : `${activeGroup.memberIds.length} membros · Toca para gerir`}
+              </span>
+            </span>
+          </button>
+        ) : (
+          <button
+            aria-label={`Ver perfil de ${headerName}`}
+            onClick={() => setProfileOf(active!)}
+            className="pressable relative z-10 flex min-w-0 flex-1 items-center gap-3 text-left"
+          >
+            <Avatar person={active!} size={42} />
+            <span className="min-w-0">
+              <span className="block truncate text-[17px] font-bold tracking-tight text-black">
+                {headerName}
+              </span>
+              {(() => {
+                const canShow = showOnlineStatus && peerPresence?.visible !== false;
+                const isOnlineNow = canShow && (onlineIds.has(active!.id) || Boolean(peerPresence?.online));
+                const lastSeenLabel =
+                  canShow && !isOnlineNow && peerPresence?.lastSeenAt
+                    ? `Visto às ${new Date(peerPresence.lastSeenAt).toLocaleTimeString("pt-PT", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}`
+                    : null;
+                const statusText = !canShow
+                  ? active!.username
+                    ? `@${active!.username}`
+                    : "Conversa encriptada"
+                  : isOnlineNow
+                    ? "Online"
+                    : lastSeenLabel || "Offline";
+                return (
+                  <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-black/55">
+                    {canShow && (
+                      <span
+                        className={`size-2 shrink-0 rounded-full ${
+                          isOnlineNow ? "bg-[#22c55e]" : "bg-black/25"
+                        }`}
+                      />
+                    )}
+                    <span className={isOnlineNow ? "font-semibold text-[#16a34a]" : ""}>
+                      {statusText}
+                    </span>
+                  </span>
+                );
+              })()}
+            </span>
+          </button>
+        )}
+
+        {activeGroup ? (
+          <button
+            type="button"
+            aria-label="Definições do grupo"
+            onClick={() => setShowGroupSettings(true)}
+            className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black/[0.06] text-black"
+          >
+            <MoreHorizontal className="size-5" strokeWidth={1.7} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label={`Ligar a ${headerName}`}
+            title={`Ligar a ${headerName}`}
+            onClick={() => onCall(active!, false)}
+            className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#4ade80]"
+          >
+            <Phone className="size-5" strokeWidth={1.6} />
+          </button>
+        )}
       </header>
 
       {error ? (
-        <ServerCard detail={error.detail} sessionExpired={error.session} onRetry={() => { setError(null); void open(active); }} />
+        <ServerCard
+          detail={error.detail}
+          sessionExpired={error.session}
+          onRetry={() => {
+            setError(null);
+            if (activeGroup) void openGroup(activeGroup);
+            else if (active) void open(active);
+          }}
+        />
       ) : (
         <>
+          {activeGroup?.groupStatus === "pending" && (
+            <div className="mx-3.5 mb-1 rounded-2xl bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
+              Aguardando que pelo menos 1 pessoa aceite o convite para o grupo ficar ativo.
+            </div>
+          )}
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pb-3 pt-1">
             {msgs.length === 0 && (
               <p className="py-10 text-center text-sm text-black/50">
-                Ainda sem mensagens. Diz olá a {active.name.split(" ")[0]}.
+                Ainda sem mensagens. Diz olá{isGroupChat ? " ao grupo" : ` a ${activeFirstName}`}.
               </p>
             )}
             {msgs.map((m) => {
               const log = !m.deleted ? parseCallLog(m.text) : null;
-              if (log) {
+              if (log && active) {
                 const mine = log.callerId === myId;
-                const Icon = log.outcome === "perdida" ? PhoneMissed
-                  : mine ? PhoneOutgoing : PhoneIncoming;
-                const label = log.outcome === "atendida"
-                  ? `Chamada ${log.video ? "de vídeo" : "de voz"} atendida`
-                  : log.outcome === "recusada" ? "Chamada recusada" : "Chamada perdida";
+                const Icon =
+                  log.outcome === "perdida"
+                    ? PhoneMissed
+                    : mine
+                      ? PhoneOutgoing
+                      : PhoneIncoming;
+                const label =
+                  log.outcome === "atendida"
+                    ? `Chamada ${log.video ? "de vídeo" : "de voz"} atendida`
+                    : log.outcome === "recusada"
+                      ? "Chamada recusada"
+                      : "Chamada perdida";
                 return (
                   <div key={m.seq} className="flex justify-center">
                     <div className="flex items-center gap-3 rounded-[22px] bg-black/[0.05] px-4 py-3">
-                      <span className={`flex size-10 shrink-0 items-center justify-center rounded-full ${
-                        log.outcome === "atendida" ? "bg-[#dcfce7] text-[#166534]" : "bg-[#fee2e2] text-[#b91c1c]"}`}>
+                      <span
+                        className={`flex size-10 shrink-0 items-center justify-center rounded-full ${
+                          log.outcome === "atendida"
+                            ? "bg-[#dcfce7] text-[#166534]"
+                            : "bg-[#fee2e2] text-[#b91c1c]"
+                        }`}
+                      >
                         <Icon className="size-5" strokeWidth={1.8} />
                       </span>
                       <span className="min-w-0">
-                        <span className="block text-[14px] font-bold leading-tight text-black">{label}</span>
+                        <span className="block text-[14px] font-bold leading-tight text-black">
+                          {label}
+                        </span>
                         <span className="block text-[12px] leading-tight text-black/50">
                           {mine ? "Ligaste tu" : `${log.callerName} ligou`}
                           {log.durationSec > 0 ? ` · ${fmtDuration(log.durationSec)}` : ""}
-                          {" · "}{new Date(m.ts).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                          {" · "}
+                          {new Date(m.ts).toLocaleString("pt-PT", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
                         </span>
                       </span>
-                      <button type="button" aria-label="Ligar outra vez" onClick={() => onCall(active, false)}
-                        className="pressable flex size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#4ade80]">
-                        {log.video ? <Video className="size-4" strokeWidth={1.8} /> : <Phone className="size-4" strokeWidth={1.8} />}
+                      <button
+                        type="button"
+                        aria-label="Ligar outra vez"
+                        onClick={() => onCall(active, false)}
+                        className="pressable flex size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#4ade80]"
+                      >
+                        {log.video ? (
+                          <Video className="size-4" strokeWidth={1.8} />
+                        ) : (
+                          <Phone className="size-4" strokeWidth={1.8} />
+                        )}
                       </button>
                     </div>
                   </div>
                 );
               }
+              const senderPerson = !m.mine && m.senderId ? membersMap[m.senderId] : null;
+              const senderLabel =
+                isGroupChat && !m.mine && !m.deleted && m.senderId
+                  ? getDisplayName(m.senderId, senderPerson?.name || "Membro")
+                  : null;
               return (
-              <div key={m.seq} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
-                <button
-                  onClick={() => setMenuFor(m)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setMenuFor(m);
-                  }}
-                  className={`max-w-[80%] rounded-[22px] px-4 py-2.5 text-left text-[15px] leading-snug ${
-                    m.mine
-                      ? "rounded-br-md bg-black text-white"
-                      : "rounded-bl-md bg-black/[0.06] text-black"
-                  } ${m.deleted ? "italic opacity-60" : ""}`}
-                >
-                  {m.deleted ? (
-                    "Mensagem apagada"
-                  ) : parseLocation(m.text) ? (
-                    <span className="block">
-                      <span className="flex items-center gap-1.5 font-bold">
-                        <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> Localização partilhada
+                <div key={m.seq} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
+                  <button
+                    onClick={() => setMenuFor(m)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setMenuFor(m);
+                    }}
+                    className={`max-w-[80%] rounded-[22px] px-4 py-2.5 text-left text-[15px] leading-snug ${
+                      m.mine
+                        ? "rounded-br-md bg-black text-white"
+                        : "rounded-bl-md bg-black/[0.06] text-black"
+                    } ${m.deleted ? "italic opacity-60" : ""}`}
+                  >
+                    {senderLabel && (
+                      <span className="mb-0.5 block text-[11px] font-bold text-[#166534]">
+                        {senderLabel}
                       </span>
-                      <span
-                        role="button" tabIndex={0}
-                        onClick={(e) => { e.stopPropagation(); onOpenLocation?.(parseLocation(m.text)!, active.name); }}
-                        className={`mt-1 inline-block font-semibold underline ${m.mine ? "text-[#4ade80]" : "text-[#166534]"}`}
-                      >
-                        Abrir no mapa da app · rota a pé
+                    )}
+                    {m.deleted ? (
+                      "Mensagem apagada"
+                    ) : parseLocation(m.text) ? (
+                      <span className="block">
+                        <span className="flex items-center gap-1.5 font-bold">
+                          <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> Localização partilhada
+                        </span>
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenLocation?.(parseLocation(m.text)!, headerName);
+                          }}
+                          className={`mt-1 inline-block font-semibold underline ${
+                            m.mine ? "text-[#4ade80]" : "text-[#166534]"
+                          }`}
+                        >
+                          Abrir no mapa da app · rota a pé
+                        </span>
                       </span>
+                    ) : (
+                      m.text
+                    )}
+                    <span
+                      className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${
+                        m.mine ? "text-white/55" : "text-black/40"
+                      }`}
+                    >
+                      <span>
+                        {new Date(m.ts).toLocaleTimeString("pt-PT", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                      {m.mine && !m.deleted && m.seq > 0 && (() => {
+                        const peerMaxRead = showReadReceipts
+                          ? Math.max(0, ...Object.values(readStates))
+                          : 0;
+                        const seen = showReadReceipts && peerMaxRead >= m.seq;
+                        return seen ? (
+                          <CheckCheck
+                            className="size-3.5 text-[#4ade80]"
+                            strokeWidth={2.2}
+                            aria-label="Visto"
+                          />
+                        ) : (
+                          <Check
+                            className="size-3.5 text-white/55"
+                            strokeWidth={2}
+                            aria-label="Enviada"
+                          />
+                        );
+                      })()}
                     </span>
-                  ) : (
-                    m.text
-                  )}
-                  <span className={`mt-1 block text-[11px] ${m.mine ? "text-white/50" : "text-black/40"}`}>
-                    {new Date(m.ts).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}
-                  </span>
-                </button>
-              </div>
+                  </button>
+                </div>
               );
             })}
             <div ref={bottomRef} />
           </div>
-          {/* Input colado à parte inferior, largura 100% (Zerox). */}
           <div
             style={{ paddingBottom: "0.25rem" }}
             className="flex w-full shrink-0 items-center gap-2 px-4 pt-2"
@@ -1314,7 +1977,9 @@ export function MessagesPanel({
             onToggleBlock={(person, isBlocked) => {
               setProfileOf(null);
               void (isBlocked ? unblockUser(myId, person.id) : blockUser(myId, person.id))
-                .then(() => toast.success(isBlocked ? `${person.name} desbloqueado.` : `${person.name} bloqueado.`))
+                .then(() =>
+                  toast.success(isBlocked ? `${person.name} desbloqueado.` : `${person.name} bloqueado.`),
+                )
                 .catch(() => toast.error("Não deu agora. Tenta outra vez."));
             }}
             onRemoveFriend={(person) => {
@@ -1332,11 +1997,33 @@ export function MessagesPanel({
           />
         )}
       </AnimatePresence>
+
+      <AnimatePresence>
+        {showGroupSettings && activeGroup && (
+          <GroupSettingsSheet
+            myId={myId}
+            conversation={activeGroup}
+            friends={allFriends}
+            membersMap={membersMap}
+            onUpdated={async () => {
+              await refreshAll(true);
+            }}
+            onLeft={() => {
+              setActiveGroup(null);
+              setConvId(null);
+            }}
+            onClose={() => setShowGroupSettings(false)}
+          />
+        )}
+      </AnimatePresence>
+
       <AnimatePresence>
         {menuFor && (
           <Sheet onClose={() => setMenuFor(null)}>
             <p className="font-bold text-black">Apagar mensagem</p>
-            <p className="mt-1 truncate text-sm text-black/55">“{parseLocation(menuFor.text) ? "Localização partilhada" : menuFor.text}”</p>
+            <p className="mt-1 truncate text-sm text-black/55">
+              “{parseLocation(menuFor.text) ? "Localização partilhada" : menuFor.text}”
+            </p>
             <div className="mt-4 space-y-2">
               <button
                 onClick={() => void remove(menuFor, false)}
@@ -2465,20 +3152,25 @@ export function Sheet({
   const dragControls = useDragControls();
   if (typeof document === "undefined") return null;
   return createPortal(
-    <motion.div data-no-elastic="1" className="fixed inset-0 z-30 flex items-end justify-center" initial={false}>
+    <motion.div
+      data-no-elastic="1"
+      className="fixed inset-0 z-[120] flex items-end justify-center"
+      initial={false}
+    >
       <motion.button
         aria-label="Fechar"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
+        transition={{ duration: 0.18 }}
         onClick={onClose}
-        className="absolute inset-0 bg-black/45"
+        className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
       />
       <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ type: "spring", stiffness: 380, damping: 34 }}
+        initial={{ opacity: 0, y: 56, scaleX: 0.9, scaleY: 1.12 }}
+        animate={{ opacity: 1, y: 0, scaleX: 1, scaleY: 1 }}
+        exit={{ opacity: 0, y: 40, scaleX: 0.94, scaleY: 1.06 }}
+        transition={{ type: "spring", stiffness: 380, damping: 25, mass: 0.8 }}
         drag="y"
         dragListener={false}
         dragControls={dragControls}

@@ -56,6 +56,7 @@ import { CreditDisplay } from "@/components/credit-display";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { useScrollCardLife } from "@/components/scroll-card-life";
 import { sweepPage } from "@/components/liquid-glass/glass-sweep";
+import { DotMatrixLoader } from "@/components/dot-matrix-loader";
 
 export const Route = createFileRoute("/_app/scanner")({ component: ScannerPage });
 
@@ -104,6 +105,7 @@ export function ScannerPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const [isCameraVisible, setIsCameraVisible] = useState(true);
+  const [cameraLive, setCameraLive] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [detected, setDetected] = useState<ScannedFood[] | null>(null);
   const [scanPhoto, setScanPhoto] = useState<string | null>(null);
@@ -200,12 +202,14 @@ export function ScannerPage() {
 
     if (!stream) {
       video.srcObject = null;
+      setCameraLive(false);
       return;
     }
 
     // Apenas atribui se for um stream diferente para evitar cintilação, reinicializações e congelamentos
     if (video.srcObject !== stream) {
       console.log("[ScannerPage] Associando stream ao elemento de vídeo de forma otimizada...");
+      setCameraLive(false);
       video.srcObject = stream;
     }
 
@@ -213,21 +217,28 @@ export function ScannerPage() {
     video.setAttribute("autoplay", "true");
     video.muted = true;
 
+    const onPlaying = () => setCameraLive(true);
+
     // Um só play(), e só se estiver pausado: play() duplicado + troca de
     // aba a meio gerava AbortError ("media removed from document") em
     // cascata na consola. AbortError é transitório (elemento saiu do
     // DOM / novo srcObject), não é erro da câmara: silêncio.
     const playVideo = () => {
-      if (!video.paused) return;
+      if (!video.paused) {
+        if (video.readyState >= 2) setCameraLive(true);
+        return;
+      }
       video.play().catch((err) => {
         if ((err as Error)?.name !== "AbortError")
           console.warn("[ScannerPage] Falha ao iniciar vídeo:", err);
       });
     };
     video.addEventListener("loadedmetadata", playVideo);
+    video.addEventListener("playing", onPlaying);
     playVideo();
     return () => {
       video.removeEventListener("loadedmetadata", playVideo);
+      video.removeEventListener("playing", onPlaying);
     };
   }, [stream]);
 
@@ -926,20 +937,20 @@ export function ScannerPage() {
               autoPlay
               playsInline
               muted
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
-                (scanning && scanPhoto) || (detected && scanPhoto)
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+                (scanning && scanPhoto) || (detected && scanPhoto) || !streamOn || !cameraLive
                   ? "opacity-0 pointer-events-none"
                   : "opacity-100"
               }`}
             />
 
             {/* Status Informativo Superior de Detecção de Alimento */}
-            {streamOn && !detected && (
+            {streamOn && cameraLive && !detected && !scanning && (
               <FoodDetectionStatusBadge status={foodStatus} scanning={scanning} />
             )}
 
             {/* Alternar Câmera Button Overlay */}
-            {streamOn && !scanning && !detected && (
+            {streamOn && cameraLive && !scanning && !detected && (
               <button
                 type="button"
                 onClick={toggleCamera}
@@ -960,60 +971,105 @@ export function ScannerPage() {
             {/* Static Result Image */}
             {(scanning || detected) && scanPhoto && (
               <motion.img
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
+                initial={{ opacity: 0, scale: 1.04 }}
+                animate={{ opacity: 1, scale: scanning ? 1.02 : 1 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
                 src={scanPhoto}
-                className="absolute inset-0 w-full h-full object-cover"
+                className={`absolute inset-0 h-full w-full object-cover transition-[filter] duration-500 ${
+                  scanning ? "brightness-[0.72] contrast-[1.08]" : ""
+                }`}
               />
             )}
 
-            <div className="absolute inset-0 bg-gradient-to-b from-primary/[0.04] via-transparent to-black/20" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-primary/[0.04] via-transparent to-black/20" />
 
-            {/* Brackets (Organic Green instead of cold white) */}
-            <div className="absolute inset-5 pointer-events-none z-20">
-              <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-white/85 rounded-tl-[20px]" />
-              <div className="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 border-white/85 rounded-tr-[20px]" />
-              <div className="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 border-white/85 rounded-bl-[20px]" />
-              <div className="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-white/85 rounded-br-[20px]" />
-
-              {/* Scanning Green Line (GPU accelerated transform; pauses when scrolled off-screen) */}
-              <motion.div
-                animate={isCameraVisible ? { y: scanning ? [10, 260, 10] : [70, 180, 70] } : undefined}
-                transition={{ duration: scanning ? 1.5 : 4, repeat: isCameraVisible ? Infinity : 0, ease: "easeInOut" }}
-                className={`absolute top-0 left-4 right-4 h-[2px] will-change-transform gpu-fast transition-opacity duration-300 ${scanning ? "bg-primary shadow-[0_0_14px_var(--color-primary)] opacity-100" : "bg-primary opacity-25"}`}
-              />
-            </div>
-
+            {/* Nova animação de scan de alimento: onda cromática de pontos sobre a foto + vinheta óptica */}
             {scanning && (
-              <div className="absolute inset-0 bg-black/40 flex items-center justify-center z-30">
-                <div className="flex flex-col items-center gap-4">
-                  <div className="size-12 rounded-full border-4 border-white/10 border-t-white animate-spin" />
-                  <span className="text-[10px] font-black uppercase tracking-[0.25em] text-white">
-                    {t("scanner.analyzing")}
+              <>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.28 }}
+                  className="pointer-events-none absolute inset-0 z-20 mix-blend-screen"
+                >
+                  <DotMatrixLoader overlay speed={1.45} cols={46} />
+                </motion.div>
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 z-20"
+                  style={{
+                    background:
+                      "radial-gradient(circle at 50% 50%, transparent 40%, rgba(0,0,0,0.58) 100%)",
+                  }}
+                />
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex items-center justify-center gap-2"
+                >
+                  <span className="flex items-center gap-2 rounded-full border border-white/15 bg-black/55 px-3.5 py-1.5 backdrop-blur-md">
+                    <span className="flex items-center gap-1" aria-hidden>
+                      {[0, 1, 2].map((i) => (
+                        <motion.span
+                          key={i}
+                          className="size-1.5 rounded-full bg-white"
+                          animate={{ opacity: [0.25, 1, 0.25], scale: [0.85, 1.25, 0.85] }}
+                          transition={{
+                            duration: 1.15,
+                            repeat: Infinity,
+                            delay: i * 0.16,
+                            ease: "easeInOut",
+                          }}
+                        />
+                      ))}
+                    </span>
+                    <span className="text-[10px] font-bold tracking-[0.2em] text-white uppercase">
+                      {t("scanner.analyzing")}
+                    </span>
                   </span>
-                </div>
-              </div>
+                </motion.div>
+              </>
             )}
 
-            {!streamOn && (
+            {/* Brackets (só quando câmara ativa ou a analisar; nunca por cima do loader de câmara) */}
+            {((streamOn && cameraLive) || scanning || detected) && (
+              <motion.div
+                animate={
+                  scanning
+                    ? { scale: [1, 0.975, 1], opacity: [0.7, 1, 0.7] }
+                    : { scale: 1, opacity: 1 }
+                }
+                transition={
+                  scanning
+                    ? { duration: 1.8, repeat: Infinity, ease: "easeInOut" }
+                    : { duration: 0.25 }
+                }
+                className="pointer-events-none absolute inset-5 z-30"
+              >
+                <div className="absolute top-0 left-0 h-8 w-8 rounded-tl-[20px] border-t-2 border-l-2 border-white/90" />
+                <div className="absolute top-0 right-0 h-8 w-8 rounded-tr-[20px] border-t-2 border-r-2 border-white/90" />
+                <div className="absolute bottom-0 left-0 h-8 w-8 rounded-bl-[20px] border-b-2 border-l-2 border-white/90" />
+                <div className="absolute bottom-0 right-0 h-8 w-8 rounded-br-[20px] border-b-2 border-r-2 border-white/90" />
+              </motion.div>
+            )}
+
+            {/* Loader de câmara: apenas a animação de matriz de pontos cromática, sem texto de carregamento */}
+            {(!streamOn || !cameraLive) && !scanning && !detected && (
               <div
                 onClick={() => startCamera("environment", { force: true })}
-                className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 z-10 cursor-pointer active:bg-zinc-950 transition-colors duration-200 group"
-                title="Clique para tentar ativar a câmera"
+                className="absolute inset-0 z-10 cursor-pointer overflow-hidden bg-[#0b0c0d]"
+                title="Toque para reconectar a câmara"
               >
-                <Camera className="size-10 text-white mb-3 animate-pulse group-hover:scale-110 transition-transform" />
-                <span className="text-[10px] font-black uppercase tracking-widest text-white/60 text-center px-8 leading-loose">
-                  {cameraError === "denied"
-                    ? "Sem permissão de câmara. Ative o acesso nas Definições."
-                    : cameraError === "unavailable"
-                      ? "Câmara indisponível neste momento."
-                      : "A ligar a câmara…"}
-                  <br />
-                  <span className="text-primary font-black text-xs">
-                    {isInstalledApp() ? "Toque aqui" : "Clique aqui"}
-                  </span>{" "}
-                  para {isInstalledApp() ? "tentar reativar" : "tentar reativar o acesso"}
-                </span>
+                <DotMatrixLoader cols={50} />
+                {(cameraError === "denied" || cameraError === "unavailable") && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center px-5">
+                    <span className="rounded-full border border-white/15 bg-black/70 px-4 py-1.5 text-center text-[11px] font-semibold text-white/85 backdrop-blur-md">
+                      {cameraError === "denied"
+                        ? "Sem permissão de câmara · Tocar para tentar"
+                        : "Câmara indisponível · Tocar para tentar"}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>

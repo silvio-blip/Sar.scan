@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { motion } from "motion/react";
+import { DotMatrixLoader } from "@/components/dot-matrix-loader";
 
 export function ScanningOverlay({ photo, onCancel }: { photo: string; onCancel?: () => void }) {
   useEffect(() => {
@@ -10,56 +12,58 @@ export function ScanningOverlay({ photo, onCancel }: { photo: string; onCancel?:
   }, [onCancel]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#023b12]/95 flex flex-col items-center justify-center px-6 animate-in fade-in duration-200">
-      <style>{`
-        @keyframes scan-line {
-          0% { top: 0%; opacity: 0.5; }
-          50% { top: calc(100% - 2px); opacity: 1; }
-          100% { top: 0%; opacity: 0.5; }
-        }
-      `}</style>
-
-      <div className="w-full max-w-sm space-y-8 flex flex-col items-center">
-        <div className="text-center space-y-2">
-          <h2 className="font-display text-3xl font-black text-white">Analisando...</h2>
-          <p className="text-[10px] text-sage tracking-[0.25em] uppercase font-bold">
-            Identificando Nutrientes
-          </p>
-        </div>
-
-        <div className="relative aspect-[4/5] w-full rounded-[40px] overflow-hidden border border-white/10 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#060708]/94 px-6 backdrop-blur-xl animate-in fade-in duration-200">
+      <div className="flex w-full max-w-sm flex-col items-center gap-7">
+        <div className="relative aspect-square w-full overflow-hidden rounded-[38px] bg-[#0b0c0d] shadow-[0_32px_90px_rgba(0,0,0,0.72),inset_0_0_0_1px_rgba(255,255,255,0.12)]">
           <img
             src={photo}
             alt="scan"
-            className="absolute inset-0 w-full h-full object-cover grayscale-[0.3]"
+            className="absolute inset-0 h-full w-full scale-[1.03] object-cover brightness-[0.72] contrast-[1.08]"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/60" />
 
-          {/* Brackets */}
-          <div className="absolute inset-8 pointer-events-none">
-            <div className="absolute top-0 left-0 w-12 h-12 border-t-[4px] border-l-[4px] border-white rounded-tl-2xl opacity-90 shadow-[0_0_15px_rgba(255,255,255,0.3)]" />
-            <div className="absolute top-0 right-0 w-12 h-12 border-t-[4px] border-r-[4px] border-white rounded-tr-2xl opacity-90 shadow-[0_0_15px_rgba(255,255,255,0.3)]" />
-            <div className="absolute bottom-0 left-0 w-12 h-12 border-b-[4px] border-l-[4px] border-white rounded-bl-2xl opacity-90 shadow-[0_0_15px_rgba(255,255,255,0.3)]" />
-            <div className="absolute bottom-0 right-0 w-12 h-12 border-b-[4px] border-r-[4px] border-white rounded-br-2xl opacity-90 shadow-[0_0_15px_rgba(255,255,255,0.3)]" />
+          {/* Onda cromática de matriz de pontos a varrer diretamente sobre a foto */}
+          <div className="absolute inset-0 z-10 mix-blend-screen">
+            <DotMatrixLoader overlay speed={1.35} cols={46} />
           </div>
 
-          {/* Scan line */}
+          {/* Vinheta suave escura nas bordas para profundidade de lente */}
           <div
-            className="absolute left-0 right-0 h-[3px] bg-white shadow-[0_0_25px_#fff,0_0_50px_#fff] z-10"
+            aria-hidden
+            className="pointer-events-none absolute inset-0 z-20"
             style={{
-              animation: "scan-line 3s ease-in-out infinite",
+              background:
+                "radial-gradient(circle at 50% 50%, transparent 42%, rgba(0,0,0,0.62) 100%)",
             }}
           />
+
+          {/* Cantos luminosos pulsando discretamente */}
+          <motion.div
+            aria-hidden
+            animate={{ opacity: [0.55, 1, 0.55], scale: [1, 0.985, 1] }}
+            transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+            className="pointer-events-none absolute inset-5 z-30"
+          >
+            <div className="absolute top-0 left-0 size-9 rounded-tl-[20px] border-t-2 border-l-2 border-white/90" />
+            <div className="absolute top-0 right-0 size-9 rounded-tr-[20px] border-t-2 border-r-2 border-white/90" />
+            <div className="absolute bottom-0 left-0 size-9 rounded-bl-[20px] border-b-2 border-l-2 border-white/90" />
+            <div className="absolute bottom-0 right-0 size-9 rounded-br-[20px] border-b-2 border-r-2 border-white/90" />
+          </motion.div>
         </div>
 
-        <div className="flex gap-2">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="size-2 rounded-full bg-sage"
-              style={{ animation: `pulse 1.5s ease-in-out ${i * 0.2}s infinite` }}
-            />
-          ))}
+        <div className="flex flex-col items-center gap-2 text-center">
+          <p className="text-[11px] font-bold tracking-[0.26em] text-white/70 uppercase">
+            A identificar nutrientes
+          </p>
+          <div className="flex items-center gap-1.5">
+            {[0, 1, 2].map((i) => (
+              <motion.span
+                key={i}
+                className="size-1.5 rounded-full bg-white/80"
+                animate={{ opacity: [0.25, 1, 0.25], scale: [0.85, 1.25, 0.85] }}
+                transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.18, ease: "easeInOut" }}
+              />
+            ))}
+          </div>
         </div>
       </div>
     </div>

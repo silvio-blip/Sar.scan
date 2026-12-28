@@ -81,19 +81,27 @@ export async function sendFcmPush(opts: {
             },
             android: {
               priority: "HIGH",
-              ttl: "3600s",
-              ...(opts.dataOnly ? { collapse_key: String(opts.data?.conversationId || opts.data?.kind || type) } : {
-                notification: {
-                  channel_id: "sar_push",
-                  icon: "ic_stat_droplet",
-                  color: "#10b981",
-                  sound: "default",
-                  visibility: "PUBLIC",
-                  notification_priority: "PRIORITY_MAX",
-                  default_vibrate_timings: true,
-                  image: icon,
-                },
-              }),
+              direct_boot_ok: true,
+              ttl:
+                opts.data?.kind === "call"
+                  ? "45s"
+                  : opts.data?.kind === "call-ended"
+                    ? "60s"
+                    : "3600s",
+              ...(opts.dataOnly
+                ? {}
+                : {
+                    notification: {
+                      channel_id: "sar_push",
+                      icon: "ic_stat_droplet",
+                      color: "#10b981",
+                      sound: "default",
+                      visibility: "PUBLIC",
+                      notification_priority: "PRIORITY_MAX",
+                      default_vibrate_timings: true,
+                      image: icon,
+                    },
+                  }),
             },
             apns: {
               headers: { "apns-priority": "10", "apns-push-type": "alert" },

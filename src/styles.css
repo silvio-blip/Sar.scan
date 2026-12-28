@@ -679,3 +679,184 @@ html[data-doc-hidden] .animate-ping,
 html[data-doc-hidden] .animate-bounce,
 html[data-doc-hidden] .animate-spin { animation-play-state: paused !important; }
 
+/* Animações líquidas GPU-only (sem filtros SVG pesados / WebGL por card):
+   sensação de gota elástica/gosma suave a esticar, juntar e assentar. */
+@keyframes liquidPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale3d(0.92, 1.08, 1);
+  }
+  48% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale3d(1.03, 0.965, 1);
+  }
+  76% {
+    transform: translate3d(0, 1px, 0) scale3d(0.992, 1.01, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+@keyframes liquidMenu {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale3d(1.12, 0.72, 1);
+  }
+  45% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale3d(0.985, 1.04, 1);
+  }
+  75% {
+    transform: translate3d(0, 1px, 0) scale3d(1.008, 0.992, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+@keyframes liquidStretch {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale3d(0.68, 0.86, 1);
+  }
+  40% {
+    opacity: 1;
+    transform: translate3d(0, 6px, 0) scale3d(1.04, 0.78, 1);
+  }
+  72% {
+    transform: translate3d(0, -3px, 0) scale3d(0.985, 1.035, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+.liquid-pop {
+  transform-origin: 50% 85%;
+  animation: liquidPop 0.36s cubic-bezier(0.22, 1.32, 0.36, 1) both;
+}
+.liquid-menu {
+  transform-origin: 50% 100%;
+  animation: liquidMenu 0.3s cubic-bezier(0.22, 1.32, 0.36, 1) both;
+}
+.liquid-stretch {
+  transform-origin: 50% 100%;
+  animation: liquidStretch 0.38s cubic-bezier(0.22, 1.32, 0.36, 1) both;
+}
+.liquid-card {
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1.32, 0.36, 1),
+    opacity 0.18s ease-out;
+  transform-origin: center;
+}
+.liquid-card:active {
+  transform: scale3d(1.022, 0.962, 1);
+  opacity: 0.94;
+}
+.liquid-surface {
+  transform-origin: 50% 100%;
+  transition: transform 0.26s cubic-bezier(0.22, 1.32, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .liquid-pop,
+  .liquid-menu,
+  .liquid-stretch {
+    animation: none;
+  }
+  .liquid-card,
+  .liquid-surface {
+    transition: none;
+  }
+}
+
+/* Efeito de onda líquida suave ("molenga") + véu de blur transitório no topo
+   quando uma notificação aparece: dá a sensação de que a notificação tocou
+   e empurrou a superfície do ecrã sem tremer nem vibrar na horizontal. */
+.sar-top-wave-veil {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 185px;
+  z-index: 125;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: 50% 0%;
+  transform: translate3d(0, -18%, 0) scale3d(1.02, 0.72, 1);
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.16) 42%,
+    rgba(255, 255, 255, 0.04) 72%,
+    transparent 100%
+  );
+  backdrop-filter: blur(0px) saturate(1.05);
+  -webkit-backdrop-filter: blur(0px) saturate(1.05);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.72) 48%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.72) 48%, transparent 100%);
+  will-change: transform, opacity;
+}
+.sar-top-wave-veil.is-pulsing {
+  animation: sarTopWaveBlur 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes sarTopWaveBlur {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -24%, 0) scale3d(1.04, 0.62, 1);
+    backdrop-filter: blur(0px) saturate(1);
+    -webkit-backdrop-filter: blur(0px) saturate(1);
+  }
+  22% {
+    opacity: 1;
+    transform: translate3d(0, 4%, 0) scale3d(1.015, 1.12, 1);
+    backdrop-filter: blur(11px) saturate(1.22);
+    -webkit-backdrop-filter: blur(11px) saturate(1.22);
+  }
+  52% {
+    opacity: 0.78;
+    transform: translate3d(0, 1%, 0) scale3d(1.005, 1.02, 1);
+    backdrop-filter: blur(6px) saturate(1.12);
+    -webkit-backdrop-filter: blur(6px) saturate(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -14%, 0) scale3d(1.02, 0.78, 1);
+    backdrop-filter: blur(0px) saturate(1);
+    -webkit-backdrop-filter: blur(0px) saturate(1);
+  }
+}
+
+.sar-page-molenga {
+  transform-origin: 50% 0%;
+  animation: sarPageMolenga 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes sarPageMolenga {
+  0% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  18% {
+    transform: translate3d(0, 8px, 0) scale3d(1.014, 0.986, 1);
+  }
+  40% {
+    transform: translate3d(0, -3px, 0) scale3d(0.994, 1.008, 1);
+  }
+  62% {
+    transform: translate3d(0, 2px, 0) scale3d(1.004, 0.997, 1);
+  }
+  82% {
+    transform: translate3d(0, -1px, 0) scale3d(0.999, 1.001, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sar-top-wave-veil.is-pulsing,
+  .sar-page-molenga {
+    animation: none !important;
+  }
+}
+
+
+

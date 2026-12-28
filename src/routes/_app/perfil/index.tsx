@@ -21,7 +21,6 @@ import {
   ChevronDown,
   History,
   Bell,
-  Fingerprint,
   Ruler,
   Loader2,
 } from "lucide-react";
@@ -36,7 +35,6 @@ import { MetasEditor } from "./metas";
 import { ObjetivoEditor } from "./objetivo";
 import { DadosFisicosEditor } from "./dados-fisicos";
 import { useTranslation, SUPPORTED_LANGUAGES } from "@/lib/strings";
-import { useBiometricUnlockToggle } from "@/lib/biometric-unlock";
 
 export const Route = createFileRoute("/_app/perfil/")({ component: PerfilPage });
 
@@ -48,9 +46,6 @@ export function PerfilPage() {
   const [pushActive, setPushActive] = useState(
     () => localStorage.getItem("push_notifications_active") !== "false",
   );
-  // Desbloqueio biométrico (só app instalada): mesmo interruptor/estado
-  // de Editar Perfil, fonte única em biometric-unlock.ts.
-  const biometric = useBiometricUnlockToggle();
 
   // Uma expansão de cada vez: abrir outra fecha a anterior com a mesma mola.
   const [open, setOpen] = useState<"metas" | "objetivo" | "dados" | null>(null);
@@ -219,30 +214,6 @@ export function PerfilPage() {
 
       {/* Segurança e conta */}
       <Section title={t("profile.sectionSecurity")}>
-        {biometric.native && (
-          <div className="flat-row relative flex min-w-0 items-center gap-4 overflow-visible px-5 py-4">
-            <RowIcon Icon={Fingerprint} />
-            <div className="flex-1 min-w-0 font-medium text-base text-black">
-              Desbloquear com biometria
-              {biometric.busy && (
-                <p className="mt-1 text-xs font-medium text-neutral-700">
-                  A abrir pedido de digital ou palavra-passe…
-                </p>
-              )}
-              {biometric.msg && (
-                <p role="alert" className="mt-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium leading-snug text-amber-900 ring-1 ring-amber-200">
-                  {biometric.msg}
-                </p>
-              )}
-            </div>
-            <Switch
-              label=""
-              color="#2E4A3B"
-              checked={biometric.on}
-              onChange={() => void biometric.toggle()}
-            />
-          </div>
-        )}
         {isAdmin && <Row to="/admin" Icon={Shield} label={t("profile.adminPanel")} />}
         <Row to="/perfil/alterar-senha" Icon={Lock} label={t("profile.changePassword")} />
         <Row to="/direitos-privacidade" Icon={Shield} label={t("profile.privacy")} />

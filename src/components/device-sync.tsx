@@ -1,135 +1,68 @@
-// Folha "Sincronizar" (só atalho 4 dedos/NFC, sem botão): transferir conversas locais
+// Folha "Sincronizar" (atalho 4 dedos): transferir conversas locais
 // para outro dispositivo da mesma conta, direto e encriptado, sem BD.
-// Emparelhar por QR, código, ou NFC quando o sistema permite.
+// Emparelhar por QR Code ou código de 6 letras/números — sem NFC e
+// sem bloqueio biométrico.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { sweepSuccess } from "@/lib/sweep-success";
-import { Check, Nfc, QrCode, RefreshCw, ShieldCheck } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { Check, QrCode, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   DeviceSync,
-  confirmWithDeviceCredential,
-  getNativeDeviceCapabilities,
   isNativeApp,
-  openNfcSettingsNative,
-  type NativeDeviceCapabilities,
-  nfcArmNative,
-  nfcAvailable,
-  nfcReaderNative,
-  onNfcPayloadNative,
-  nfcRead,
-  nfcStopNative,
   type SyncState,
 } from "@/lib/device-sync";
-
-/** Encostar NFC: ondinhas Liquid Glass na tela toda (confirmação
- * existente da app, reutilizada) + vibração — nos DOIS dispositivos:
- * quem lê ao detetar, quem mostra o QR ao outro ligar. */
-export function nfcTouchFeedback() {
-  try { navigator.vibrate?.([60, 40, 60]); } catch { /* sem vibração */ }
-  sweepSuccess();
-}
+import { DotMatrixLoader } from "@/components/dot-matrix-loader";
 
 function SyncSheet({
   myId,
   onClose,
   onDone,
-  initialPayload,
-  adopt,
 }: {
   myId: string;
   onClose: () => void;
   onDone?: () => void;
-  initialPayload?: string;
-  adopt?: { sync: DeviceSync; state: SyncState };
 }) {
   const [mode, setMode] = useState<"choose" | "send" | "receive">("choose");
   const [state, setState] = useState<SyncState | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [codeInput, setCodeInput] = useState("");
-  const [nfcMsg, setNfcMsg] = useState<string | null>(null);
+  const [camMsg, setCamMsg] = useState<string | null>(null);
+  const [camLive, setCamLive] = useState(false);
+  const [qrBox, setQrBox] = useState<{ x: number; y: number; w: number; h: number; ok: boolean } | null>(null);
   const dragControls = useDragControls();
   const syncRef = useRef<DeviceSync | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const scanStopRef = useRef<(() => void) | null>(null);
+  const scanStartingRef = useRef(false);
 
-  const cleanup = () => {
-    void nfcStopNative();
-    syncRef.current?.destroy();
-    syncRef.current = null;
+  const stopScan = () => {
     scanStopRef.current?.();
     scanStopRef.current = null;
+    setCamLive(false);
+    setQrBox(null);
+  };
+
+  const cleanup = () => {
+    syncRef.current?.destroy();
+    syncRef.current = null;
+    stopScan();
   };
   useEffect(() => cleanup, []);
-  const startedRef = useRef(false);
-  const adoptRef = useRef(adopt);
-  useEffect(() => {
-    const a = adoptRef.current;
-    if (!a || startedRef.current) return;
-    startedRef.current = true;
-    // Sessão NFC de fundo: o outro aproximou e ligou sozinho — a folha
-    // abre já na permissão, sem ninguém ter aberto modal nenhum.
-    setMode("send");
-    syncRef.current = a.sync;
-    a.sync.setOnState((st) => {
-      setState(st);
-      if (st.phase === "confirm") { nfcTouchFeedback(); void askCredentialAndConfirm(); }
-      if (st.phase === "done") onDone?.();
-    });
-    setState(a.state);
-    if (a.state.phase === "confirm") { nfcTouchFeedback(); void askCredentialAndConfirm(); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
-  useEffect(() => {
-    // Payload NFC que chega com a folha já aberta também liga — mas nunca
-    // rouba uma sessão em que ESTE dispositivo está a mostrar o QR.
-    if (initialPayload && !startedRef.current && modeRef.current !== "send") {
-      startedRef.current = true;
-      start("receive", initialPayload);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialPayload]);
-
-  const credentialAskedRef = useRef(false);
-  const askCredentialAndConfirm = async () => {
-    if (credentialAskedRef.current) return;
-    credentialAskedRef.current = true;
-    // Permissão automática ao encostar/ligar: digital ou palavra-passe
-    // do sistema aparece sozinha (APK). No navegador não há digital:
-    // fica o botão com o código igual nos dois ecrãs.
-    if (isNativeApp()) setNfcMsg("A pedir a tua digital ou palavra-passe…");
-    // Pequena espera p/ a folha renderizar e a activity estar resumed:
-    // pedir o prompt no mesmo instante da transição fazia-o não aparecer.
-    await new Promise((r) => setTimeout(r, 400));
-    const ok = await confirmWithDeviceCredential();
-    if (ok === true) {
-      setNfcMsg(null);
-      await syncRef.current?.confirm();
-    } else if (ok === false) {
-      credentialAskedRef.current = false;
-      setNfcMsg("Digital/palavra-passe não confirmada — toca no botão para tentar outra vez.");
-    }
-  };
 
   const start = (m: "send" | "receive", code?: string) => {
     cleanup();
-    credentialAskedRef.current = false;
     setMode(m);
     setState(null);
     setQr(null);
+    setCamMsg(null);
     const sync = new DeviceSync(myId, m, (s) => {
       setState(s);
       if (s.phase === "confirm") {
-        // Os dois lados chegam aqui: ondinhas + vibração + permissão
-        // automática, sem o utilizador ter de procurar botão nenhum.
-        nfcTouchFeedback();
-        void askCredentialAndConfirm();
+        try { navigator.vibrate?.([50, 35, 50]); } catch { /* sem vibração */ }
+        sweepSuccess();
       }
       if (s.phase === "waiting") {
-        void nfcArmNative(s.payload); // aproximar o outro (em qualquer aba da Comunidade) liga sozinho
         void import("qrcode")
           .then((q) => q.toDataURL(s.payload, { width: 260, margin: 1 }))
           .then(setQr)
@@ -142,30 +75,15 @@ function SyncSheet({
     else if (code) void sync.startReceive(code);
   };
 
-  // Câmara QR em tempo real (Zerox): ao entrar em Escanear abre sozinha
-  // (permissão nativa primeiro no APK), deteta o QR automaticamente e o
-  // quadrado verde mapeia exatamente onde o QR está na imagem.
-  const [camLive, setCamLive] = useState(false);
-  const [qrBox, setQrBox] = useState<{ x: number; y: number; w: number; h: number; ok: boolean } | null>(null);
-  const scanStartingRef = useRef(false);
-
-  const stopScan = () => {
-    scanStopRef.current?.();
-    scanStopRef.current = null;
-    setCamLive(false);
-    setQrBox(null);
-  };
-
   const scanQr = async () => {
     if (scanStartingRef.current || scanStopRef.current) return;
     if (!navigator.mediaDevices?.getUserMedia) {
-      setNfcMsg("Este dispositivo não lê QR aqui — escreve o código de 6 letras/números.");
+      setCamMsg("Este dispositivo não lê QR aqui — escreve o código de 6 letras/números.");
       return;
     }
     scanStartingRef.current = true;
+    setCamMsg(null);
     try {
-      // APK: permissão nativa ANTES do getUserMedia (senão o WebView
-      // recusa com "sem acesso" mesmo com permissão dada).
       let osCamGranted = false;
       if (isNativeApp()) {
         const { nativeCallPlugin } = await import("@/lib/native-call");
@@ -178,7 +96,7 @@ function SyncSheet({
           if (typeof req?.granted === "boolean") {
             osCamGranted = req.granted;
             if (!req.granted) {
-              setNfcMsg("Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números.");
+              setCamMsg("Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números.");
               return;
             }
           }
@@ -190,15 +108,13 @@ function SyncSheet({
             check = await Camera.requestPermissions({ permissions: ["camera"] });
           }
           if (check?.camera !== "granted") {
-            setNfcMsg("Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números.");
+            setCamMsg("Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números.");
             return;
           }
           osCamGranted = true;
         }
       }
-      // UMA só stream na app: parar a câmara do scanner e qualquer
-      // vídeo a usar a câmara ANTES — duas streams faziam o
-      // getUserMedia pendurar ("A abrir a câmara..." infinito).
+
       try {
         (window as unknown as { __sarStopCamera?: () => void }).__sarStopCamera?.();
         document.querySelectorAll("video").forEach((v) => {
@@ -208,7 +124,8 @@ function SyncSheet({
           }
         });
       } catch { /* segue para abrir */ }
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 200));
+
       const openCam = (constraints: MediaStreamConstraints) =>
         Promise.race([
           navigator.mediaDevices.getUserMedia(constraints),
@@ -250,7 +167,7 @@ function SyncSheet({
               : labelSide(track?.label ?? "");
           if (actual === "user" && i < candidates.length - 1) {
             candidate.getTracks().forEach((t) => t.stop());
-            await new Promise((r) => setTimeout(r, 200));
+            await new Promise((r) => setTimeout(r, 150));
             continue;
           }
           stream = candidate;
@@ -261,22 +178,23 @@ function SyncSheet({
           if (name === "NotAllowedError" || name === "SecurityError") {
             if (osCamGranted && notAllowedRetries < 2) {
               notAllowedRetries += 1;
-              await new Promise((r) => setTimeout(r, 300 * notAllowedRetries));
+              await new Promise((r) => setTimeout(r, 250 * notAllowedRetries));
               i -= 1;
               continue;
             }
             throw err;
           }
-          await new Promise((r) => setTimeout(r, 200));
+          await new Promise((r) => setTimeout(r, 150));
         }
       }
       if (!stream) throw lastErr || new Error("camera-unavailable");
+
       const video = videoRef.current;
       if (!video) { stream.getTracks().forEach((t) => t.stop()); return; }
       video.srcObject = stream;
       await video.play();
       setCamLive(true);
-      setNfcMsg(null);
+      setCamMsg(null);
 
       const Detector = (window as unknown as {
         BarcodeDetector?: new (o: { formats: string[] }) => {
@@ -287,7 +205,6 @@ function SyncSheet({
         };
       }).BarcodeDetector;
       const detector = Detector ? new Detector({ formats: ["qr_code"] }) : null;
-      // Sem BarcodeDetector (WebView do APK): jsQR sobre frames do vídeo.
       const jsQR = detector ? null : (await import("jsqr")).default;
       const canvas = document.createElement("canvas");
 
@@ -295,11 +212,10 @@ function SyncSheet({
       let accepted = false;
       scanStopRef.current = () => {
         alive = false;
-        stream.getTracks().forEach((t) => t.stop());
+        stream!.getTracks().forEach((t) => t.stop());
         if (video.srcObject === stream) video.srcObject = null;
       };
 
-      // Coordenadas do frame -> % do vídeo mostrado (object-cover corta).
       const toBox = (x: number, y: number, w: number, h: number) => {
         const vw = video.videoWidth || 1;
         const vh = video.videoHeight || 1;
@@ -321,20 +237,15 @@ function SyncSheet({
         try {
           const p = JSON.parse(raw) as { sarSync?: number; code?: string };
           ok = p.sarSync === 1 && !!p.code;
-        } catch { ok = false; }
-        setQrBox({ ...box, ok });
-        if (!ok || accepted) {
-          if (!ok) setNfcMsg("Esse QR não é de sincronização Sar Scan — aponta ao QR do outro dispositivo.");
-          return;
+        } catch {
+          ok = /^[A-Za-z0-9]{6}$/.test(raw.trim());
         }
-        accepted = true;
-        try { navigator.vibrate?.(80); } catch { /* sem vibração */ }
-        // Mostra o quadrado mapeado um instante e liga sozinho.
-        setTimeout(() => {
-          if (!alive) return;
-          stopScan();
-          start("receive", raw);
-        }, 450);
+        setQrBox({ ...box, ok });
+        if (ok && !accepted) {
+          accepted = true;
+          try { navigator.vibrate?.(60); } catch { /* sem vibração */ }
+          setTimeout(() => { stopScan(); start("receive", raw); }, 250);
+        }
       };
 
       const tick = async () => {
@@ -342,142 +253,66 @@ function SyncSheet({
         try {
           if (video.readyState >= 2 && video.videoWidth > 0) {
             if (detector) {
-              const found = await detector.detect(video).catch(() => []);
-              const f = found[0];
-              if (f?.rawValue) {
-                const bb = f.boundingBox;
-                onFound(f.rawValue, bb ? toBox(bb.x, bb.y, bb.width, bb.height) : { x: 25, y: 25, w: 50, h: 50 });
+              const found = await detector.detect(video);
+              if (found.length > 0) {
+                const f = found[0];
+                const b = f.boundingBox;
+                onFound(
+                  f.rawValue,
+                  b ? toBox(b.x, b.y, b.width, b.height) : { x: 25, y: 25, w: 50, h: 50 },
+                );
               } else setQrBox(null);
             } else if (jsQR) {
-              const scale = Math.min(1, 640 / video.videoWidth);
-              canvas.width = Math.round(video.videoWidth * scale);
-              canvas.height = Math.round(video.videoHeight * scale);
-              const ctx = canvas.getContext("2d", { willReadFrequently: true });
+              const w = Math.min(480, video.videoWidth);
+              const h = Math.round((video.videoHeight / video.videoWidth) * w);
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext("2d");
               if (ctx) {
-                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                const res = jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" });
-                if (res?.data) {
-                  const l = res.location;
-                  const xs = [l.topLeftCorner.x, l.topRightCorner.x, l.bottomLeftCorner.x, l.bottomRightCorner.x];
-                  const ys = [l.topLeftCorner.y, l.topRightCorner.y, l.bottomLeftCorner.y, l.bottomRightCorner.y];
-                  const minX = Math.min(...xs) / scale;
-                  const minY = Math.min(...ys) / scale;
-                  onFound(res.data, toBox(minX, minY, (Math.max(...xs) - Math.min(...xs)) / scale, (Math.max(...ys) - Math.min(...ys)) / scale));
+                ctx.drawImage(video, 0, 0, w, h);
+                const img = ctx.getImageData(0, 0, w, h);
+                const hit = jsQR(img.data, w, h, { inversionAttempts: "dontInvert" });
+                if (hit?.data) {
+                  const loc = hit.location;
+                  const xs = [loc.topLeftCorner.x, loc.topRightCorner.x, loc.bottomLeftCorner.x, loc.bottomRightCorner.x];
+                  const ys = [loc.topLeftCorner.y, loc.topRightCorner.y, loc.bottomLeftCorner.y, loc.bottomRightCorner.y];
+                  const sx = video.videoWidth / w;
+                  const sy = video.videoHeight / h;
+                  const minX = Math.min(...xs) * sx;
+                  const minY = Math.min(...ys) * sy;
+                  onFound(
+                    hit.data,
+                    toBox(minX, minY, (Math.max(...xs) - Math.min(...xs)) * sx, (Math.max(...ys) - Math.min(...ys)) * sy),
+                  );
                 } else setQrBox(null);
               }
             }
           }
-        } catch { /* frame seguinte */ }
-        if (alive && !accepted) setTimeout(tick, 140);
+        } catch { /* frame ignorado */ }
+        if (alive && !accepted) setTimeout(() => void tick(), 180);
       };
       void tick();
-    } catch (err) {
-      setCamLive(false);
-      const name = (err as Error)?.name;
-      setNfcMsg(
+    } catch (e) {
+      const name = (e as Error)?.name;
+      setCamMsg(
         name === "NotAllowedError" || name === "SecurityError"
           ? "Sem permissão de câmara — ativa-a nas definições da app ou escreve o código de 6 letras/números."
-          : "A câmara não abriu neste telemóvel (pode estar ocupada noutra app) — fecha o que a usa e toca em Tentar outra vez, ou escreve o código de 6 letras/números.",
+          : "Não consegui abrir a câmara traseira agora — escreve o código de 6 letras/números.",
       );
     } finally {
       scanStartingRef.current = false;
     }
   };
 
-  // Entrar em Escanear = câmara aberta em tempo real + leitor NFC nativo
-  // ativo no APK (antes o ciclo de fundo parava ao abrir a folha e nada
-  // lia NFC dentro de "Escanear QR").
   useEffect(() => {
     if (mode === "receive" && !state) {
       void scanQr();
-      if (isNativeApp()) {
-        let alive = true;
-        let removePayload: (() => void) | null = null;
-        void onNfcPayloadNative((pl) => {
-          if (!alive) return;
-          nfcTouchFeedback();
-          stopScan();
-          start("receive", pl);
-        }).then((off) => {
-          if (alive) removePayload = off;
-          else off();
-        });
-        void nfcReaderNative(true);
-        return () => {
-          alive = false;
-          removePayload?.();
-          void nfcReaderNative(false);
-        };
-      }
+    } else {
+      stopScan();
     }
-    if (mode !== "receive") stopScan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, state]);
 
-  const tryNfc = async () => {
-    // App instalada: arma HCE (send) ou ativa leitor (receive) diretamente.
-    if (isNativeApp()) {
-      const caps = await getNativeDeviceCapabilities();
-      if (caps?.nfcPresent === false) {
-        setNfcMsg("Este telemóvel não tem NFC. Lê o QR com a câmara ou escreve o código.");
-        return;
-      }
-      if (caps?.nfcEnabled === false) {
-        setNfcMsg("NFC desligado neste telemóvel. Ativa-o nas definições e toca outra vez.");
-        void openNfcSettingsNative();
-        return;
-      }
-      if (mode === "send" && state?.phase === "waiting") {
-        const armed = await nfcArmNative(state.payload);
-        setNfcMsg(
-          armed
-            ? "NFC ativo neste telemóvel: aproxima o outro (com a app instalada) e ele liga sozinho. Se o outro estiver no navegador, lê este QR ou escreve o código."
-            : "Não consegui ativar o envio NFC agora. Lê este QR ou escreve o código.",
-        );
-      } else {
-        const listening = await nfcReaderNative(true);
-        setNfcMsg(
-          listening
-            ? "Leitor NFC ativo: aproxima este telemóvel do que está a mostrar o QR (app instalada) — liga sozinho."
-            : "Não consegui ligar o leitor NFC agora. Verifica o NFC nas definições ou usa o QR.",
-        );
-      }
-      return;
-    }
-    // Navegador a mostrar o QR: o browser NÃO emite NFC para outro
-    // telemóvel (só escreve em etiquetas). Não fingir envio.
-    if (mode === "send") {
-      setNfcMsg(
-        "No navegador o NFC não envia para outro telemóvel — só a app instalada emite. No outro dispositivo lê este QR ou escreve o código; ou abre a app instalada nos dois e aproxima.",
-      );
-      return;
-    }
-    // Navegador a receber: lê o NFC da app instalada a mostrar o QR.
-    if (!nfcAvailable()) {
-      setNfcMsg(
-        "Este navegador não lê NFC. Lê o QR com a câmara ou escreve o código — a transferência é a mesma, direta e encriptada.",
-      );
-      return;
-    }
-    try {
-      setNfcMsg("Aproxima este telemóvel do que está a mostrar o QR na app instalada…");
-      await nfcRead((payload) => start("receive", payload));
-    } catch (err) {
-      const name = err instanceof Error ? err.name : "";
-      setNfcMsg(
-        name === "NotAllowedError"
-          ? "NFC desligado ou sem permissão: ativa o NFC nas definições do telemóvel e tenta outra vez — ou lê o QR/escreve o código."
-          : name === "NotSupportedError"
-            ? "Este telemóvel/navegador não tem NFC utilizável aqui. Lê o QR ou escreve o código."
-            : "Não consegui ler por NFC. Aproxima bem os dois telemóveis e tenta outra vez — ou lê o QR/escreve o código.",
-      );
-    }
-  };
-
-  // Portal em document.body: a camada de fundo ocupa a tela INTEIRA em
-  // qualquer tamanho, sem corte — dentro da página, transform/elastic
-  // dos contentores prendia o fixed e cortava a camada.
   return createPortal(
     <motion.div
       initial={{ opacity: 0 }}
@@ -490,11 +325,10 @@ function SyncSheet({
       onTouchMove={(e) => e.stopPropagation()}
       onTouchEnd={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[90] flex h-[100dvh] w-[100dvw] items-end justify-center sm:items-center"
+      className="fixed inset-0 z-[90] flex h-[100dvh] w-[100dvw] items-end justify-center bg-black/35 sm:items-center"
       style={{ top: 0, left: 0, right: 0, bottom: 0 }}
       onClick={() => { if (state?.phase === "transferring") return; cleanup(); onClose(); }}
     >
-      <div aria-hidden className="absolute inset-0 h-full w-full" />
       <motion.div
         initial={{ y: 40, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
@@ -502,7 +336,7 @@ function SyncSheet({
         drag="y"
         dragListener={false}
         dragControls={dragControls}
-        dragConstraints={{ top: 0, bottom: 0 }} // teto: nunca sobe mais que a altura máxima atual
+        dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.6 }}
         dragMomentum={false}
         dragSnapToOrigin
@@ -528,28 +362,30 @@ function SyncSheet({
         <p className="mb-4 flex items-start gap-2 text-sm leading-snug text-black/55">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#16a34a]" strokeWidth={1.8} />
           Direto entre os teus dois dispositivos, encriptado, sem guardar
-          mensagens em nenhuma base de dados. Mesma conta nos dois e
-          confirmação nos dois ecrãs.
+          mensagens em nenhuma base de dados. Mesma conta e confirmação do
+          código nos dois ecrãs.
         </p>
 
         {mode === "choose" && (
           <div className="space-y-2">
             <button
+              type="button"
               onClick={() => start("send")}
               className="pressable w-full rounded-3xl bg-black px-5 py-4 text-left font-bold text-white"
             >
-              Mostrar QR deste dispositivo
+              Mostrar QR e código
               <span className="block text-sm font-medium text-white/60">
-                Mostra o QR para o outro escanear (ou aproxima por NFC)
+                Mostra o QR ou o código de 6 letras/números para o outro dispositivo
               </span>
             </button>
             <button
+              type="button"
               onClick={() => setMode("receive")}
               className="pressable w-full rounded-3xl bg-black/[0.05] px-5 py-4 text-left font-bold text-black"
             >
-              Escanear QR neste dispositivo
+              Escanear QR ou inserir código
               <span className="block text-sm font-medium text-black/50">
-                Abre a câmara da app e lê o QR do outro
+                Abre a câmara traseira ou escreve o código do outro dispositivo
               </span>
             </button>
           </div>
@@ -568,64 +404,68 @@ function SyncSheet({
               No outro dispositivo: pressiona 4 dedos na Comunidade → Escanear QR, e lê
               este QR ou escreve o código:
             </p>
-            <p className="mt-1 text-3xl font-black tracking-[0.3em]">{state.code}</p>
-            <button
-              onClick={() => void tryNfc()}
-              className="pressable mx-auto mt-4 flex items-center gap-2 rounded-full bg-black/[0.05] px-5 py-2.5 font-bold"
-            >
-              <Nfc className="size-5" strokeWidth={1.7} /> Aproximar (NFC)
-            </button>
+            <p className="mt-2 select-all text-3xl font-black tracking-[0.3em]">{state.code}</p>
           </div>
         )}
 
         {mode === "receive" && !state && (
           <div className="space-y-3">
-            <div className="relative overflow-hidden rounded-3xl bg-black">
-              <video ref={videoRef} playsInline muted autoPlay className="aspect-square max-h-[42dvh] w-full object-cover" />
-              {/* Quadrado guia; quando deteta, mapeia o QR exato */}
-              {qrBox ? (
-                <span
-                  aria-hidden
-                  className={`pointer-events-none absolute rounded-xl border-4 transition-all duration-150 ${qrBox.ok ? "border-[#22c55e] bg-[#22c55e]/15" : "border-amber-400 bg-amber-400/10"}`}
-                  style={{ left: `${qrBox.x}%`, top: `${qrBox.y}%`, width: `${qrBox.w}%`, height: `${qrBox.h}%` }}
-                />
-              ) : (
-                <span aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[58%] -translate-x-1/2 -translate-y-1/2">
-                  <span className="absolute left-0 top-0 size-8 rounded-tl-2xl border-l-4 border-t-4 border-white/90" />
-                  <span className="absolute right-0 top-0 size-8 rounded-tr-2xl border-r-4 border-t-4 border-white/90" />
-                  <span className="absolute bottom-0 left-0 size-8 rounded-bl-2xl border-b-4 border-l-4 border-white/90" />
-                  <span className="absolute bottom-0 right-0 size-8 rounded-br-2xl border-b-4 border-r-4 border-white/90" />
+            <div className="relative aspect-square max-h-[42dvh] w-full overflow-hidden rounded-3xl bg-[#0b0c0d]">
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                autoPlay
+                className={`h-full w-full object-cover transition-opacity duration-300 ${camLive ? "opacity-100" : "opacity-0"}`}
+              />
+              {!camLive && (
+                <div className="absolute inset-0 z-10">
+                  <DotMatrixLoader cols={48} />
+                </div>
+              )}
+              {camLive &&
+                (qrBox ? (
+                  <span
+                    aria-hidden
+                    className={`pointer-events-none absolute rounded-xl border-4 transition-all duration-150 ${qrBox.ok ? "border-[#22c55e] bg-[#22c55e]/15" : "border-amber-400 bg-amber-400/10"}`}
+                    style={{ left: `${qrBox.x}%`, top: `${qrBox.y}%`, width: `${qrBox.w}%`, height: `${qrBox.h}%` }}
+                  />
+                ) : (
+                  <span aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[58%] -translate-x-1/2 -translate-y-1/2">
+                    <span className="absolute left-0 top-0 size-8 rounded-tl-2xl border-l-4 border-t-4 border-white/90" />
+                    <span className="absolute right-0 top-0 size-8 rounded-tr-2xl border-r-4 border-t-4 border-white/90" />
+                    <span className="absolute bottom-0 left-0 size-8 rounded-bl-2xl border-b-4 border-l-4 border-white/90" />
+                    <span className="absolute bottom-0 right-0 size-8 rounded-br-2xl border-b-4 border-r-4 border-white/90" />
+                  </span>
+                ))}
+              {(camLive || qrBox?.ok) && (
+                <span className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-xs font-bold text-white">
+                  {qrBox?.ok ? "QR detetado — a ligar…" : "Aponta ao QR do outro dispositivo"}
                 </span>
               )}
-              <span className="absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/60 px-3 py-1 text-xs font-bold text-white">
-                {qrBox?.ok ? "QR detetado — a ligar…" : camLive ? "Aponta ao QR do outro dispositivo" : "A abrir a câmara…"}
-              </span>
             </div>
             {!camLive && (
               <button
+                type="button"
                 onClick={() => void scanQr()}
                 className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black px-5 py-3 font-bold text-white"
               >
-                <QrCode className="size-5 text-[#4ade80]" strokeWidth={1.7} /> Ler QR com a câmara
+                <QrCode className="size-5 text-[#4ade80]" strokeWidth={1.7} /> Tentar abrir câmara traseira
               </button>
             )}
-            <button
-              onClick={() => void tryNfc()}
-              className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black/[0.05] px-5 py-3 font-bold"
-            >
-              <Nfc className="size-5" strokeWidth={1.7} /> Aproximar (NFC)
-            </button>
             <div className="flex gap-2">
               <input
                 value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
+                onChange={(e) => setCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
                 placeholder="CÓDIGO"
                 maxLength={6}
                 className="min-w-0 flex-1 rounded-full bg-black/[0.05] px-5 py-3 text-center text-lg font-black tracking-[0.3em] outline-none placeholder:text-black/30"
               />
               <button
+                type="button"
+                disabled={codeInput.length < 6}
                 onClick={() => start("receive", codeInput)}
-                className="pressable shrink-0 rounded-full bg-black px-5 py-3 font-bold text-white"
+                className="pressable shrink-0 rounded-full bg-black px-5 py-3 font-bold text-white disabled:opacity-40"
               >
                 Ligar
               </button>
@@ -640,28 +480,20 @@ function SyncSheet({
         {state?.phase === "confirm" && (
           <div className="text-center">
             <p className="text-sm text-black/55">
-              Mesma conta verificada. Confirma com a tua digital ou
-              palavra-passe — e que este código é igual nos dois:
+              Mesma conta verificada. Confirma que este código é exatamente igual nos dois ecrãs:
             </p>
             <p className="my-3 text-4xl font-black tracking-[0.25em]">
               {state.sas.slice(0, 3)} {state.sas.slice(3)}
             </p>
             <button
-              onClick={() => void (async () => {
-                if (isNativeApp()) setNfcMsg("A pedir a tua digital ou palavra-passe…");
-    // Pequena espera p/ a folha renderizar e a activity estar resumed:
-    // pedir o prompt no mesmo instante da transição fazia-o não aparecer.
-    await new Promise((r) => setTimeout(r, 400));
-    const ok = await confirmWithDeviceCredential();
-                if (ok === false) { setNfcMsg("Digital/palavra-passe não confirmada — sincronização não permitida."); return; }
-                await syncRef.current?.confirm();
-              })()}
+              type="button"
+              onClick={() => void syncRef.current?.confirm()}
               className="pressable mx-auto flex items-center gap-2 rounded-full bg-[#22c55e] px-6 py-3 font-bold text-white"
             >
-              <Check className="size-5" strokeWidth={2} /> É igual — confirmar com digital
+              <Check className="size-5" strokeWidth={2} /> É igual — confirmar e sincronizar
             </button>
             <p className="mt-2 text-xs text-black/45">
-              Tem de confirmar nos dois dispositivos. Se o código diferir, fecha.
+              A sincronização começa assim que os dois dispositivos confirmarem. Se o código diferir, fecha.
             </p>
           </div>
         )}
@@ -691,6 +523,7 @@ function SyncSheet({
               {state.messages} mensagens · {state.conversations} conversas
             </p>
             <button
+              type="button"
               onClick={() => { cleanup(); onClose(); }}
               className="pressable mt-4 rounded-full bg-black px-6 py-2.5 font-bold text-white"
             >
@@ -703,6 +536,7 @@ function SyncSheet({
           <div className="py-4 text-center">
             <p className="font-semibold text-red-600">{state.message}</p>
             <button
+              type="button"
               onClick={() => { cleanup(); setMode("choose"); setState(null); }}
               className="pressable mt-4 rounded-full bg-black px-6 py-2.5 font-bold text-white"
             >
@@ -711,9 +545,9 @@ function SyncSheet({
           </div>
         )}
 
-        {nfcMsg && (
-          <p className="mt-4 rounded-2xl bg-black/[0.05] px-4 py-3 text-sm leading-snug text-black/65">
-            {nfcMsg}
+        {camMsg && (
+          <p role="alert" className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-snug text-amber-900 ring-1 ring-amber-200">
+            {camMsg}
           </p>
         )}
       </motion.div>
@@ -723,136 +557,19 @@ function SyncSheet({
 }
 
 /**
- * Em QUALQUER aba da Comunidade (Zerox):
- * - 4 dedos pressionados: círculos a vibrar EXATAMENTE debaixo de cada
- *   dedo; após espera curta vibra e abre Mostrar/Escanear QR.
- * - NFC: aproximar de um dispositivo a mostrar QR liga sozinho
- *   (leitor nativo no APK; Web NFC onde existe).
+ * Em QUALQUER aba inicial da Comunidade:
+ * - 4 dedos pressionados: círculos debaixo de cada dedo; após 0.9s vibra
+ *   e abre Mostrar/Escanear QR ou código (sem NFC nem biometria).
  */
 export function CommunitySyncGesture({ myId }: { myId: string }) {
   const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
   const [open, setOpen] = useState(false);
-  const [payload, setPayload] = useState<string | undefined>(undefined);
-  const [adopt, setAdopt] = useState<{ sync: DeviceSync; state: SyncState } | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRef = useRef(false);
   openRef.current = open;
-  // NFC/biometria não têm modal de permissão no Android (permissões
-  // normais, só manifesto) — verificar o estado ao entrar na
-  // Comunidade e ao voltar das definições, e avisar visivelmente se
-  // estiver desligado. Tudo ligado = nenhum aviso. O ciclo NFC de
-  // fundo continua a correr: ao ligar nas definições e voltar, a
-  // escuta arranca sozinha na volta seguinte do ciclo.
-  const [caps, setCaps] = useState<NativeDeviceCapabilities | null>(null);
-  const [capsDismissed, setCapsDismissed] = useState(false);
-  useEffect(() => {
-    if (!isNativeApp()) return;
-    let alive = true;
-    const check = () => {
-      void getNativeDeviceCapabilities().then((c) => { if (alive && c) setCaps(c); });
-    };
-    check();
-    // Tempo real: o painel rápido do Android (onde ele desligou o NFC
-    // para testar) NÃO esconde a app — visibilitychange/focus nunca
-    // disparam ao voltar, e o aviso nunca aparecia. Verificar a cada
-    // 1,5s enquanto estiver na Comunidade: aviso aparece/desaparece
-    // conforme o NFC liga/desliga, sem sair e reentrar.
-    const poll = setInterval(() => {
-      if (!document.hidden) check();
-    }, 1500);
-    const onVisible = () => { if (document.visibilityState === "visible") check(); };
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", check);
-    window.addEventListener("pageshow", check);
-    return () => {
-      alive = false;
-      clearInterval(poll);
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", check);
-      window.removeEventListener("pageshow", check);
-    };
-  }, []);
 
   useEffect(() => {
     if (!myId) return;
-    let alive = true;
-    // NFC PROXIMIDADE AUTOMÁTICA (Zerox): os dois telemóveis com a app
-    // aberta na Comunidade, qualquer aba, aproximar reconhece sozinho
-    // — sem 4 dedos, sem abrir modal. Como reader mode desliga a
-    // emulação HCE, cada telemóvel alterna emitir/ler em ciclo com
-    // fase aleatória; ao encostar, um lê o outro.
-    let bgSync: DeviceSync | null = null;
-    let bgPayload = "";
-    let otherAccountAt = 0;
-    const onNfcPayload = (pl: string) => {
-      if (!alive || openRef.current) return;
-      let uid = "";
-      try { uid = String((JSON.parse(pl) as { uid?: string }).uid || ""); } catch { /* payload antigo */ }
-      nfcTouchFeedback();
-      if (uid && uid !== myId) {
-        // Conta diferente: avisar, nunca sincronizar.
-        if (Date.now() - otherAccountAt > 5000) {
-          otherAccountAt = Date.now();
-          toast.info("Outro dispositivo Sar Scan aproximado (outra conta).");
-        }
-        return;
-      }
-      setAdopt(undefined);
-      setPayload(pl);
-      setOpen(true);
-    };
-    const offPayload = onNfcPayloadNative(onNfcPayload);
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    void (async () => {
-      // Sessão de fundo a emitir (mesma conta liga e abre na permissão).
-      let retryCount = 0;
-      let retryTimer: ReturnType<typeof setTimeout> | null = null;
-      const startBg = () => {
-        if (!alive) return;
-        if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
-        bgSync?.destroy();
-        bgPayload = "";
-        bgSync = new DeviceSync(myId, "send", (st) => {
-          if (st.phase === "waiting") {
-            retryCount = 0;
-            bgPayload = st.payload;
-          } else if (st.phase === "error" && alive && !openRef.current && retryCount < 5) {
-            retryCount++;
-            retryTimer = setTimeout(() => { if (alive && !openRef.current) startBg(); }, 5000);
-          } else if (st.phase === "confirm" && alive && !openRef.current && bgSync) {
-            nfcTouchFeedback();
-            setPayload(undefined);
-            setAdopt({ sync: bgSync, state: st });
-            setOpen(true);
-          }
-        });
-        void bgSync.startSend();
-      };
-      if (isNativeApp()) {
-        startBg();
-        await wait(400 + Math.random() * 900); // fase aleatória
-        while (alive) {
-          if (openRef.current) {
-            await wait(800);
-            if (!openRef.current && alive) startBg();
-            continue;
-          }
-          // Janelas maiores (1,6s–2,8s) para não cortar o handshake IsoDep
-          // (timeout de 1,5s) a meio da aproximação entre os dois telemóveis.
-          if (bgPayload) await nfcArmNative(bgPayload);
-          await wait(1600 + Math.random() * 1200);
-          if (!alive || openRef.current) continue;
-          await nfcReaderNative(true);
-          await wait(1600 + Math.random() * 1200);
-          if (!alive || openRef.current) continue;
-          await nfcReaderNative(false);
-        }
-        if (retryTimer) clearTimeout(retryTimer);
-      } else if (nfcAvailable()) {
-        void nfcRead(onNfcPayload).catch(() => undefined);
-      }
-    })();
-    const cleanupBg = () => { bgSync?.destroy(); bgSync = null; };
     const clear = () => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
@@ -860,8 +577,6 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
     };
     const onTouch = (e: TouchEvent) => {
       if (openRef.current) return;
-      // 4 dedos SÓ nas páginas iniciais da Comunidade (Zerox): dentro de
-      // conversa, seleção/perfil de utilizador ou detalhe, nunca abre.
       if (document.body.dataset.syncGestureOff === "1") { clear(); return; }
       const target = e.target as Element | null;
       if (target?.closest?.("[data-no-sync-gesture]")) { clear(); return; }
@@ -872,8 +587,6 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
             timer.current = null;
             setPoints([]);
             try { navigator.vibrate?.(120); } catch { /* sem vibração */ }
-            setPayload(undefined);
-            setAdopt(undefined);
             setOpen(true);
           }, 900);
         }
@@ -884,10 +597,6 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
     window.addEventListener("touchend", onTouch, { passive: true });
     window.addEventListener("touchcancel", clear, { passive: true });
     return () => {
-      alive = false;
-      cleanupBg();
-      void offPayload.then((off) => off()).catch(() => undefined);
-      void nfcStopNative();
       clear();
       window.removeEventListener("touchstart", onTouch);
       window.removeEventListener("touchmove", onTouch);
@@ -896,46 +605,8 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
     };
   }, [myId]);
 
-  const nfcOff = caps?.nfcPresent === true && caps?.nfcEnabled === false;
-  const nfcMissing = caps?.nfcPresent === false;
-  const biometricMissing = caps?.biometricAvailable === false;
   return (
     <>
-      {(nfcOff || (!open && !capsDismissed && (nfcMissing || biometricMissing))) && (
-        <div
-          className="fixed left-1/2 z-[96] flex w-[calc(100%-32px)] max-w-[440px] -translate-x-1/2 flex-col items-center gap-2"
-          style={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }}
-          data-no-sync-gesture
-        >
-          {nfcOff && (
-            <button
-              onClick={() => void openNfcSettingsNative()}
-              className="pressable flex items-center gap-2 rounded-full bg-black px-5 py-3 text-sm font-bold text-white shadow-lg"
-            >
-              <Nfc className="size-5 text-[#4ade80]" strokeWidth={1.7} />
-              NFC desligado — toca para ligar
-            </button>
-          )}
-          {nfcMissing && (
-            <p className="rounded-full bg-black px-5 py-3 text-center text-sm font-bold text-white shadow-lg">
-              Este telemóvel não tem NFC — sincroniza por QR ou código.
-            </p>
-          )}
-          {biometricMissing && (
-            <p className="rounded-full bg-black px-5 py-3 text-center text-sm font-bold text-white shadow-lg">
-              Sem digital nem palavra-passe neste telemóvel — ativa um bloqueio de ecrã para confirmar a sincronização.
-            </p>
-          )}
-          {(nfcMissing || biometricMissing) && !nfcOff && (
-            <button
-              onClick={() => setCapsDismissed(true)}
-              className="pressable rounded-full bg-black/[0.06] px-4 py-1.5 text-xs font-bold text-black/60"
-            >
-              Entendi
-            </button>
-          )}
-        </div>
-      )}
       {points.map((pt, i) => (
         <span
           key={i}
@@ -945,9 +616,7 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
         />
       ))}
       <AnimatePresence>
-        {open && (
-          <SyncSheet myId={myId} initialPayload={payload} adopt={adopt} onClose={() => { setOpen(false); setAdopt(undefined); setPayload(undefined); }} />
-        )}
+        {open && <SyncSheet myId={myId} onClose={() => setOpen(false)} />}
       </AnimatePresence>
     </>
   );

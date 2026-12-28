@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.view.WindowManager;
 import android.webkit.PermissionRequest;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.RemoteInput;
@@ -24,6 +25,16 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(CallServicePlugin.class);
         super.onCreate(savedInstanceState);
+        // Acordar ecrã bloqueado quando o utilizador abre/atende uma chamada.
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        } else {
+            getWindow().addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            );
+        }
         // Sem overscroll nativo do WebView: o elástico é só o nosso.
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -73,35 +84,23 @@ public class MainActivity extends BridgeActivity {
         maybeRequestStartupPermissions();
     }
 
-    /** Pede logo na primeira abertura (já no ecrã de login) as permissões
-     * essenciais para a câmara, chamadas e notificações abrirem sem demora. */
+    /** No arranque pede APENAS câmara e notificações.
+     * Localização só ao entrar no mapa; microfone só ao fazer/atender chamada. */
     private void maybeRequestStartupPermissions() {
         try {
             SharedPreferences prefs = getSharedPreferences("sar_perms", MODE_PRIVATE);
-            if (prefs.getBoolean("startup_asked_v1", false)) return;
+            if (prefs.getBoolean("startup_cam_notif_v2", false)) return;
             List<String> missing = new ArrayList<>();
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                     != PackageManager.PERMISSION_GRANTED) {
                 missing.add(Manifest.permission.CAMERA);
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                    != PackageManager.PERMISSION_GRANTED) {
-                missing.add(Manifest.permission.RECORD_AUDIO);
             }
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
                     this, Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) {
                 missing.add(Manifest.permission.POST_NOTIFICATIONS);
             }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-                    != PackageManager.PERMISSION_GRANTED) {
-                missing.add(Manifest.permission.ACCESS_FINE_LOCATION);
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
-                    != PackageManager.PERMISSION_GRANTED) {
-                missing.add(Manifest.permission.ACCESS_COARSE_LOCATION);
-            }
-            prefs.edit().putBoolean("startup_asked_v1", true).apply();
+            prefs.edit().putBoolean("startup_cam_notif_v2", true).apply();
             if (!missing.isEmpty()) {
                 new Handler(Looper.getMainLooper()).postDelayed(() -> {
                     try {
@@ -138,11 +137,24 @@ public class MainActivity extends BridgeActivity {
         if (intent == null) return;
         String action = intent.getStringExtra("sar_action");
         if (action == null) return;
+        // Limpa para não repetir a mesma ação em rotação/resume.
+        intent.removeExtra("sar_action");
         try {
             JSONObject a = new JSONObject();
-            if ("answer".equals(action)) {
+            if ("incoming_call".equals(action)) {
+                if (Build.VERSION.SDK_INT >= 27) {
+                    setShowWhenLocked(true);
+                    setTurnScreenOn(true);
+                }
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                String fromId = intent.getStringExtra("fromId");
+                a.put("type", "openUrl");
+                a.put("url", fromId != null
+                    ? "/comunidade?seccao=mensagens&pessoa=" + fromId : "/comunidade?seccao=mensagens");
+            } else if ("answer".equals(action)) {
                 CallForegroundService.stop(this);
                 CallNotifications.cancelIncoming(this);
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 a.put("type", "answer");
                 a.put("fromId", intent.getStringExtra("fromId"));
             } else if ("reply".equals(action)) {
@@ -160,7 +172,8 @@ public class MainActivity extends BridgeActivity {
                 a.put("url", fromId != null
                     ? "/comunidade?seccao=mensagens&pessoa=" + fromId : "/comunidade");
             } else if ("open_url".equals(action)) {
-                a.put("type", "openUrl"); a.put("url", intent.getStringExtra("url"));
+                a.put("type", "openUrl");
+                a.put("url", intent.getStringExtra("url"));
             } else return;
             NativeActionQueue.add(this, a);
         } catch (Exception ignored) {}

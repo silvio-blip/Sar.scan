@@ -45,10 +45,8 @@ export function PushBanner() {
         <span className="block text-[13px] leading-snug text-white/75">{item.body}</span>
       </span>
       <style>{`
-        @keyframes sar-push-in { 0% { transform: translateY(-130%) scale(.96); } 60% { transform: translateY(4px) scale(1.01); } 100% { transform: translateY(0) scale(1); } }
-        @keyframes sar-push-ring { 0%,100% { transform: rotate(-7deg) scale(1); } 50% { transform: rotate(7deg) scale(1.12); } }
-        .sar-push-banner { animation: sar-push-in .45s cubic-bezier(.22,1.4,.36,1) both; }
-        .sar-push-icon { animation: sar-push-ring .55s ease-in-out infinite; }
+        @keyframes sar-push-in { 0% { transform: translateY(-120%); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
+        .sar-push-banner { animation: sar-push-in .28s cubic-bezier(.22,1,.36,1) both; }
       `}</style>
     </button>
   );

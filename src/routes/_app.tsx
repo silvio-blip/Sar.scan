@@ -21,6 +21,11 @@ import { App } from "@capacitor/app";
 import { useTranslation } from "@/lib/strings";
 import { useCamera } from "@/lib/CameraContext";
 import { WORLD_FOOD_DATABASE } from "@/data/foodDatabase";
+import {
+  CommunityInboxProvider,
+  InAppMessageBanner,
+  useCommunityInbox,
+} from "@/lib/community-inbox";
 
 export const Route = createFileRoute("/_app")({ component: AppLayout });
 
@@ -80,17 +85,48 @@ const PageArea = memo(function PageArea({ pathname, loading }: { pathname: strin
   const slime = !pathname.startsWith("/chat") && !pathname.startsWith("/scanner");
   return (
     <PageElastic resetKey={pathname}>
-      <div key={pathname} className={`flex min-h-0 w-full flex-1 flex-col ${pathname.startsWith("/comunidade") ? "page-slime-soft" : slime ? "page-slime-in" : ""}`}>
-        <Suspense fallback={<RoutePageSkeleton pathname={pathname} />}>
-          <Outlet />
-        </Suspense>
+      <div
+        key={pathname}
+        className={`flex min-h-0 w-full flex-1 flex-col ${pathname.startsWith("/comunidade") ? "page-slime-soft" : slime ? "page-slime-in" : ""}`}
+      >
+        <div data-sar-wave-target="true" className="flex min-h-0 w-full flex-1 flex-col">
+          <Suspense fallback={<RoutePageSkeleton pathname={pathname} />}>
+            <Outlet />
+          </Suspense>
+        </div>
       </div>
     </PageElastic>
   );
 });
 
+function TabBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span className="pointer-events-none absolute -right-2.5 -top-1.5 flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-[#16a34a] px-1 text-[10px] font-extrabold leading-none text-white shadow-sm ring-1 ring-white">
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
 function AppLayout() {
+  const { user } = useAuth();
+  return (
+    <CommunityInboxProvider userId={user?.id}>
+      <AppLayoutInner />
+      <InAppMessageBanner userId={user?.id} />
+    </CommunityInboxProvider>
+  );
+}
+
+function AppLayoutInner() {
   const { user, profile, loading } = useAuth();
+  const {
+    communityBadgeCount,
+    unreadMessagesCount,
+    incomingFriendsCount,
+    pendingGroupInvitesCount,
+    pendingRunInvitesCount,
+  } = useCommunityInbox();
   const { t } = useTranslation();
   const { prepareCamera, prewarmCamera } = useCamera();
   const qc = useQueryClient();
@@ -586,43 +622,69 @@ function AppLayout() {
   const tabItems = useMemo(
     () =>
       isCommunity
-        ? communityTabs.map(({ value, label, Icon }, i) => ({
-            value: value as string,
-            label,
-            icon: (
-              <motion.span
-                key={`comunidade-${value}`}
-                initial={{ scale: 0.72, rotate: -10, opacity: 0.2 }}
-                animate={{ scale: 1, rotate: 0, opacity: 1 }}
-                transition={{ type: "spring", stiffness: 520, damping: 28, mass: 0.5, delay: i * 0.02 }}
-                className="flex items-center justify-center"
-              >
-                <Icon
-                  className="size-[20px] transition-[stroke-width] duration-150"
-                  strokeWidth={value === communitySection ? 1.7 : 1.35}
-                />
-              </motion.span>
-            ),
-          }))
-        : tabs.map(({ to, label, Icon }, i) => ({
-            value: to as string,
-            label,
-            icon: (
-              <motion.span
-                key={`app-${to}`}
-                initial={{ scale: 0.72, rotate: 10, opacity: 0.2 }}
-                animate={{ scale: 1, rotate: 0, opacity: 1 }}
-                transition={{ type: "spring", stiffness: 520, damping: 28, mass: 0.5, delay: i * 0.02 }}
-                className="flex items-center justify-center"
-              >
-                <Icon
-                  className="size-[20px] transition-[stroke-width] duration-150"
-                  strokeWidth={to === activeTab ? 1.7 : 1.35}
-                />
-              </motion.span>
-            ),
-          })),
-    [tabs, communityTabs, activeTab, isCommunity, communitySection],
+        ? communityTabs.map(({ value, label, Icon }, i) => {
+            const badge =
+              value === "mensagens"
+                ? unreadMessagesCount + pendingGroupInvitesCount
+                : value === "amigos"
+                  ? incomingFriendsCount
+                  : value === "corridas"
+                    ? pendingRunInvitesCount
+                    : 0;
+            return {
+              value: value as string,
+              label,
+              icon: (
+                <motion.span
+                  key={`comunidade-${value}`}
+                  initial={{ scale: 0.72, rotate: -10, opacity: 0.2 }}
+                  animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                  transition={{ type: "spring", stiffness: 520, damping: 28, mass: 0.5, delay: i * 0.02 }}
+                  className="relative flex items-center justify-center"
+                >
+                  <Icon
+                    className="size-[20px] transition-[stroke-width] duration-150"
+                    strokeWidth={value === communitySection ? 1.7 : 1.35}
+                  />
+                  <TabBadge count={badge} />
+                </motion.span>
+              ),
+            };
+          })
+        : tabs.map(({ to, label, Icon }, i) => {
+            const badge = to === "/comunidade" ? communityBadgeCount : 0;
+            return {
+              value: to as string,
+              label,
+              icon: (
+                <motion.span
+                  key={`app-${to}`}
+                  initial={{ scale: 0.72, rotate: 10, opacity: 0.2 }}
+                  animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                  transition={{ type: "spring", stiffness: 520, damping: 28, mass: 0.5, delay: i * 0.02 }}
+                  className="relative flex items-center justify-center"
+                >
+                  <Icon
+                    className="size-[20px] transition-[stroke-width] duration-150"
+                    strokeWidth={to === activeTab ? 1.7 : 1.35}
+                  />
+                  <TabBadge count={badge} />
+                </motion.span>
+              ),
+            };
+          }),
+    [
+      tabs,
+      communityTabs,
+      activeTab,
+      isCommunity,
+      communitySection,
+      communityBadgeCount,
+      unreadMessagesCount,
+      pendingGroupInvitesCount,
+      incomingFriendsCount,
+      pendingRunInvitesCount,
+    ],
   );
 
   const tabIndexOf = (tabEl: Element | null): number => {

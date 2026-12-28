@@ -6,11 +6,10 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AnimatePresence, motion } from "motion/react";
 import { useAuth } from "@/lib/auth-context";
 import { useCall } from "@/lib/CallContext";
+import { useCommunityInbox } from "@/lib/community-inbox";
 import { toast } from "@/lib/toast";
 import {
   ensureCommunityProfile,
-  listFriends,
-  listMyConversations,
   listSafeZones,
   createRun,
   inviteToRun,
@@ -84,25 +83,30 @@ function loadPrivacy(): PrivacySettings {
 function ComunidadePage() {
   const { user, profile, loading, isAdmin } = useAuth();
   const { startCall } = useCall();
-  const { seccao: tab, pessoa: pessoaParam } = Route.useSearch();
+  const { seccao: tab, pessoa: pessoaParam, conversa: conversaParam } = Route.useSearch();
   const navigate = useNavigate();
   const setTab = useCallback(
     (next: Tab) => void navigate({ to: "/comunidade", search: { seccao: next }, replace: true }),
     [navigate],
   );
+  const { friends: inboxFriends, refreshAll } = useCommunityInbox();
   const [privacy, setPrivacy] = useState<PrivacySettings>(loadPrivacy);
   const [privacyOpen, setPrivacyOpen] = useState(false);
-  const [friends, setFriends] = useState<Person[]>([]);
-  const [incomingCount, setIncomingCount] = useState(0);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [friends, setFriends] = useState<Person[]>(inboxFriends);
   const [openWith, setOpenWith] = useState<Person | null>(null);
+  const [openConvId, setOpenConvId] = useState<string | null>(null);
   const [inviteTitle, setInviteTitle] = useState<string | null>(null);
   const [currentPos, setCurrentPos] = useState<{ lat: number; lng: number } | null>(null);
   const [routeRequest, setRouteRequest] = useState<{ lat: number; lng: number; label: string; nonce: number } | null>(null);
   const ensuredForRef = useRef<string | null>(null);
   const openedPessoaRef = useRef<string | null>(null);
+  const openedConvRef = useRef<string | null>(null);
   const myId = user?.id ?? "";
   const myName = profile?.nome || profile?.email || "Eu";
+
+  useEffect(() => {
+    if (inboxFriends.length > 0) setFriends(inboxFriends);
+  }, [inboxFriends]);
 
   // Notificação tocada: abre logo a conversa exata do remetente/quem ligou.
   useEffect(() => {
@@ -117,6 +121,12 @@ function ComunidadePage() {
       setOpenWith(person ?? ({ id: pessoaParam, name: "Utilizador" } as Person));
     })();
   }, [pessoaParam, myId]);
+
+  useEffect(() => {
+    if (!conversaParam || !myId || openedConvRef.current === conversaParam) return;
+    openedConvRef.current = conversaParam;
+    setOpenConvId(conversaParam);
+  }, [conversaParam, myId]);
 
   const privacyRef = useRef(privacy);
   privacyRef.current = privacy;
@@ -178,32 +188,14 @@ function ComunidadePage() {
       .catch(() => undefined);
   }, [myId, profile?.nome, profile?.avatar_url, tab]);
 
-  // Amigos + contadores da barra (pedidos recebidos / mensagens por ler),
-  // refrescados ao mudar de separador para nunca ficarem velhos.
-  const refreshSocial = useCallback(() => {
-    if (!myId) return;
-    void listFriends(myId)
-      .then((data) => {
-        setFriends(
-          (data.friends ?? []).map(toPerson).filter((x): x is Person => !!x && x.id !== myId),
-        );
-        setIncomingCount((data.incoming ?? []).length);
-      })
-      .catch(() => undefined);
-    void listMyConversations(myId)
-      .then((rows) => setUnreadCount(rows.reduce((sum, c) => sum + (c.unread || 0), 0)))
-      .catch(() => undefined);
-  }, [myId]);
-
-  useEffect(() => {
-    refreshSocial();
-  }, [refreshSocial, tab]);
-
   const friendIds = useMemo(() => new Set(friends.map((f) => f.id)), [friends]);
-  const onFriendsChange = useCallback((f: Person[], incoming?: number) => {
-    setFriends(f);
-    if (incoming != null) setIncomingCount(incoming);
-  }, []);
+  const onFriendsChange = useCallback(
+    (f: Person[]) => {
+      setFriends(f);
+      void refreshAll(true);
+    },
+    [refreshAll],
+  );
   const onPosition = useCallback((p: { lat: number; lng: number } | null) => setCurrentPos(p), []);
 
   const call = useCallback(
@@ -304,6 +296,8 @@ function ComunidadePage() {
               friends={friends}
               openWith={openWith}
               onOpened={() => setOpenWith(null)}
+              openConvId={openConvId}
+              onOpenedConv={() => setOpenConvId(null)}
               onCall={call}
               onOpenLocation={(loc, label) => {
                 setRouteRequest({ ...loc, label, nonce: Date.now() });

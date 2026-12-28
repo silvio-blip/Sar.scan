@@ -1,0 +1,688 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { Send, X } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  getMyPrivacyPrefs,
+  listFriends,
+  listMyConversations,
+  listMyRunParticipations,
+  listPeopleByIds,
+  listUserNicknames,
+  markConversationRead,
+  pingMyPresence,
+  replyToConversation,
+  setConversationArchived,
+  setUserNickname,
+  subscribeInbox,
+  updateMyPrivacyPrefs,
+  type ConversationSummary,
+  type PrivacyPrefs,
+} from "./community";
+import { toPerson, type Person } from "./community-person";
+import { toast, triggerTopWave } from "./toast";
+
+type InAppBanner = {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderAvatar: string | null;
+  text: string;
+  seq: number;
+  isGroup: boolean;
+};
+
+type CachePayload = {
+  conversations: ConversationSummary[];
+  friends: Person[];
+  incomingCount: number;
+  pendingRunInvites: number;
+  nicknames: Record<string, string>;
+  archivedIds: string[];
+};
+
+const cacheKey = (uid: string) => `sar_inbox_cache_v1:${uid}`;
+const nickKey = (uid: string) => `sar_nicknames_v1:${uid}`;
+const archiveKey = (uid: string) => `sar_archived_convs_v1:${uid}`;
+const privacyKey = (uid: string) => `sar_privacy_prefs_v1:${uid}`;
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key: string, val: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {
+    /* quota/indisponível */
+  }
+}
+
+type CommunityInboxContextValue = {
+  loaded: boolean;
+  conversations: ConversationSummary[];
+  friends: Person[];
+  incomingFriendsCount: number;
+  pendingGroupInvitesCount: number;
+  pendingRunInvitesCount: number;
+  unreadMessagesCount: number;
+  communityBadgeCount: number;
+  nicknames: Record<string, string>;
+  archivedIds: Set<string>;
+  onlineIds: Set<string>;
+  showOnlineStatus: boolean;
+  showReadReceipts: boolean;
+  setPrivacyPrefs: (patch: Partial<PrivacyPrefs>) => Promise<void>;
+  getDisplayName: (userId: string, fallback: string) => string;
+  setNickname: (targetUserId: string, nickname: string) => Promise<void>;
+  toggleArchive: (conversationId: string, archived: boolean) => Promise<void>;
+  markRead: (conversationId: string, seq?: number) => Promise<void>;
+  setActiveConversationId: (conversationId: string | null) => void;
+  refreshAll: (force?: boolean) => Promise<void>;
+  banner: InAppBanner | null;
+  dismissBanner: () => void;
+};
+
+const CommunityInboxContext = createContext<CommunityInboxContextValue | null>(null);
+
+export function CommunityInboxProvider({
+  userId,
+  children,
+}: {
+  userId: string | undefined;
+  children: ReactNode;
+}) {
+  const [loaded, setLoaded] = useState(false);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [friends, setFriends] = useState<Person[]>([]);
+  const [incomingFriendsCount, setIncomingFriendsCount] = useState(0);
+  const [pendingRunInvitesCount, setPendingRunInvitesCount] = useState(0);
+  const [nicknames, setNicknames] = useState<Record<string, string>>({});
+  const [archivedList, setArchivedList] = useState<string[]>([]);
+  const [onlineIds, setOnlineIds] = useState<Set<string>>(() => new Set());
+  const [privacyPrefs, setPrivacyPrefsState] = useState<PrivacyPrefs>({
+    showOnlineStatus: true,
+    showReadReceipts: true,
+  });
+  const [banner, setBanner] = useState<InAppBanner | null>(null);
+
+  const activeConvRef = useRef<string | null>(null);
+  const lastFetchRef = useRef(0);
+  const inFlightRef = useRef<Promise<void> | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
+  const userIdRef = useRef<string | undefined>(userId);
+  userIdRef.current = userId;
+  const friendsRef = useRef<Person[]>(friends);
+  friendsRef.current = friends;
+  const nicknamesRef = useRef<Record<string, string>>(nicknames);
+  nicknamesRef.current = nicknames;
+  const conversationsRef = useRef<ConversationSummary[]>(conversations);
+  conversationsRef.current = conversations;
+  const showOnlineRef = useRef(privacyPrefs.showOnlineStatus);
+  showOnlineRef.current = privacyPrefs.showOnlineStatus;
+
+  // Hidratação instantânea do cache local ao abrir a app (zero-flash!).
+  useEffect(() => {
+    if (!userId) {
+      setConversations([]);
+      setFriends([]);
+      setIncomingFriendsCount(0);
+      setPendingRunInvitesCount(0);
+      setNicknames({});
+      setArchivedList([]);
+      setOnlineIds(new Set());
+      setPrivacyPrefsState({ showOnlineStatus: true, showReadReceipts: true });
+      setLoaded(false);
+      return;
+    }
+    const cached = readJson<CachePayload | null>(cacheKey(userId), null);
+    if (cached) {
+      setConversations(Array.isArray(cached.conversations) ? cached.conversations : []);
+      setFriends(Array.isArray(cached.friends) ? cached.friends : []);
+      setIncomingFriendsCount(cached.incomingCount || 0);
+      setPendingRunInvitesCount(cached.pendingRunInvites || 0);
+      setLoaded(true);
+    }
+    setNicknames(readJson<Record<string, string>>(nickKey(userId), {}));
+    setArchivedList(readJson<string[]>(archiveKey(userId), []));
+    setPrivacyPrefsState(
+      readJson<PrivacyPrefs>(privacyKey(userId), {
+        showOnlineStatus: true,
+        showReadReceipts: true,
+      }),
+    );
+  }, [userId]);
+
+  const persistCache = useCallback(
+    (
+      uid: string,
+      nextConvs: ConversationSummary[],
+      nextFriends: Person[],
+      nextIncoming: number,
+      nextRunInvites: number,
+    ) => {
+      writeJson(cacheKey(uid), {
+        conversations: nextConvs,
+        friends: nextFriends,
+        incomingCount: nextIncoming,
+        pendingRunInvites: nextRunInvites,
+        nicknames: nicknamesRef.current,
+        archivedIds: readJson<string[]>(archiveKey(uid), []),
+      } satisfies CachePayload);
+    },
+    [],
+  );
+
+  const refreshAll = useCallback(
+    async (force = false) => {
+      if (!userId) return;
+      const now = Date.now();
+      if (!force && lastFetchRef.current > 0 && now - lastFetchRef.current < 8_000) return;
+      if (inFlightRef.current) return inFlightRef.current;
+
+      const task = (async () => {
+        try {
+          const [convRows, friendData, runParts, remoteNicks, remotePrefs] = await Promise.all([
+            listMyConversations(userId).catch(() => null),
+            listFriends(userId).catch(() => null),
+            listMyRunParticipations(userId).catch(() => null),
+            listUserNicknames(userId).catch(() => null),
+            getMyPrivacyPrefs(userId).catch(() => null),
+          ]);
+          if (userIdRef.current !== userId) return;
+
+          const nextConvs = convRows ?? conversations;
+          const nextFriends = friendData
+            ? (friendData.friends ?? [])
+                .map(toPerson)
+                .filter((x): x is Person => !!x && x.id !== userId)
+            : friends;
+          const nextIncoming = friendData
+            ? (friendData.incoming ?? []).length
+            : incomingFriendsCount;
+          const nextRunInvites = runParts
+            ? runParts.filter((p) => p.status === "invited").length
+            : pendingRunInvitesCount;
+
+          if (convRows) {
+            setConversations(convRows);
+            const serverArchived = convRows.filter((c) => c.archived).map((c) => c.id);
+            if (serverArchived.length > 0) {
+              setArchivedList((prev) => {
+                const merged = [...new Set([...prev, ...serverArchived])];
+                writeJson(archiveKey(userId), merged);
+                return merged;
+              });
+            }
+          }
+          if (friendData) {
+            setFriends(nextFriends);
+            setIncomingFriendsCount(nextIncoming);
+          }
+          if (runParts) setPendingRunInvitesCount(nextRunInvites);
+          if (remotePrefs) {
+            setPrivacyPrefsState(remotePrefs);
+            writeJson(privacyKey(userId), remotePrefs);
+          }
+          if (remoteNicks && Object.keys(remoteNicks).length > 0) {
+            setNicknames((prev) => {
+              const merged = { ...prev, ...remoteNicks };
+              writeJson(nickKey(userId), merged);
+              return merged;
+            });
+          }
+
+          lastFetchRef.current = Date.now();
+          setLoaded(true);
+          persistCache(userId, nextConvs, nextFriends, nextIncoming, nextRunInvites);
+        } finally {
+          inFlightRef.current = null;
+        }
+      })();
+
+      inFlightRef.current = task;
+      return task;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [userId, persistCache],
+  );
+
+  // Pré-carrega automaticamente assim que o utilizador entra na app (sem esperar pela aba Comunidade).
+  useEffect(() => {
+    if (!userId) return;
+    const t = window.setTimeout(() => {
+      void refreshAll(true);
+    }, 150);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  // Presença em tempo real (Online / Visto) com privacidade recíproca estilo WhatsApp.
+  useEffect(() => {
+    if (!userId) return;
+    const channel = supabase.channel("community_presence", {
+      config: { presence: { key: userId } },
+    });
+
+    const syncOnline = () => {
+      if (!showOnlineRef.current) {
+        setOnlineIds(new Set());
+        return;
+      }
+      const state = channel.presenceState<{ visible?: boolean }>();
+      const next = new Set<string>();
+      for (const [uid, entries] of Object.entries(state)) {
+        if (Array.isArray(entries) && entries.some((e) => e?.visible !== false)) {
+          next.add(uid);
+        }
+      }
+      setOnlineIds(next);
+    };
+
+    const ping = () => {
+      if (document.visibilityState !== "visible") return;
+      if (showOnlineRef.current) {
+        void pingMyPresence(userId);
+        void channel.track({ visible: true, at: Date.now() }).catch(() => undefined);
+      } else {
+        void channel.untrack().catch(() => undefined);
+      }
+    };
+
+    channel
+      .on("presence", { event: "sync" }, syncOnline)
+      .on("presence", { event: "join" }, syncOnline)
+      .on("presence", { event: "leave" }, syncOnline)
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") ping();
+      });
+
+    const interval = window.setInterval(ping, 25_000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") ping();
+      else void channel.untrack().catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", ping);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", ping);
+      void supabase.removeChannel(channel);
+    };
+  }, [userId, privacyPrefs.showOnlineStatus]);
+
+  const dismissBanner = useCallback(() => {
+    if (bannerTimerRef.current) {
+      window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+    setBanner(null);
+  }, []);
+
+  // Subscrição em tempo real: atualiza conversas, contadores e dispara banner interno no topo.
+  useEffect(() => {
+    if (!userId) return;
+    const unsub = subscribeInbox(userId, (msg) => {
+      const isViewing = activeConvRef.current === msg.conversationId;
+      const isRecent = Date.now() - new Date(msg.createdAt).getTime() <= 2 * 60 * 1000;
+
+      // Atualiza resumo da conversa em memória instantaneamente.
+      setConversations((prev) => {
+        const idx = prev.findIndex((c) => c.id === msg.conversationId);
+        if (idx === -1) {
+          void refreshAll(true);
+          return prev;
+        }
+        const cur = prev[idx];
+        const next: ConversationSummary = {
+          ...cur,
+          lastSeq: Math.max(cur.lastSeq, msg.seq),
+          lastMessageAt: msg.createdAt,
+          lastMessagePreview: msg.deleted ? "Mensagem apagada" : msg.text,
+          unread: msg.mine || isViewing ? 0 : (cur.unread || 0) + 1,
+        };
+        const list = [next, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
+        writeJson(cacheKey(userId), {
+          conversations: list,
+          friends: friendsRef.current,
+          incomingCount: incomingFriendsCount,
+          pendingRunInvites: pendingRunInvitesCount,
+          nicknames: nicknamesRef.current,
+          archivedIds: readJson<string[]>(archiveKey(userId), []),
+        } satisfies CachePayload);
+        return list;
+      });
+
+      if (msg.mine || isViewing || !isRecent || msg.deleted) return;
+      if (document.visibilityState !== "visible") return;
+
+      void (async () => {
+        let senderName = "Nova mensagem";
+        let senderAvatar: string | null = null;
+        const localFriend = friendsRef.current.find((f) => f.id === msg.senderId);
+        if (localFriend) {
+          senderName = nicknamesRef.current[localFriend.id] || localFriend.name;
+          senderAvatar = localFriend.avatarUrl ?? null;
+        } else {
+          const people = await listPeopleByIds([msg.senderId]).catch(() => []);
+          const person = people.map(toPerson).find(Boolean);
+          if (person) {
+            senderName = nicknamesRef.current[person.id] || person.name;
+            senderAvatar = person.avatarUrl ?? null;
+          }
+        }
+        const conv = conversationsRef.current.find((c) => c.id === msg.conversationId);
+        const isGroup = conv?.kind === "group";
+        const displaySender =
+          isGroup && conv?.title ? `${senderName} · ${conv.title}` : senderName;
+        const text = msg.text.startsWith("SARLOC:")
+          ? "📍 Localização partilhada"
+          : msg.text.startsWith("__SAR_CALL_LOG__")
+            ? "Registo de chamada"
+            : msg.text;
+        if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+        triggerTopWave();
+        setBanner({
+          id: `${msg.conversationId}:${msg.seq}`,
+          conversationId: msg.conversationId,
+          senderId: msg.senderId,
+          senderName: displaySender,
+          senderAvatar: isGroup ? conv?.avatarUrl || senderAvatar : senderAvatar,
+          text,
+          seq: msg.seq,
+          isGroup,
+        });
+        bannerTimerRef.current = window.setTimeout(() => setBanner(null), 9000);
+      })();
+    });
+    return () => {
+      unsub();
+      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  const archivedIds = useMemo(() => new Set(archivedList), [archivedList]);
+
+  const pendingGroupInvitesCount = useMemo(
+    () =>
+      conversations.filter((c) => c.kind === "group" && c.myInviteStatus === "pending").length,
+    [conversations],
+  );
+
+  const unreadMessagesCount = useMemo(
+    () =>
+      conversations.reduce((sum, c) => {
+        if (archivedIds.has(c.id)) return sum;
+        if (c.kind === "group" && c.myInviteStatus === "pending") return sum;
+        return sum + Math.max(0, c.unread || 0);
+      }, 0),
+    [conversations, archivedIds],
+  );
+
+  const communityBadgeCount =
+    unreadMessagesCount +
+    incomingFriendsCount +
+    pendingGroupInvitesCount +
+    pendingRunInvitesCount;
+
+  const getDisplayName = useCallback(
+    (targetUserId: string, fallback: string) => nicknames[targetUserId] || fallback,
+    [nicknames],
+  );
+
+  const setNickname = useCallback(
+    async (targetUserId: string, nickname: string) => {
+      if (!userId) return;
+      const clean = nickname.trim().slice(0, 40);
+      setNicknames((prev) => {
+        const next = { ...prev };
+        if (clean) next[targetUserId] = clean;
+        else delete next[targetUserId];
+        writeJson(nickKey(userId), next);
+        return next;
+      });
+      await setUserNickname(userId, targetUserId, clean).catch(() => undefined);
+    },
+    [userId],
+  );
+
+  const toggleArchive = useCallback(
+    async (conversationId: string, archived: boolean) => {
+      if (!userId) return;
+      setArchivedList((prev) => {
+        const next = archived
+          ? [...new Set([...prev, conversationId])]
+          : prev.filter((id) => id !== conversationId);
+        writeJson(archiveKey(userId), next);
+        return next;
+      });
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, archived } : c)),
+      );
+      await setConversationArchived(userId, conversationId, archived).catch(() => undefined);
+    },
+    [userId],
+  );
+
+  const markRead = useCallback(
+    async (conversationId: string, seq = Number.MAX_SAFE_INTEGER) => {
+      if (!userId) return;
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, unread: 0 } : c)),
+      );
+      await markConversationRead(userId, conversationId, seq).catch(() => undefined);
+    },
+    [userId],
+  );
+
+  const setPrivacyPrefs = useCallback(
+    async (patch: Partial<PrivacyPrefs>) => {
+      if (!userId) return;
+      setPrivacyPrefsState((prev) => {
+        const next = { ...prev, ...patch };
+        writeJson(privacyKey(userId), next);
+        return next;
+      });
+      await updateMyPrivacyPrefs(userId, patch).catch(() => undefined);
+    },
+    [userId],
+  );
+
+  const setActiveConversationId = useCallback((conversationId: string | null) => {
+    activeConvRef.current = conversationId;
+    if (conversationId) {
+      setBanner((cur) => (cur?.conversationId === conversationId ? null : cur));
+    }
+  }, []);
+
+  const value = useMemo<CommunityInboxContextValue>(
+    () => ({
+      loaded,
+      conversations,
+      friends,
+      incomingFriendsCount,
+      pendingGroupInvitesCount,
+      pendingRunInvitesCount,
+      unreadMessagesCount,
+      communityBadgeCount,
+      nicknames,
+      archivedIds,
+      onlineIds,
+      showOnlineStatus: privacyPrefs.showOnlineStatus,
+      showReadReceipts: privacyPrefs.showReadReceipts,
+      setPrivacyPrefs,
+      getDisplayName,
+      setNickname,
+      toggleArchive,
+      markRead,
+      setActiveConversationId,
+      refreshAll,
+      banner,
+      dismissBanner,
+    }),
+    [
+      loaded,
+      conversations,
+      friends,
+      incomingFriendsCount,
+      pendingGroupInvitesCount,
+      pendingRunInvitesCount,
+      unreadMessagesCount,
+      communityBadgeCount,
+      nicknames,
+      archivedIds,
+      onlineIds,
+      privacyPrefs.showOnlineStatus,
+      privacyPrefs.showReadReceipts,
+      setPrivacyPrefs,
+      getDisplayName,
+      setNickname,
+      toggleArchive,
+      markRead,
+      setActiveConversationId,
+      refreshAll,
+      banner,
+      dismissBanner,
+    ],
+  );
+
+  return (
+    <CommunityInboxContext.Provider value={value}>{children}</CommunityInboxContext.Provider>
+  );
+}
+
+export function useCommunityInbox() {
+  const ctx = useContext(CommunityInboxContext);
+  if (!ctx) {
+    throw new Error("useCommunityInbox must be used inside CommunityInboxProvider");
+  }
+  return ctx;
+}
+
+/** Notificação flutuante no topo DENTRO da app com resposta rápida inline
+ * sem sair da página onde o utilizador está. */
+export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
+  const { banner, dismissBanner } = useCommunityInbox();
+  const navigate = useNavigate();
+  const [reply, setReply] = useState("");
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    setReply("");
+  }, [banner?.id]);
+
+  const sendQuickReply = async () => {
+    if (!userId || !banner) return;
+    const text = reply.trim();
+    if (!text) return;
+    setSending(true);
+    try {
+      await replyToConversation(userId, banner.conversationId, text);
+      toast.success(`Respondido a ${banner.senderName.split(" ")[0]}`);
+      setReply("");
+      dismissBanner();
+    } catch {
+      toast.error("Não deu para enviar agora.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {banner && (
+        <motion.div
+          key={banner.id}
+          initial={{ y: -96, opacity: 0, scaleX: 0.86, scaleY: 1.14 }}
+          animate={{ y: 0, opacity: 1, scaleX: 1, scaleY: 1 }}
+          exit={{ y: -88, opacity: 0, scaleX: 0.9, scaleY: 1.08 }}
+          transition={{ type: "spring", stiffness: 380, damping: 24, mass: 0.8 }}
+          style={{ top: "max(10px, var(--safe-top, 10px))", transformOrigin: "50% 0%" }}
+          className="fixed inset-x-3 z-[130] mx-auto w-[calc(100%-24px)] max-w-[476px] rounded-[24px] bg-black p-3.5 text-white shadow-[0_22px_54px_rgba(0,0,0,0.42)]"
+        >
+          <div className="flex items-start gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                const sid = banner.senderId;
+                const cid = banner.conversationId;
+                const isGroup = banner.isGroup;
+                dismissBanner();
+                void navigate({
+                  to: "/comunidade",
+                  search: isGroup
+                    ? { seccao: "mensagens", conversa: cid }
+                    : { seccao: "mensagens", pessoa: sid },
+                });
+              }}
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/15 text-sm font-bold text-white">
+                {banner.senderAvatar ? (
+                  <img src={banner.senderAvatar} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  banner.senderName.slice(0, 2).toUpperCase()
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] font-bold leading-tight text-white">
+                  {banner.senderName}
+                </span>
+                <span className="mt-0.5 block truncate text-[13px] leading-snug text-white/75">
+                  {banner.text}
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label="Fechar notificação"
+              onClick={dismissBanner}
+              className="pressable flex size-7 shrink-0 items-center justify-center rounded-full bg-white/12 text-white/80"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <div className="mt-2.5 flex items-center gap-2">
+            <input
+              value={reply}
+              onChange={(e) => setReply(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void sendQuickReply();
+              }}
+              placeholder="Responder sem sair desta página…"
+              className="min-w-0 flex-1 rounded-full bg-white/12 px-3.5 py-2 text-[13px] text-white outline-none placeholder:text-white/45"
+            />
+            <button
+              type="button"
+              aria-label="Enviar resposta rápida"
+              disabled={!reply.trim() || sending}
+              onClick={() => void sendQuickReply()}
+              className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-[#4ade80] text-black disabled:opacity-40"
+            >
+              <Send className="size-4" strokeWidth={1.9} />
+            </button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
