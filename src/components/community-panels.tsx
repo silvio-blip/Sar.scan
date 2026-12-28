@@ -867,6 +867,23 @@ function parseLocation(text: string): { lat: number; lng: number } | null {
   return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 }
 
+const REPLY_PREFIX = "__SAR_REPLY__";
+type ReplyQuote = { seq: number; name: string; text: string };
+function parseReply(text: string): { quote: ReplyQuote | null; body: string } {
+  if (!text.startsWith(REPLY_PREFIX)) return { quote: null, body: text };
+  const nl = text.indexOf("\n");
+  if (nl < 0) return { quote: null, body: text };
+  try {
+    const q = JSON.parse(text.slice(REPLY_PREFIX.length, nl)) as ReplyQuote;
+    return { quote: q, body: text.slice(nl + 1) };
+  } catch {
+    return { quote: null, body: text };
+  }
+}
+function stripReplyPrefix(text: string): string {
+  return parseReply(text).body;
+}
+
 const CONV_KEY = "sar-community-convs-v1";
 function loadConvs(): Record<string, string> {
   try {
@@ -918,6 +935,8 @@ export function MessagesPanel({
   const [convId, setConvId] = useState<string | null>(null);
   const [msgs, setMsgs] = useState<LocalMsg[]>([]);
   const [draft, setDraft] = useState("");
+  const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null);
+  const swipeRef = useRef<{ x: number; y: number; seq: number } | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<{ detail: string; session: boolean } | null>(null);
   const [menuFor, setMenuFor] = useState<LocalMsg | null>(null);
@@ -1229,10 +1248,14 @@ export function MessagesPanel({
   };
 
   const send = async () => {
-    const text = draft.trim();
-    if (!text || (!active && !activeGroup) || !convId) return;
+    const raw = draft.trim();
+    if (!raw || (!active && !activeGroup) || !convId) return;
+    const text = replyTo
+      ? `${REPLY_PREFIX}${JSON.stringify(replyTo)}\n${raw}`
+      : raw;
     setSending(true);
     setDraft("");
+    setReplyTo(null);
     try {
       const { result, id } = await sendWithRetry(text);
       if (result?.noKeyFor?.length) {
@@ -1261,7 +1284,7 @@ export function MessagesPanel({
       void refreshAll(true);
     } catch (err) {
       console.warn("[Comunidade] mensagem não enviada:", err);
-      setDraft(text);
+      setDraft(raw);
       toast.error(err instanceof Error && err.message ? err.message : t("community.msgSendFailed"));
     } finally {
       setSending(false);
@@ -1485,7 +1508,7 @@ export function MessagesPanel({
           ? t("community.sharedLocationEmoji")
           : c.lastMessagePreview?.startsWith("__SAR_CALL_LOG__")
             ? t("inboxBanner.callLog")
-            : c.lastMessagePreview ||
+            : stripReplyPrefix(c.lastMessagePreview || "") ||
               (c.groupStatus === "pending"
                 ? t("communityExtra.waitingAcceptance")
                 : t("communityExtra.membersCount", { n: c.memberIds.length })),
@@ -1510,7 +1533,7 @@ export function MessagesPanel({
             ? t("community.sharedLocationEmoji")
             : c.lastMessagePreview?.startsWith("__SAR_CALL_LOG__")
               ? t("inboxBanner.callLog")
-              : c.lastMessagePreview || t("community.tapToChat"),
+              : stripReplyPrefix(c.lastMessagePreview || "") || t("community.tapToChat"),
           unread: c.unread || 0,
           archived: archivedIds.has(c.id),
           lastAt: c.lastMessageAt ? Date.parse(c.lastMessageAt) : 0,
@@ -2086,8 +2109,37 @@ export function MessagesPanel({
                 isGroupChat && !m.mine && !m.deleted && m.senderId
                   ? getDisplayName(m.senderId, senderPerson?.name || t("communityExtra.memberFallback"))
                   : null;
+              const parsed = parseReply(m.text);
               return (
-                <div key={m.seq} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  key={m.seq}
+                  className={`flex ${m.mine ? "justify-end" : "justify-start"}`}
+                  onTouchStart={(e) => {
+                    const t0 = e.touches[0];
+                    swipeRef.current = { x: t0.clientX, y: t0.clientY, seq: m.seq };
+                  }}
+                  onTouchEnd={(e) => {
+                    const start = swipeRef.current;
+                    swipeRef.current = null;
+                    if (!start || start.seq !== m.seq || m.deleted) return;
+                    const t0 = e.changedTouches[0];
+                    const dx = t0.clientX - start.x;
+                    const dy = Math.abs(t0.clientY - start.y);
+                    if (dy > 40) return;
+                    // Outro: arrastar p/ esquerda. Própria: arrastar p/ direita.
+                    const triggered = m.mine ? dx > 56 : dx < -56;
+                    if (!triggered) return;
+                    const author = m.mine
+                      ? t("community.you")
+                      : getDisplayName(m.senderId, senderPerson?.name || headerName);
+                    setReplyTo({
+                      seq: m.seq,
+                      name: author,
+                      text: stripReplyPrefix(m.text).slice(0, 140),
+                    });
+                    try { navigator.vibrate?.(14); } catch { /* sem vibração */ }
+                  }}
+                >
                   <button
                     onClick={() => setMenuFor(m)}
                     onContextMenu={(e) => {
@@ -2105,9 +2157,15 @@ export function MessagesPanel({
                         {senderLabel}
                       </span>
                     )}
+                    {parsed.quote && !m.deleted && (
+                      <span className={`mb-1.5 block rounded-xl border-l-[3px] px-2.5 py-1.5 text-[12px] leading-snug ${m.mine ? "border-[#aeff00] bg-white/12 text-white/85" : "border-[#2f4a00] bg-black/[0.05] text-black/70"}`}>
+                        <span className="block font-bold">{parsed.quote.name}</span>
+                        <span className="block truncate">{parsed.quote.text}</span>
+                      </span>
+                    )}
                     {m.deleted ? (
                       t("community.messageDeleted")
-                    ) : parseLocation(m.text) ? (
+                    ) : parseLocation(parsed.body) ? (
                       <span className="block">
                         <span className="flex items-center gap-1.5 font-bold">
                           <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> {t("community.sharedLocation")}
@@ -2117,7 +2175,7 @@ export function MessagesPanel({
                           tabIndex={0}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onOpenLocation?.(parseLocation(m.text)!, headerName);
+                            onOpenLocation?.(parseLocation(parsed.body)!, headerName);
                           }}
                           className={`mt-1 inline-block font-semibold underline ${
                             m.mine ? "text-[#aeff00]" : "text-[#2f4a00]"
@@ -2127,7 +2185,7 @@ export function MessagesPanel({
                         </span>
                       </span>
                     ) : (
-                      m.text
+                      parsed.body
                     )}
                     <span
                       className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${
@@ -2171,6 +2229,22 @@ export function MessagesPanel({
             data-glass-skip=""
             className="bottom-blur-veil pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-[112px] transform-gpu"
           />
+          {replyTo && (
+            <div className="absolute inset-x-4 bottom-[76px] z-10 flex items-center gap-2 rounded-2xl bg-white/95 px-3.5 py-2.5 ring-1 ring-black/[0.08]">
+              <span className="min-w-0 flex-1 border-l-[3px] border-[#2f4a00] pl-2.5">
+                <span className="block truncate text-[12px] font-bold text-black">{replyTo.name}</span>
+                <span className="block truncate text-[12px] text-black/60">{replyTo.text}</span>
+              </span>
+              <button
+                type="button"
+                aria-label={t("community.cancel")}
+                onClick={() => setReplyTo(null)}
+                className="pressable flex size-7 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          )}
           <div
             style={{ paddingBottom: "0.35rem" }}
             className="absolute inset-x-0 bottom-0 z-10 flex w-full items-center gap-2 px-4 pt-2"

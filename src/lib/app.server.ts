@@ -713,7 +713,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         // Texto exato (Zerox): confirmar na BD (cópia temporária) que a
         // mensagem é mesmo deste remetente/conversa antes de a pôr no push.
         pushBody = msgRow?.body
-          ? String(msgRow.body).slice(0, 500)
+          ? String(msgRow.body).replace(/^__SAR_REPLY__\{[^\n]*\}\n/, "").slice(0, 500)
           : String(body || "").slice(0, 500) || "Enviou-te uma mensagem na Comunidade.";
       } else if (kind === "call") {
         pushTitle = `${senderName} está a ligar-te`;
@@ -751,7 +751,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
           try {
             const r = await sendWebPush(JSON.parse(row.token), {
               notification: { title: pushTitle, body: pushBody, icon: callerAvatar || undefined },
-              data: { type, kind: String(kind || "community"), url: pushUrl, fromUserId: user.id, callerName: senderName, callerAvatar, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
+              data: { type, kind: String(kind || "community"), url: pushUrl, fromUserId: user.id, callerName: senderName, callerAvatar, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0", groupTitle: convRow?.kind === "group" ? String(convRow.title || "") : "" },
             });
             if (r.success) ok = true;
             if (r.gone) await admin.from("push_tokens").delete().eq("user_id", targetUserId).eq("token", row.token);
@@ -765,7 +765,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         body: pushBody,
         type: type as PushType,
         url: pushUrl,
-        data: { kind: String(kind || "community"), fromUserId: user.id, callerName: senderName, callerAvatar, title: pushTitle, body: pushBody, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0" },
+        data: { kind: String(kind || "community"), fromUserId: user.id, callerName: senderName, callerAvatar, title: pushTitle, body: pushBody, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0", groupTitle: convRow?.kind === "group" ? String(convRow.title || "") : "" },
         dataOnly: kind === "call" || kind === "call-ended" || kind === "message" || kind === "friend_request" || kind === "run" || kind === "group_invite",
       }) : Promise.resolve(null);
       const [webSent, sent] = await Promise.all([webPromise, fcmPromise]);

@@ -33,13 +33,21 @@ import { toPerson, type Person } from "./community-person";
 import { toast, triggerTopWave } from "./toast";
 import { useTranslation } from "./strings";
 
+type BannerMsg = {
+  senderId: string;
+  senderName: string;
+  senderAvatar: string | null;
+  text: string;
+  seq: number;
+};
 type InAppBanner = {
   id: string;
   conversationId: string;
   senderId: string;
   senderName: string;
   senderAvatar: string | null;
-  text: string;
+  groupTitle: string | null;
+  messages: BannerMsg[];
   seq: number;
   isGroup: boolean;
 };
@@ -98,6 +106,7 @@ type CommunityInboxContextValue = {
   refreshAll: (force?: boolean) => Promise<void>;
   banner: InAppBanner | null;
   dismissBanner: () => void;
+  holdBanner: (hold: boolean) => void;
 };
 
 const CommunityInboxContext = createContext<CommunityInboxContextValue | null>(null);
@@ -128,6 +137,9 @@ export function CommunityInboxProvider({
   const lastFetchRef = useRef(0);
   const inFlightRef = useRef<Promise<void> | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
+  const bannerHeldRef = useRef(false);
+  const bannerRef = useRef<InAppBanner | null>(null);
+  const pendingBannerRef = useRef<InAppBanner | null>(null);
   const userIdRef = useRef<string | undefined>(userId);
   userIdRef.current = userId;
   const friendsRef = useRef<Person[]>(friends);
@@ -331,13 +343,52 @@ export function CommunityInboxProvider({
     };
   }, [userId, privacyPrefs.showOnlineStatus]);
 
+  const armBannerTimer = useCallback(() => {
+    if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = null;
+    if (bannerHeldRef.current) return; // a digitar/interagir: nunca desaparece
+    bannerTimerRef.current = window.setTimeout(() => {
+      bannerRef.current = null;
+      setBanner(null);
+      const pending = pendingBannerRef.current;
+      pendingBannerRef.current = null;
+      if (pending) {
+        bannerRef.current = pending;
+        setBanner(pending);
+        armBannerTimer();
+      }
+    }, 9000);
+  }, []);
+
   const dismissBanner = useCallback(() => {
     if (bannerTimerRef.current) {
       window.clearTimeout(bannerTimerRef.current);
       bannerTimerRef.current = null;
     }
+    bannerHeldRef.current = false;
+    bannerRef.current = null;
     setBanner(null);
-  }, []);
+    const pending = pendingBannerRef.current;
+    pendingBannerRef.current = null;
+    if (pending) {
+      bannerRef.current = pending;
+      setBanner(pending);
+      armBannerTimer();
+    }
+  }, [armBannerTimer]);
+
+  const holdBanner = useCallback(
+    (hold: boolean) => {
+      bannerHeldRef.current = hold;
+      if (hold) {
+        if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = null;
+      } else if (bannerRef.current) {
+        armBannerTimer();
+      }
+    },
+    [armBannerTimer],
+  );
 
   // Subscrição em tempo real: atualiza conversas, contadores e dispara banner interno no topo.
   useEffect(() => {
@@ -393,26 +444,55 @@ export function CommunityInboxProvider({
         }
         const conv = conversationsRef.current.find((c) => c.id === msg.conversationId);
         const isGroup = conv?.kind === "group";
-        const displaySender =
-          isGroup && conv?.title ? `${senderName} · ${conv.title}` : senderName;
-        const text = msg.text.startsWith("SARLOC:")
+        const cleanText = msg.text.replace(/^__SAR_REPLY__\{[^\n]*\}\n/, "");
+        const text = cleanText.startsWith("SARLOC:")
           ? t("inboxBanner.sharedLocation")
-          : msg.text.startsWith("__SAR_CALL_LOG__")
+          : cleanText.startsWith("__SAR_CALL_LOG__")
             ? t("inboxBanner.callLog")
-            : msg.text;
-        if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-        triggerTopWave();
-        setBanner({
-          id: `${msg.conversationId}:${msg.seq}`,
-          conversationId: msg.conversationId,
+            : cleanText;
+        const entry: BannerMsg = {
           senderId: msg.senderId,
-          senderName: displaySender,
-          senderAvatar: isGroup ? conv?.avatarUrl || senderAvatar : senderAvatar,
+          senderName,
+          senderAvatar,
           text,
           seq: msg.seq,
+        };
+        const cur = bannerRef.current;
+        triggerTopWave();
+        if (cur && cur.conversationId === msg.conversationId) {
+          // Mesma conversa: acrescenta em tempo real, sem reset ao que está a digitar.
+          const next: InAppBanner = {
+            ...cur,
+            senderId: msg.senderId,
+            senderName,
+            senderAvatar,
+            seq: msg.seq,
+            messages: [...cur.messages.filter((m) => m.seq !== msg.seq), entry].slice(-3),
+          };
+          bannerRef.current = next;
+          setBanner(next);
+          armBannerTimer();
+          return;
+        }
+        const next: InAppBanner = {
+          id: msg.conversationId,
+          conversationId: msg.conversationId,
+          senderId: msg.senderId,
+          senderName,
+          senderAvatar,
+          groupTitle: isGroup ? conv?.title || null : null,
+          messages: [entry],
+          seq: msg.seq,
           isGroup,
-        });
-        bannerTimerRef.current = window.setTimeout(() => setBanner(null), 9000);
+        };
+        if (cur && bannerHeldRef.current) {
+          // A interagir com outro card: não rouba o card, fica pendente.
+          pendingBannerRef.current = next;
+          return;
+        }
+        bannerRef.current = next;
+        setBanner(next);
+        armBannerTimer();
       })();
     });
     return () => {
@@ -511,10 +591,10 @@ export function CommunityInboxProvider({
 
   const setActiveConversationId = useCallback((conversationId: string | null) => {
     activeConvRef.current = conversationId;
-    if (conversationId) {
-      setBanner((cur) => (cur?.conversationId === conversationId ? null : cur));
+    if (conversationId && bannerRef.current?.conversationId === conversationId) {
+      dismissBanner();
     }
-  }, []);
+  }, [dismissBanner]);
 
   const value = useMemo<CommunityInboxContextValue>(
     () => ({
@@ -540,6 +620,7 @@ export function CommunityInboxProvider({
       refreshAll,
       banner,
       dismissBanner,
+      holdBanner,
     }),
     [
       loaded,
@@ -564,6 +645,7 @@ export function CommunityInboxProvider({
       refreshAll,
       banner,
       dismissBanner,
+      holdBanner,
     ],
   );
 
@@ -583,7 +665,7 @@ export function useCommunityInbox() {
 /** Notificação flutuante no topo DENTRO da app com resposta rápida inline
  * sem sair da página onde o utilizador está. */
 export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
-  const { banner, dismissBanner } = useCommunityInbox();
+  const { banner, dismissBanner, holdBanner } = useCommunityInbox();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [reply, setReply] = useState("");
@@ -602,6 +684,7 @@ export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
       await replyToConversation(userId, banner.conversationId, text);
       toast.success(t("inboxBanner.repliedTo", { name: banner.senderName.split(" ")[0] }));
       setReply("");
+      holdBanner(false);
       dismissBanner();
     } catch {
       toast.error(t("inboxBanner.sendError"));
@@ -621,6 +704,8 @@ export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
           transition={{ type: "spring", stiffness: 380, damping: 24, mass: 0.8 }}
           style={{ top: "max(10px, var(--safe-top, 10px))", transformOrigin: "50% 0%" }}
           className="fixed inset-x-3 z-[130] mx-auto w-[calc(100%-24px)] max-w-[476px] rounded-[24px] bg-black p-3.5 text-white shadow-[0_22px_54px_rgba(0,0,0,0.42)]"
+          onPointerDown={() => holdBanner(true)}
+          onPointerUp={() => { if (!reply.trim()) holdBanner(false); }}
         >
           <div className="flex items-start gap-3">
             <button
@@ -648,11 +733,24 @@ export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-bold leading-tight text-white">
-                  {banner.senderName}
+                  {banner.isGroup && banner.groupTitle ? banner.groupTitle : banner.senderName}
                 </span>
-                <span className="mt-0.5 block truncate text-[13px] leading-snug text-white/75">
-                  {banner.text}
-                </span>
+                {banner.messages.map((m) => (
+                  <span key={m.seq} className="mt-1 flex items-center gap-1.5 text-[13px] leading-snug text-white/80">
+                    {banner.isGroup && (
+                      <span className="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/20 text-[8px] font-bold text-white">
+                        {m.senderAvatar ? (
+                          <img src={m.senderAvatar} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          m.senderName.slice(0, 1).toUpperCase()
+                        )}
+                      </span>
+                    )}
+                    <span className="min-w-0 truncate">
+                      {banner.isGroup ? `${m.senderName}: ${m.text}` : m.text}
+                    </span>
+                  </span>
+                ))}
               </span>
             </button>
             <button
@@ -667,7 +765,9 @@ export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
           <div className="mt-2.5 flex items-center gap-2">
             <input
               value={reply}
-              onChange={(e) => setReply(e.target.value)}
+              onFocus={() => holdBanner(true)}
+              onBlur={() => { if (!reply.trim()) holdBanner(false); }}
+              onChange={(e) => { setReply(e.target.value); holdBanner(true); }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void sendQuickReply();
               }}
