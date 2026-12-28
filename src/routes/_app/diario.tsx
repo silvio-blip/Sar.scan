@@ -31,6 +31,7 @@ import { isInstalledApp, dataURLtoFile } from "@/lib/utils";
 import { useTranslation } from "@/lib/strings";
 import { translateFoodName } from "@/lib/food-translator";
 import { dissolveElement } from "@/lib/dissolve-particles";
+import { WeeklyReportCard } from "@/components/weekly-report";
 
 export const Route = createFileRoute("/_app/diario")({ component: DiarioPage });
 
@@ -386,6 +387,9 @@ export function DiarioPage() {
           <Link to="/perfil">{t("profile.title")}</Link>
         </GlassButton>
       </header>
+
+      {/* Relatório semanal no topo (Zerox) */}
+      <WeeklyReportCard />
 
       {/* Main Focus: Daily Total — skeleton enquanto as entradas carregam */}
       {entriesLoading ? (
