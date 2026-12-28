@@ -22,19 +22,20 @@ const GOOGLE_CLIENT_ID =
 
 export const googleWebAvailable = () => !isNativeApp() && !!GOOGLE_CLIENT_ID;
 
-/** Dispositivo REAL, nunca tamanho do ecrã (Zerox): PC = browser sem
- *  Android/iOS no UA/plataforma; telemóvel/tablet Android/iOS mantém
- *  o modal padrão atual; APK mantém o seletor nativo. */
+/** Dispositivo REAL, nunca tamanho do ecrã (Zerox): PC só com prova
+ *  positiva de desktop no UA (Windows/Mac/ChromeOS/Linux X11).
+ *  Qualquer outro caso — Android/iOS, UA desconhecido, webview —
+ *  cai no caminho mobile original (modal/popup nativo do browser),
+ *  nunca no popup de janela do PC. APK mantém o seletor nativo. */
 export function isDesktopBrowser(): boolean {
   if (isNativeApp() || typeof navigator === "undefined") return false;
   const ua = navigator.userAgent || "";
   const uaData = (navigator as any).userAgentData;
   if (uaData?.mobile === true) return false;
-  if (/Android|iPhone|iPod/i.test(ua)) return false;
-  if (/iPad/i.test(ua)) return false;
+  if (/Android|iPhone|iPod|iPad|Mobile/i.test(ua)) return false;
   // iPadOS disfarçado de Mac: toque múltiplo + plataforma Mac.
   if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return false;
-  return true;
+  return /Windows NT|Macintosh|CrOS|X11/i.test(ua);
 }
 
 type PromptNotification = {

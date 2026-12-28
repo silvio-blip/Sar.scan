@@ -46,6 +46,13 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
   const [busy, setBusy] = useState(false);
   const [desktopReady, setDesktopReady] = useState(false);
   const desktopRef = useRef<HTMLDivElement>(null);
+  // Mobile: se o Google suprimir o prompt nativo (cooldown/sem sessão
+  // Google no browser), NÃO mostrar erro — trocar para o botão oficial
+  // popup, cujo toque abre o seletor de contas do browser.
+  const [mobilePopup, setMobilePopup] = useState(false);
+  const [mobilePopupReady, setMobilePopupReady] = useState(false);
+  const [mobilePopupFailed, setMobilePopupFailed] = useState(false);
+  const mobilePopupRef = useRef<HTMLDivElement>(null);
   const web = googleWebAvailable();
   // PC real (não tamanho de ecrã): popup Google sobre a página.
   // Android/iOS browser e APK: modal padrão atual, sem mudanças.
@@ -61,6 +68,16 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
     // onError estável o suficiente; render 1x por montagem.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [desktop]);
+
+  useEffect(() => {
+    if (!mobilePopup || !mobilePopupRef.current) return;
+    let alive = true;
+    renderGoogleDesktopButton(mobilePopupRef.current, onError)
+      .then(() => { if (alive) setMobilePopupReady(true); })
+      .catch(() => { if (alive) setMobilePopupFailed(true); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mobilePopup]);
 
   // GIS carregado antes do clique, para o prompt() FedCM sair ainda
   // dentro do gesto. Falha aqui não mostra erro: o clique tenta de
@@ -89,6 +106,29 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
     );
   }
 
+  if (mobilePopup && web) {
+    return (
+      <div className="relative flex h-[52px] w-full items-center justify-center">
+        <div ref={mobilePopupRef} className={mobilePopupReady ? "flex justify-center" : "hidden"} />
+        {!mobilePopupReady && (
+          <button type="button" aria-label={label} disabled={busy}
+            onClick={async () => {
+              // Só se nem o botão popup carregar: seletor OAuth com
+              // escolha de conta, volta a /login. Nunca erro seco.
+              if (!mobilePopupFailed) return;
+              setBusy(true);
+              try { await signInGoogleDesktopFallback(); }
+              catch (e: any) { onError(e?.message || "Não foi possível entrar com o Google."); }
+              finally { setBusy(false); }
+            }}
+            className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60">
+            {busy || !mobilePopupFailed ? <Loader2 className="size-5 animate-spin" /> : (<><GoogleIcon />{label}</>)}
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <button type="button" aria-label={label} disabled={busy}
       onClick={async () => {
@@ -97,7 +137,15 @@ export function GoogleSignInButton({ iconOnly = false, label, onError }: {
           if (web) await signInGoogleWebPrompt();
           else await signInWithProvider("google");
         } catch (e: any) {
-          onError(e?.message || "Não foi possível entrar com o Google.");
+          const msg = String(e?.message || "");
+          // Mobile browser: prompt suprimido/não mostrado pelo Google
+          // não é erro para o utilizador — abre o seletor popup.
+          // Cancelamento explícito mantém a mensagem de cancelado.
+          if (web && !/cancelado/i.test(msg)) {
+            setMobilePopup(true);
+          } else {
+            onError(msg || "Não foi possível entrar com o Google.");
+          }
         } finally {
           setBusy(false);
         }
