@@ -1,380 +1,169 @@
 import Stripe from "stripe";
 import { supabaseAdmin } from "../integrations/supabase/client.server.js";
 import { authenticateToken } from "./auth.server.js";
-import { calculatePlanPeriodEndWithCampaignBonus } from "./campaign.server.js";
-import { recordPlanReward } from "./rewards.server.js";
+import { getServerSecret } from "./server-secrets.server.js";
+import { PACKS, packById, type PackId } from "./packs.js";
+import {
+  assertCanBuyPack,
+  createPendingPackPurchase,
+  grantPackPurchase,
+} from "./packs.server.js";
 
-let _cached: { stripe: Stripe; secret: string; webhookSecret: string } | null = null;
+// Stripe só no navegador, packs únicos incorporados no site.
+// Chaves SÓ da BD privada Supabase (regra Zerox: nada na Vercel).
+// A publishable key é pública por desenho e é entregue ao browser
+// pelo servidor; nunca está no bundle nem em variáveis Vercel.
 
-function cleanKey(val: string | undefined | null): string {
-  if (!val) return "";
-  let s = val.trim();
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-    s = s.slice(1, -1).trim();
+let _cached: {
+  stripe: Stripe;
+  secret: string;
+  webhookSecret: string;
+  publishableKey: string;
+} | null = null;
+
+async function secretAny(names: string[]): Promise<string> {
+  for (const name of names) {
+    const value = await getServerSecret(name);
+    if (value) return value;
   }
-  return s;
+  return "";
 }
 
 async function loadKeys() {
-  // Segredos só de variáveis de ambiente do servidor (nunca app_settings).
-  const secret = cleanKey(process.env.STRIPE_SECRET_KEY);
-  const webhookSecret = cleanKey(process.env.STRIPE_WEBHOOK_SECRET);
-
+  const [secret, webhookSecret, publishableKey] = await Promise.all([
+    secretAny(["stripe_secret_key", "STRIPE_SECRET_KEY"]),
+    secretAny(["stripe_webhook_secret", "STRIPE_WEBHOOK_SECRET"]),
+    secretAny(["stripe_publishable_key", "STRIPE_PUBLISHABLE_KEY"]),
+  ]);
   if (!secret) {
     throw new Error(
-      "Chave secreta da Stripe não configurada. Defina STRIPE_SECRET_KEY nas variáveis de ambiente do servidor.",
+      "Stripe não configurada: falta stripe_secret_key na BD privada Supabase (private.ai_provider_keys).",
     );
   }
-  return { secret, webhookSecret };
+  return { secret, webhookSecret, publishableKey };
 }
 
 export async function getStripe(forceRefresh = false) {
-  const { secret, webhookSecret } = await loadKeys();
-
+  const keys = await loadKeys();
   if (
     _cached &&
-    _cached.secret === secret &&
-    _cached.webhookSecret === webhookSecret &&
+    _cached.secret === keys.secret &&
+    _cached.webhookSecret === keys.webhookSecret &&
+    _cached.publishableKey === keys.publishableKey &&
     !forceRefresh
   ) {
     return _cached;
   }
-
-  // Nunca logar partes de segredos.
-  const stripe = new Stripe(secret, { apiVersion: "2024-12-18.acacia" as any });
-  _cached = { stripe, secret, webhookSecret };
+  const stripe = new Stripe(keys.secret, { apiVersion: "2024-12-18.acacia" as any });
+  _cached = { stripe, ...keys };
   return _cached;
 }
 
-export const PLANS_DEF = [
-  {
-    id: "weekly",
-    label: "sar.scan Semanal",
-    amount: 499,
-    interval: "week",
-    scans: 30,
-    trial_days: 7,
-  },
-  {
-    id: "monthly",
-    label: "sar.scan Mensal",
-    amount: 1999,
-    interval: "month",
-    scans: 150,
-    trial_days: 0,
-  },
-  {
-    id: "yearly",
-    label: "sar.scan Anual",
-    amount: 9999,
-    interval: "year",
-    scans: 1200,
-    trial_days: 0,
-  },
-  {
-    id: "credits",
-    label: "sar.scan - Pacote 50 Scans",
-    amount: 999,
-    interval: "one_time",
-    scans: 50,
-    trial_days: 0,
-  },
-] as const;
-export type PlanId = (typeof PLANS_DEF)[number]["id"];
+// Compatibilidade com imports antigos; tudo one-time agora.
+export const PLANS_DEF = PACKS.map((p) => ({
+  id: p.id,
+  label: `sar.scan ${p.label}`,
+  amount: p.amount,
+  interval: "one_time" as const,
+  scans: p.scans,
+  trial_days: 0,
+}));
+export type PlanId = PackId;
+export const getPlanScans = (planId: string): number => packById(planId)?.scans ?? 0;
 
-async function ensureValidProductAndPrice(stripe: Stripe, planId: PlanId): Promise<string> {
-  const plan = PLANS_DEF.find((p) => p.id === planId);
-  if (!plan) throw new Error(`Plano inválido: ${planId}`);
-
-  if (planId === "credits") {
-    return ensureValidCreditPrice(stripe);
-  }
-
-  let existingTyped: {
-    product_id?: string;
-    price_id?: string;
-    amount?: number;
-  } | null = null;
-
-  try {
-    const { data: existing } = await (supabaseAdmin as any)
-      .from("stripe_products")
-      .select("*")
-      .eq("plan", plan.id)
-      .maybeSingle();
-    existingTyped = existing;
-  } catch (dbErr) {
-    console.warn("[Stripe] Failed to query stripe_products table:", dbErr);
-  }
-
-  let validPriceId: string | null = null;
-  let validProductId: string | null = null;
-
-  // 1. Verify if the database's price_id is actually valid in the current active Stripe account
-  if (existingTyped?.price_id) {
-    try {
-      const price = await stripe.prices.retrieve(existingTyped.price_id);
-      if (price && price.active && !(price as any).deleted && price.unit_amount === plan.amount) {
-        validPriceId = price.id;
-        validProductId =
-          typeof price.product === "string" ? price.product : (price.product as any)?.id;
-        console.log(
-          `[Stripe] Usando preço verificado existente ${validPriceId} para o plano ${plan.id}`,
-        );
-      }
-    } catch {
-      console.warn(
-        `[Stripe] Preço armazenado ${existingTyped.price_id} não existe na conta Stripe ativa. Será recriado.`,
-      );
-    }
-  }
-
-  if (validPriceId) {
-    return validPriceId;
-  }
-
-  // 2. Search Stripe for existing products with metadata plan = plan.id or matching name
-  if (!validProductId) {
-    try {
-      const existingProds = await stripe.products.list({ limit: 50, active: true });
-      const found = existingProds.data.find(
-        (p) => p.metadata?.plan === plan.id || p.name === plan.label,
-      );
-      if (found) {
-        validProductId = found.id;
-        console.log(`[Stripe] Encontrado produto existente na conta Stripe: ${found.id}`);
-      }
-    } catch (searchErr) {
-      console.warn("[Stripe] Could not list products:", searchErr);
-    }
-  }
-
-  // 3. Create product if still not found
-  if (!validProductId) {
-    console.log(`[Stripe] Criando produto na conta Stripe para o plano: ${plan.id}`);
-    const product = await stripe.products.create({
-      name: plan.label,
-      metadata: { plan: plan.id, scans: String(plan.scans) },
-    });
-    validProductId = product.id;
-  }
-
-  // 4. Search if this product already has an active price with the correct amount
-  try {
-    const existingPrices = await stripe.prices.list({
-      product: validProductId,
-      active: true,
-      limit: 10,
-    });
-    const matchPrice = existingPrices.data.find(
-      (pr) =>
-        pr.unit_amount === plan.amount &&
-        pr.currency.toLowerCase() === "eur" &&
-        pr.recurring?.interval === plan.interval,
-    );
-    if (matchPrice) {
-      validPriceId = matchPrice.id;
-      console.log(`[Stripe] Reutilizando preço ativo do produto Stripe: ${validPriceId}`);
-    }
-  } catch (priceListErr) {
-    console.warn("[Stripe] Could not list existing prices for product:", priceListErr);
-  }
-
-  // 5. Create Price if needed
-  if (!validPriceId) {
-    console.log(
-      `[Stripe] Criando preço de €${(plan.amount / 100).toFixed(2)} na conta Stripe para: ${plan.id}`,
-    );
-    const price = await stripe.prices.create({
-      product: validProductId,
-      unit_amount: plan.amount,
-      currency: "eur",
-      recurring: { interval: plan.interval as any },
-      metadata: { plan: plan.id },
-    });
-    validPriceId = price.id;
-  }
-
-  // 6. Update Supabase stripe_products cache
-  try {
-    await (supabaseAdmin as any).from("stripe_products").upsert({
-      plan: plan.id,
-      product_id: validProductId,
-      price_id: validPriceId,
-      amount: plan.amount,
-      currency: "eur",
-      interval: plan.interval,
-      updated_at: new Date().toISOString(),
-    });
-    console.log(`[Stripe] Tabela stripe_products atualizada com o preço: ${validPriceId}`);
-  } catch (upsertErr) {
-    console.warn("[Stripe] Non-blocking warning: failed to upsert to stripe_products:", upsertErr);
-  }
-
-  return validPriceId;
+async function authUser(token: string) {
+  return authenticateToken(token);
 }
 
-async function ensureValidCreditPrice(stripe: Stripe): Promise<string> {
-  const creditAmount = 999; // €9,99
-  let validPriceId: string | null = null;
-  let validProductId: string | null = null;
-
-  try {
-    const { data: existing } = await (supabaseAdmin as any)
-      .from("stripe_products")
-      .select("*")
-      .eq("plan", "credits")
-      .maybeSingle();
-
-    if (existing?.price_id) {
-      try {
-        const price = await stripe.prices.retrieve(existing.price_id);
-        if (
-          price &&
-          price.active &&
-          !(price as any).deleted &&
-          price.unit_amount === creditAmount
-        ) {
-          validPriceId = price.id;
-          validProductId =
-            typeof price.product === "string" ? price.product : (price.product as any)?.id;
-        }
-      } catch {
-        // Preço antigo
-      }
-    }
-  } catch (dbErr) {
-    console.warn("[Stripe Credits] Query warning:", dbErr);
-  }
-
-  if (validPriceId) return validPriceId;
-
-  // Busca ou cria produto
-  try {
-    const prods = await stripe.products.list({ limit: 50, active: true });
-    const found = prods.data.find(
-      (p) => p.metadata?.plan === "credits" || p.name.includes("50 Scans"),
-    );
-    if (found) {
-      validProductId = found.id;
-    }
-  } catch (e) {
-    console.warn("[Stripe Credits] List products error:", e);
-  }
-
-  if (!validProductId) {
-    const prod = await stripe.products.create({
-      name: "sar.scan - Pacote 50 Scans",
-      metadata: { plan: "credits", scans: "50" },
-    });
-    validProductId = prod.id;
-  }
-
-  // Preço one-time
-  try {
-    const prices = await stripe.prices.list({
-      product: validProductId,
-      active: true,
-      limit: 10,
-    });
-    const match = prices.data.find(
-      (p) => p.unit_amount === creditAmount && p.currency.toLowerCase() === "eur" && !p.recurring,
-    );
-    if (match) {
-      validPriceId = match.id;
-    }
-  } catch (e) {
-    console.warn("[Stripe Credits] List prices error:", e);
-  }
-
-  if (!validPriceId) {
-    const price = await stripe.prices.create({
-      product: validProductId,
-      unit_amount: creditAmount,
-      currency: "eur",
-      metadata: { plan: "credits" },
-    });
-    validPriceId = price.id;
-  }
-
-  try {
-    await (supabaseAdmin as any).from("stripe_products").upsert({
-      plan: "credits",
-      product_id: validProductId,
-      price_id: validPriceId,
-      amount: creditAmount,
-      currency: "eur",
-      interval: "one_time",
-      updated_at: new Date().toISOString(),
-    });
-  } catch {
-    // Non-blocking
-  }
-
-  return validPriceId;
-}
-
-async function ensureValidCustomer(
+async function ensureCustomer(
   stripe: Stripe,
   user: { id: string; email?: string },
 ): Promise<string> {
-  let customerId: string | null = null;
-
-  try {
-    const { data: sub } = await (supabaseAdmin as any)
-      .from("subscriptions")
-      .select("stripe_customer_id")
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    const subTyped = sub as { stripe_customer_id: string } | null;
-    customerId = subTyped?.stripe_customer_id || null;
-  } catch (dbErr) {
-    console.warn("[Stripe] Failed to query subscriptions table for customer:", dbErr);
-  }
-
-  // Verifica se o customerId ainda existe na conta Stripe ativa
-  if (customerId) {
+  const { data: sub } = await (supabaseAdmin as any)
+    .from("subscriptions")
+    .select("stripe_customer_id")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  const existing = sub?.stripe_customer_id as string | undefined;
+  if (existing) {
     try {
-      const cust = await stripe.customers.retrieve(customerId);
-      if (cust && !(cust as any).deleted) {
-        return customerId;
-      }
+      const customer = await stripe.customers.retrieve(existing);
+      if (customer && !(customer as any).deleted) return existing;
     } catch {
-      customerId = null;
+      /* cria novo abaixo */
     }
   }
-
-  // Cria novo customer na conta Stripe ativa
-  const newCust = await stripe.customers.create({
+  const created = await stripe.customers.create({
     email: user.email,
     metadata: { user_id: user.id },
   });
-  customerId = newCust.id;
-
-  try {
-    const { data: existingSub } = await (supabaseAdmin as any)
-      .from("subscriptions")
-      .select("user_id")
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    if (!existingSub) {
-      await (supabaseAdmin as any).from("subscriptions").insert({
-        user_id: user.id,
-        status: "free",
-        scans_credits: 3,
-        updated_at: new Date().toISOString(),
-      });
-    }
-  } catch (upsertErr) {
-    console.warn(
-      "[Stripe] Non-blocking warning: failed to initialize subscriptions row:",
-      upsertErr,
+  await (supabaseAdmin as any)
+    .from("subscriptions")
+    .upsert(
+      { user_id: user.id, stripe_customer_id: created.id, updated_at: new Date().toISOString() },
+      { onConflict: "user_id" },
     );
-  }
+  return created.id;
+}
 
-  return customerId;
+async function ensureOneTimePrice(stripe: Stripe, packId: PackId): Promise<string> {
+  const pack = packById(packId)!;
+  const { data: existing } = await (supabaseAdmin as any)
+    .from("stripe_products")
+    .select("*")
+    .eq("plan", pack.id)
+    .maybeSingle();
+  if (existing?.price_id) {
+    try {
+      const price = await stripe.prices.retrieve(existing.price_id);
+      if (
+        price.active &&
+        !(price as any).deleted &&
+        price.unit_amount === pack.amount &&
+        price.currency === "eur" &&
+        !price.recurring
+      ) {
+        return price.id;
+      }
+    } catch {
+      /* recria abaixo */
+    }
+  }
+  let productId: string | null = null;
+  const products = await stripe.products.list({ limit: 100, active: true });
+  const found = products.data.find(
+    (p) => p.metadata?.pack === pack.id || p.metadata?.plan === pack.id,
+  );
+  if (found) productId = found.id;
+  if (!productId) {
+    const product = await stripe.products.create({
+      name: `sar.scan ${pack.label}`,
+      metadata: { pack: pack.id, plan: pack.id, scans: String(pack.scans), lifetime: "true" },
+    });
+    productId = product.id;
+  }
+  const prices = await stripe.prices.list({ product: productId, active: true, limit: 20 });
+  let price = prices.data.find(
+    (p) => p.unit_amount === pack.amount && p.currency === "eur" && !p.recurring,
+  );
+  if (!price) {
+    price = await stripe.prices.create({
+      product: productId,
+      unit_amount: pack.amount,
+      currency: "eur",
+      metadata: { pack: pack.id, plan: pack.id },
+    });
+  }
+  await (supabaseAdmin as any).from("stripe_products").upsert({
+    plan: pack.id,
+    product_id: productId,
+    price_id: price.id,
+    amount: pack.amount,
+    currency: "eur",
+    interval: "one_time",
+    updated_at: new Date().toISOString(),
+  });
+  return price.id;
 }
 
 export async function syncStripePlansInternal(data: { token: string }) {
@@ -383,360 +172,305 @@ export async function syncStripePlansInternal(data: { token: string }) {
     .from("user_roles")
     .select("role")
     .eq("user_id", user.id);
-  const isAdmin = !!(roles as { role: string }[] | null)?.some((r) => r.role === "admin");
-  if (!isAdmin) throw new Error("Apenas admin pode sincronizar planos");
-
+  if (!(roles ?? []).some((r: any) => r.role === "admin")) {
+    throw new Error("Apenas admin pode sincronizar packs");
+  }
   const { stripe } = await getStripe(true);
-  const results: { plan: string; priceId: string }[] = [];
-  for (const plan of PLANS_DEF) {
-    const priceId = await ensureValidProductAndPrice(stripe, plan.id);
-    results.push({ plan: plan.id, priceId });
+  const results = [];
+  for (const pack of PACKS) {
+    results.push({ plan: pack.id, priceId: await ensureOneTimePrice(stripe, pack.id) });
   }
   return { ok: true, results };
 }
 
-export async function createStripeCheckoutInternal(data: {
+async function customerSessionSecret(
+  stripe: Stripe,
+  customerId: string,
+  allowSave: boolean,
+): Promise<string | null> {
+  try {
+    const session = await (stripe as any).customerSessions.create({
+      customer: customerId,
+      components: {
+        payment_element: {
+          enabled: true,
+          features: {
+            payment_method_redisplay: "enabled",
+            payment_method_save: allowSave ? "enabled" : "disabled",
+            payment_method_remove: "enabled",
+          },
+        },
+      },
+    });
+    return session.client_secret ?? null;
+  } catch (err: any) {
+    console.warn("[Stripe] CustomerSession indisponível:", err?.message);
+    return null;
+  }
+}
+
+/** Checkout incorporado: PaymentIntent + Payment Element dentro do site. */
+export async function createStripePaymentIntentInternal(data: {
   token: string;
-  plan: PlanId;
-  trial?: boolean;
-  origin?: string;
+  plan: PackId;
+  savePaymentMethod?: boolean;
 }) {
   const user = await authUser(data.token);
-  const { stripe, secret } = await getStripe(true);
-
-  // Nunca logar partes de segredos.
-
-  const baseUrl = data.origin || process.env.PUBLIC_APP_URL || "";
-  const customerId = await ensureValidCustomer(stripe, user);
-
-  // Checkout para pacote de créditos (pagamento único)
-  if (data.plan === "credits") {
-    const priceId = await ensureValidCreditPrice(stripe);
-    const successUrl = baseUrl
-      ? `${baseUrl}/premium?success=1&plan=credits&session_id={CHECKOUT_SESSION_ID}`
-      : `https://sarscan.app/premium?success=1&plan=credits&session_id={CHECKOUT_SESSION_ID}`;
-    const cancelUrl = baseUrl
-      ? `${baseUrl}/premium?canceled=1`
-      : `https://sarscan.app/premium?canceled=1`;
-
-    console.log(
-      "[Stripe] Criando sessão de checkout para Créditos. Price:",
-      priceId,
-      "Customer:",
-      customerId,
+  const pack = packById(data.plan);
+  if (!pack) throw new Error("Pack inválido.");
+  await assertCanBuyPack(user.id, pack.id);
+  const { stripe, publishableKey } = await getStripe(true);
+  if (!publishableKey) {
+    throw new Error(
+      "Stripe incorporada bloqueada: falta stripe_publishable_key na BD privada Supabase. Sem ela o Payment Element não arranca no navegador.",
     );
-
-    const session = await stripe.checkout.sessions.create({
-      mode: "payment",
-      customer: customerId,
-      line_items: [{ price: priceId, quantity: 1 }],
-      billing_address_collection: "auto",
-      success_url: successUrl,
-      cancel_url: cancelUrl,
-      metadata: { user_id: user.id, plan: "credits", scans: "50" },
-    });
-
-    console.log("[Stripe] Sessão de Créditos criada:", session.id, "URL:", session.url);
-    return { url: session.url };
   }
-
-  // Checkout para assinaturas recorrentes
-  const priceId = await ensureValidProductAndPrice(stripe, data.plan);
-
-  console.log(
-    "[Stripe] Creating checkout session. User:",
-    user.id,
-    "Plan:",
-    data.plan,
-    "Price:",
-    priceId,
-    "Trial:",
-    data.trial,
-    "BaseUrl:",
-    baseUrl,
-  );
-  const planDef = PLANS_DEF.find((p) => p.id === data.plan);
-
-  const subscriptionData: any = {
-    metadata: { user_id: user.id, plan: data.plan, is_trial: data.trial ? "true" : "false" },
-  };
-
-  if (data.trial && (planDef?.trial_days ?? 7) > 0) {
-    subscriptionData.trial_period_days = planDef?.trial_days ?? 7;
-  }
-
-  const successUrl = baseUrl
-    ? `${baseUrl}/premium?success=1&plan=${data.plan}${data.trial ? "&trial=1" : ""}&session_id={CHECKOUT_SESSION_ID}`
-    : `https://sarscan.app/premium?success=1&plan=${data.plan}${data.trial ? "&trial=1" : ""}&session_id={CHECKOUT_SESSION_ID}`;
-  const cancelUrl = baseUrl
-    ? `${baseUrl}/premium?canceled=1`
-    : `https://sarscan.app/premium?canceled=1`;
-
-  const sessionOptions: any = {
-    mode: "subscription",
+  const customerId = await ensureCustomer(stripe, user);
+  const intent = await stripe.paymentIntents.create({
+    amount: pack.amount,
+    currency: "eur",
     customer: customerId,
-    line_items: [{ price: priceId, quantity: 1 }],
-    subscription_data: subscriptionData,
-    billing_address_collection: "auto",
-    success_url: successUrl,
-    cancel_url: cancelUrl,
-    metadata: { user_id: user.id, plan: data.plan, is_trial: data.trial ? "true" : "false" },
-    client_reference_id: user.id,
-  };
-
-  try {
-    console.log("[Stripe] Requesting session creation with dynamic payment methods...");
-    const session = await stripe.checkout.sessions.create(sessionOptions);
-    console.log("[Stripe] Session created successfully:", session.id);
-    return { url: session.url };
-  } catch (stripeErr: any) {
-    console.warn(
-      "[Stripe] Primary session creation attempt failed:",
-      stripeErr.message,
-      "- Retrying with fallback payment methods (card)...",
-    );
-    try {
-      const fallbackSession = await stripe.checkout.sessions.create({
-        ...sessionOptions,
-        payment_method_types: ["card"],
-      });
-      console.log("[Stripe] Fallback session created successfully:", fallbackSession.id);
-      return { url: fallbackSession.url };
-    } catch (retryErr: any) {
-      console.error("[Stripe] Critical failure creating session:", retryErr);
-      if (retryErr.raw) {
-        console.error("[Stripe] Raw error details:", JSON.stringify(retryErr.raw, null, 2));
-      }
-      throw new Error(retryErr.message || "Erro na Stripe ao criar sessão");
-    }
-  }
-}
-
-async function authUser(token: string): Promise<{ id: string; email?: string }> {
-  // Só validação oficial do Supabase Auth (verifica a assinatura do JWT).
-  // Sem fallback a descodificar o payload: um token forjado com o sub de
-  // outro utilizador era aceite.
-  return authenticateToken(token);
-}
-
-export const getPlanScans = (planId: string): number => {
-  const p = PLANS_DEF.find((item) => item.id === planId);
-  if (p) return p.scans;
-  if (planId === "credits") return 50;
-  if (planId === "weekly") return 30;
-  if (planId === "monthly") return 150;
-  if (planId === "yearly") return 1200;
-  return 30;
-};
-
-export async function verifyStripeSessionInternal(token: string | undefined, sessionId: string) {
-  if (!sessionId || typeof sessionId !== "string") {
-    throw new Error("Missing sessionId");
-  }
-
-  const { stripe } = await getStripe(true);
-  console.log(`[Stripe Verify] Consultando sessão Stripe ${sessionId}...`);
-
-  const session = await stripe.checkout.sessions.retrieve(sessionId, {
-    expand: ["subscription", "customer"],
+    automatic_payment_methods: { enabled: true },
+    ...(data.savePaymentMethod ? { setup_future_usage: "off_session" as const } : {}),
+    metadata: {
+      user_id: user.id,
+      pack: pack.id,
+      plan: pack.id,
+      scans: String(pack.scans),
+      lifetime: pack.id === "credits" ? "false" : "true",
+    },
+    description: `sar.scan ${pack.label}`,
   });
+  await createPendingPackPurchase({
+    userId: user.id,
+    gateway: "stripe",
+    packId: pack.id,
+    externalRef: intent.id,
+    amountCents: pack.amount,
+    currency: "eur",
+  });
+  return {
+    clientSecret: intent.client_secret,
+    paymentIntentId: intent.id,
+    publishableKey,
+    customerSessionClientSecret: await customerSessionSecret(
+      stripe,
+      customerId,
+      Boolean(data.savePaymentMethod),
+    ),
+    pack: pack.id,
+    amount: pack.amount,
+    scans: pack.scans,
+  };
+}
 
-  if (!session) {
-    throw new Error("Sessão Stripe não encontrada no Stripe");
+export async function verifyStripePaymentIntentInternal(
+  token: string,
+  paymentIntentId: string,
+) {
+  const user = await authUser(token);
+  const { stripe } = await getStripe(true);
+  const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+  if (intent.metadata?.user_id !== user.id) {
+    throw new Error("Unauthorized: pagamento não pertence a este utilizador.");
   }
-
-  // Exige utilizador autenticado e a sessão Stripe tem de ser dele.
-  // Sem isto, quem soubesse um session_id podia ativar premium noutra conta.
-  const auth = await authUser(token ?? "");
-  const sessionUserId = session.metadata?.user_id || session.client_reference_id;
-  if (sessionUserId && sessionUserId !== auth.id) {
-    throw new Error("Unauthorized: Stripe session does not belong to this user.");
+  const pack = packById(intent.metadata?.pack || intent.metadata?.plan);
+  if (!pack) throw new Error("Pack do pagamento inválido.");
+  if (intent.amount !== pack.amount || intent.currency !== "eur") {
+    throw new Error("Valor do pagamento não corresponde ao pack.");
   }
-  const targetUserId = auth.id;
-
-  const subObj = session.subscription as any;
-  let planId = session.metadata?.plan as PlanId;
-  if (!planId) {
-    if (session.mode === "payment") {
-      planId = "credits" as any;
-    } else if (subObj) {
-      const interval = subObj.items?.data?.[0]?.plan?.interval || subObj.plan?.interval;
-      if (interval === "week") planId = "weekly";
-      else if (interval === "year") planId = "yearly";
-      else if (interval === "month") planId = "monthly";
-    }
+  if (intent.status !== "succeeded") {
+    return { success: false, status: intent.status, pack: pack.id };
   }
-  if (!planId) planId = "monthly";
-
-  const isComplete = session.status === "complete" || session.payment_status === "paid";
-  const customerId =
-    typeof session.customer === "string" ? session.customer : (session.customer as any)?.id || null;
-
-  console.log(
-    `[Stripe Verify] Processando ativação para usuário ${targetUserId}, plano ${planId}, status da sessão: ${session.status}, payment_status: ${session.payment_status}`,
-  );
-
-  const { data: currentSub } = await (supabaseAdmin as any)
-    .from("subscriptions")
-    .select("*")
-    .eq("user_id", targetUserId)
-    .maybeSingle();
-
-  const currentCredits = (currentSub as any)?.scans_credits ?? 0;
-  const subId =
-    typeof session.subscription === "string" ? session.subscription : subObj?.id || null;
-
-  // Idempotência: caso já tenha sido processada para evitar duplicar créditos
-  const isAlreadyProcessed =
-    session.metadata?.processed === "true" ||
-    (Boolean(subId) && currentSub?.stripe_subscription_id === subId && currentSub?.plan === planId);
-
-  if (isAlreadyProcessed && currentSub) {
-    // Registo em Recompensas mesmo se a compra foi processada antes
-    // desta funcionalidade (idempotente por subscrição/sessão).
-    await recordPlanReward({
-      userId: targetUserId,
-      source: "stripe_plan",
-      sourceRef: subId || sessionId,
-      planId,
-      scans: getPlanScans(planId),
-    });
-    console.log(
-      `[Stripe Verify] Sessão ${sessionId} já processada para usuário ${targetUserId}. Retornando status existente.`,
-    );
-    return {
-      success: true,
-      plan: currentSub.plan || planId,
-      status: currentSub.status || "active",
-      credits: currentSub.scans_credits ?? getPlanScans(planId),
-      trial: currentSub.status === "trialing",
-    };
-  }
-
-  // Tenta marcar sessão como processada na Stripe em background
   try {
-    await stripe.checkout.sessions.update(sessionId, {
-      metadata: { ...session.metadata, processed: "true" },
+    const grant = await grantPackPurchase({
+      userId: user.id,
+      gateway: "stripe",
+      packId: pack.id,
+      externalRef: intent.id,
+      amountCents: intent.amount,
+      currency: intent.currency,
+      metadata: { source: "verify_payment_intent" },
     });
-  } catch (mErr) {
-    console.debug("[Stripe Verify] Nota: metadata update ignorado:", mErr);
+    return { success: true, status: intent.status, ...grant };
+  } catch (err: any) {
+    if (String(err?.message).includes("pack_not_higher")) {
+      // Pagou um nível que já não é maior (corrida entre gateways):
+      // reembolsa em vez de ficar com o dinheiro sem entregar.
+      await stripe.refunds.create({ payment_intent: intent.id }).catch(() => {});
+      throw new Error(
+        "Já tinhas um pack igual ou maior ativo. O pagamento foi reembolsado automaticamente.",
+      );
+    }
+    throw err;
   }
+}
 
-  if (planId === "credits") {
-    const addedCredits = 50;
-    const newTotal = currentCredits + addedCredits;
+/** Sessões Checkout antigas: só pagamento único concede; assinatura
+ * legada não credita scans novos (migração vitalícia já tratou o nível). */
+export async function verifyStripeSessionInternal(token: string, sessionId: string) {
+  const user = await authUser(token);
+  const { stripe } = await getStripe(true);
+  const session = await stripe.checkout.sessions.retrieve(sessionId);
+  const owner = session.metadata?.user_id || session.client_reference_id;
+  if (owner && owner !== user.id) throw new Error("Unauthorized: sessão de outro utilizador.");
+  const paymentIntentId =
+    typeof session.payment_intent === "string"
+      ? session.payment_intent
+      : (session.payment_intent as any)?.id;
+  if (session.mode === "payment" && paymentIntentId && session.payment_status === "paid") {
+    // Garante metadata de utilizador para a verificação do PaymentIntent.
+    const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    if (!intent.metadata?.user_id) {
+      await stripe.paymentIntents.update(paymentIntentId, {
+        metadata: {
+          ...intent.metadata,
+          user_id: user.id,
+          pack: session.metadata?.plan || "credits",
+          plan: session.metadata?.plan || "credits",
+        },
+      });
+    }
+    return verifyStripePaymentIntentInternal(token, paymentIntentId);
+  }
+  const { data: sub } = await (supabaseAdmin as any)
+    .from("subscriptions")
+    .select("plan, pack_tier, scans_credits, status")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  return {
+    success: true,
+    legacy: true,
+    plan: sub?.plan ?? null,
+    tier: sub?.pack_tier ?? 0,
+    credits: sub?.scans_credits ?? 0,
+    status: sub?.status ?? "free",
+  };
+}
 
-    console.log(
-      `[Stripe Verify] Adicionando ${addedCredits} scans para ${targetUserId}. Total: ${newTotal}`,
+function publicPaymentMethod(pm: Stripe.PaymentMethod, defaultId: string | null) {
+  return {
+    id: pm.id,
+    type: pm.type,
+    brand: pm.card?.brand ?? null,
+    last4: pm.card?.last4 ?? null,
+    expMonth: pm.card?.exp_month ?? null,
+    expYear: pm.card?.exp_year ?? null,
+    isDefault: pm.id === defaultId,
+  };
+}
+
+export async function listStripePaymentMethodsInternal(data: { token: string }) {
+  const user = await authUser(data.token);
+  const { stripe, publishableKey } = await getStripe(true);
+  const customerId = await ensureCustomer(stripe, user);
+  const customer = (await stripe.customers.retrieve(customerId)) as Stripe.Customer;
+  const defaultId =
+    typeof customer.invoice_settings?.default_payment_method === "string"
+      ? customer.invoice_settings.default_payment_method
+      : (customer.invoice_settings?.default_payment_method as any)?.id ?? null;
+  const methods = await stripe.customers.listPaymentMethods(customerId, { limit: 20 });
+  return {
+    publishableKey: publishableKey || null,
+    methods: methods.data.map((pm) => publicPaymentMethod(pm, defaultId)),
+  };
+}
+
+export async function createStripeSetupIntentInternal(data: { token: string }) {
+  const user = await authUser(data.token);
+  const { stripe, publishableKey } = await getStripe(true);
+  if (!publishableKey) {
+    throw new Error(
+      "Adicionar método bloqueado: falta stripe_publishable_key na BD privada Supabase.",
     );
+  }
+  const customerId = await ensureCustomer(stripe, user);
+  const intent = await stripe.setupIntents.create({
+    customer: customerId,
+    automatic_payment_methods: { enabled: true },
+    usage: "off_session",
+    metadata: { user_id: user.id },
+  });
+  return {
+    clientSecret: intent.client_secret,
+    publishableKey,
+    customerSessionClientSecret: await customerSessionSecret(stripe, customerId, true),
+  };
+}
 
-    if (currentSub) {
+async function ownedPaymentMethod(stripe: Stripe, customerId: string, pmId: string) {
+  const pm = await stripe.paymentMethods.retrieve(pmId);
+  const owner = typeof pm.customer === "string" ? pm.customer : (pm.customer as any)?.id;
+  if (owner !== customerId) throw new Error("Método de pagamento de outra conta.");
+  return pm;
+}
+
+export async function setDefaultStripePaymentMethodInternal(data: {
+  token: string;
+  paymentMethodId: string;
+}) {
+  const user = await authUser(data.token);
+  const { stripe } = await getStripe(true);
+  const customerId = await ensureCustomer(stripe, user);
+  await ownedPaymentMethod(stripe, customerId, data.paymentMethodId);
+  await stripe.customers.update(customerId, {
+    invoice_settings: { default_payment_method: data.paymentMethodId },
+  });
+  return listStripePaymentMethodsInternal(data);
+}
+
+export async function deleteStripePaymentMethodInternal(data: {
+  token: string;
+  paymentMethodId: string;
+}) {
+  const user = await authUser(data.token);
+  const { stripe } = await getStripe(true);
+  const customerId = await ensureCustomer(stripe, user);
+  await ownedPaymentMethod(stripe, customerId, data.paymentMethodId);
+  await stripe.paymentMethods.detach(data.paymentMethodId);
+  return listStripePaymentMethodsInternal(data);
+}
+
+/** Migração: cancela recorrências Stripe legadas sem tirar benefícios
+ * (o nível já ficou vitalício na BD). Nunca cobra outra vez. */
+export async function cancelLegacyStripeSubscriptions(userId: string): Promise<number> {
+  try {
+    const { stripe } = await getStripe(true);
+    const { data: sub } = await (supabaseAdmin as any)
+      .from("subscriptions")
+      .select("stripe_customer_id, stripe_subscription_id")
+      .eq("user_id", userId)
+      .maybeSingle();
+    const ids = new Set<string>();
+    if (sub?.stripe_subscription_id) ids.add(sub.stripe_subscription_id);
+    if (sub?.stripe_customer_id) {
+      const list = await stripe.subscriptions.list({
+        customer: sub.stripe_customer_id,
+        status: "all",
+        limit: 20,
+      });
+      for (const s of list.data) {
+        if (["active", "trialing", "past_due", "unpaid"].includes(s.status)) ids.add(s.id);
+      }
+    }
+    let cancelled = 0;
+    for (const id of ids) {
+      try {
+        await stripe.subscriptions.cancel(id);
+        cancelled += 1;
+      } catch {
+        /* já cancelada/inexistente nesta conta */
+      }
+    }
+    if (ids.size > 0) {
       await (supabaseAdmin as any)
         .from("subscriptions")
-        .update({
-          scans_credits: newTotal,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("user_id", targetUserId);
-    } else {
-      await (supabaseAdmin as any).from("subscriptions").insert({
-        user_id: targetUserId,
-        status: "free",
-        plan: "free",
-        scans_credits: newTotal,
-        ai_agent_enabled: false,
-        updated_at: new Date().toISOString(),
-      });
+        .update({ stripe_subscription_id: null, updated_at: new Date().toISOString() })
+        .eq("user_id", userId);
     }
-
-    await recordPlanReward({
-      userId: targetUserId,
-      source: "stripe_plan",
-      sourceRef: sessionId,
-      planId: "credits",
-      scans: addedCredits,
-    });
-
-    return {
-      success: true,
-      plan: "credits",
-      credits: newTotal,
-      message: "50 scans adicionados com sucesso!",
-    };
-  } else {
-    // Plano de assinatura (weekly, monthly, yearly)
-    const isTrial =
-      session.metadata?.is_trial === "true" ||
-      subObj?.status === "trialing" ||
-      (planId === "weekly" && !currentSub?.trial_end);
-
-    const subStatus = isTrial ? "trialing" : subObj?.status === "active" ? "active" : "active";
-    const planCredits = getPlanScans(planId);
-    const newTotal = currentCredits + planCredits;
-
-    const { periodEnd, bonusDaysAdded, existingDaysPreserved } =
-      await calculatePlanPeriodEndWithCampaignBonus(
-        targetUserId,
-        planId,
-        (currentSub as any)?.current_period_end,
-      );
-
-    const trialEnd = isTrial ? new Date(Date.now() + 7 * 86400000).toISOString() : null;
-
-    console.log(
-      `[Stripe Verify] Ativando ${planId} (${subStatus}) para ${targetUserId}. Novos créditos: ${newTotal}, Período até: ${periodEnd} (+${bonusDaysAdded} dias bónus campanha + ${existingDaysPreserved} dias prévios)`,
-    );
-
-    const updatePayload: Record<string, any> = {
-      user_id: targetUserId,
-      status: subStatus,
-      plan: planId,
-      scans_credits: newTotal,
-      ai_agent_enabled: true,
-      current_period_end: periodEnd,
-      updated_at: new Date().toISOString(),
-    };
-
-    if (trialEnd) {
-      updatePayload.trial_end = trialEnd;
-    }
-
-    const { error: upsertErr } = await (supabaseAdmin as any)
-      .from("subscriptions")
-      .upsert(updatePayload, { onConflict: "user_id" });
-
-    if (upsertErr) {
-      console.warn("[Stripe Verify] Upsert falhou, tentando update/insert fallback:", upsertErr);
-      const { error: updateDirectErr } = await (supabaseAdmin as any)
-        .from("subscriptions")
-        .update(updatePayload)
-        .eq("user_id", targetUserId);
-
-      if (updateDirectErr) {
-        const { error: insertDirectErr } = await (supabaseAdmin as any)
-          .from("subscriptions")
-          .insert(updatePayload);
-        if (insertDirectErr) {
-          console.error("[Stripe Verify] Erro ao gravar assinatura no Supabase:", insertDirectErr);
-          throw new Error(`Erro ao salvar no banco: ${insertDirectErr.message}`);
-        }
-      }
-    }
-
-    await recordPlanReward({
-      userId: targetUserId,
-      source: "stripe_plan",
-      sourceRef: subId || sessionId,
-      planId,
-      scans: planCredits,
-    });
-
-    return {
-      success: true,
-      plan: planId,
-      status: subStatus,
-      credits: newTotal,
-      trial: isTrial,
-    };
+    return cancelled;
+  } catch (err: any) {
+    console.warn("[Stripe] Cancelar recorrências legadas falhou:", err?.message);
+    return 0;
   }
 }

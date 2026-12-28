@@ -39,6 +39,10 @@ type Subscription = {
   trial_end: string | null;
   current_period_end: string | null;
   plan: "weekly" | "monthly" | "yearly" | null;
+  pack_id?: "weekly" | "monthly" | "yearly" | null;
+  pack_tier?: number;
+  pack_lifetime?: boolean;
+  stripe_customer_id?: string | null;
   scans_credits: number;
   ai_agent_enabled: boolean;
   campaign_applied?: boolean;
@@ -343,47 +347,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // 2. Verificar se o período de teste de 7 dias expirou
-      if (typedSub && typedSub.status === "trialing" && typedSub.trial_end) {
-        const trialExpired = new Date(typedSub.trial_end) < new Date();
-        if (trialExpired) {
-          console.log("[Auth] Teste grátis de 7 dias expirou. Migrando para status free...");
-          try {
-            typedSub = {
-              ...typedSub,
-              status: "free",
-              plan: null,
-              ai_agent_enabled: false,
-            };
-          } catch (err) {
-            console.error("[Auth] Erro ao expirar teste grátis:", err);
-          }
-        }
-      }
-
-      // 3. Verificar se assinatura ativa expirou
-      if (typedSub && typedSub.status === "active" && typedSub.current_period_end) {
-        const expired = new Date(typedSub.current_period_end) < new Date();
-        if (expired) {
-          if (!expiredUpdatesInProgress.has(uid)) {
-            expiredUpdatesInProgress.add(uid);
-            console.log("[Auth] Subscription has expired dynamically. Updating database state...");
-            try {
-              // Estado local apenas; o servidor revoga ao verificar elegibilidade.
-            } finally {
-              expiredUpdatesInProgress.delete(uid);
-            }
-          }
-          typedSub = {
-            ...typedSub,
-            status: "free",
-            plan: null,
-            ai_agent_enabled: false,
-            scans_credits: typedSub.scans_credits,
-          };
-        }
-      }
-
+      // Packs de nível são vitalícios: nenhuma data antiga de período
+      // ou teste derruba benefícios. Scans consomem, benefícios ficam.
       if (currentUidRef.current !== uid) return;
       setProfile(prof as Profile | null);
       // Com erro (ex.: 401) manter o estado conhecido em vez de o
@@ -872,12 +837,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const isPremiumBase =
     !!subscription &&
-    (subscription.status === "active" ||
-      (subscription.status === "trialing" &&
-        !!subscription.trial_end &&
-        new Date(subscription.trial_end) > new Date()) ||
-      (!!subscription.current_period_end &&
-        new Date(subscription.current_period_end) > new Date()));
+    ((subscription.pack_tier ?? 0) > 0 ||
+      subscription.pack_lifetime === true ||
+      subscription.plan === "weekly" ||
+      subscription.plan === "monthly" ||
+      subscription.plan === "yearly");
 
   // Admin always premium and unlimited
   const isPremium = isAdmin || isPremiumBase;
@@ -943,15 +907,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [profile, campaignSettings]);
 
   // AI Chat is gated for free users, UNLESS they are Admin, have an active Premium plan, or are in an active Campaign Free AI window
-  const hasPlan =
+  const hasPlan = Boolean(
     subscription &&
-    (subscription.status === "active" || subscription.status === "trialing") &&
-    (subscription.plan === "weekly" ||
-      subscription.plan === "monthly" ||
-      subscription.plan === "yearly" ||
-      subscription.plan === "semanal" ||
-      subscription.plan === "mensal" ||
-      subscription.plan === "anual");
+      ((subscription.pack_tier ?? 0) > 0 ||
+        subscription.pack_lifetime === true ||
+        subscription.plan === "weekly" ||
+        subscription.plan === "monthly" ||
+        subscription.plan === "yearly"),
+  );
 
   const canAccessAI = Boolean(isAdmin || hasPlan || isCampaignAiActive);
 

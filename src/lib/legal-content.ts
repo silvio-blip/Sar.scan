@@ -28,7 +28,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
   },
   {
     title: "5. Scans, planos e pagamentos",
-    text: "Scans são créditos internos de utilização da análise por IA, sem valor monetário, não convertíveis em dinheiro e não transferíveis entre contas, salvo as regras expressas de apostas/recompensas. Planos pagos, quando existirem, mostram preço, período e renovação antes da compra; o pagamento é processado por prestadores externos (ex.: Stripe/Google Play) e nunca guardamos dados completos de cartão. Reembolsos seguem a lei aplicável e as regras da loja onde compraste.",
+    text: "Scans são créditos internos de utilização da análise por IA, sem valor monetário, não convertíveis em dinheiro e não transferíveis entre contas, salvo as regras expressas de apostas/recompensas. Packs pagos são pagamento único: benefícios do pack de nível são vitalícios, sem renovação nem cobrança automática, e só podes comprar um nível maior que o atual; o Pack Avulso de scans pode ser comprado quantas vezes quiseres. o pagamento é processado por prestadores externos (ex.: Stripe/Google Play) e nunca guardamos dados completos de cartão. Reembolsos seguem a lei aplicável e as regras da loja onde compraste.",
   },
   {
     title: "6. Fragmentos por quilómetro",

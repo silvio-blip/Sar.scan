@@ -3,14 +3,20 @@ import { GoogleGenAI } from "@google/genai";
 import { loadEnv } from "./env-loader.server.js";
 import { invokeEdgeInternal, checkEligibility, deductScan } from "./edge-proxy.server.js";
 import {
-  createStripeCheckoutInternal,
+  createStripePaymentIntentInternal,
+  createStripeSetupIntentInternal,
+  deleteStripePaymentMethodInternal,
+  listStripePaymentMethodsInternal,
+  setDefaultStripePaymentMethodInternal,
   syncStripePlansInternal,
+  verifyStripePaymentIntentInternal,
   verifyStripeSessionInternal,
 } from "./stripe.server.js";
 import { handleStripeWebhook } from "./stripe.webhook.js";
 import {
   verifyGooglePlayPurchaseInternal,
   cancelSubscriptionInternal,
+  handlePlayRtdnInternal,
   syncSubscriptionStatusInternal,
   reactivateSubscriptionInternal,
 } from "./google-play.server.js";
@@ -869,34 +875,33 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     }
   });
 
-  // Stripe Checkout
-  app.post("/api/stripe/checkout", async (req, res) => {
-    try {
-      const authHeader = req.headers.authorization || "";
-      const headerToken = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : "";
-      const token = headerToken || req.body?.token || "";
-      const origin =
-        req.body?.origin ||
-        req.headers.origin ||
-        (req.headers.referer ? new URL(req.headers.referer as string).origin : "") ||
-        "";
-      const result = await createStripeCheckoutInternal({
-        ...req.body,
-        token,
-        origin: origin || undefined,
-      });
-      res.json(result);
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : "Erro desconhecido";
-      if (msg.startsWith("Unauthorized")) {
-        res.status(401).json({ error: msg });
-        return;
+  // Stripe packs incorporados no navegador (Payment Element, sem redirect)
+  const stripeRoute = (handler: (token: string, body: any) => Promise<any>) =>
+    async (req: any, res: any) => {
+      try {
+        const authHeader = req.headers.authorization || "";
+        const token = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : req.body?.token || "";
+        res.json(await handler(token, req.body || {}));
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : "Erro Stripe";
+        res.status(msg.startsWith("Unauthorized") ? 401 : 500).json({ error: msg });
       }
-      res.status(500).json({ error: msg });
-    }
-  });
+    };
 
-  // Stripe Verify Session
+  app.post("/api/stripe/payment-intent", stripeRoute((token, body) =>
+    createStripePaymentIntentInternal({ token, plan: body.plan, savePaymentMethod: Boolean(body.savePaymentMethod) })));
+  app.post("/api/stripe/verify-payment", stripeRoute((token, body) =>
+    verifyStripePaymentIntentInternal(token, body.paymentIntentId)));
+  app.post("/api/stripe/payment-methods", stripeRoute((token) =>
+    listStripePaymentMethodsInternal({ token })));
+  app.post("/api/stripe/setup-intent", stripeRoute((token) =>
+    createStripeSetupIntentInternal({ token })));
+  app.post("/api/stripe/payment-methods/default", stripeRoute((token, body) =>
+    setDefaultStripePaymentMethodInternal({ token, paymentMethodId: body.paymentMethodId })));
+  app.post("/api/stripe/payment-methods/delete", stripeRoute((token, body) =>
+    deleteStripePaymentMethodInternal({ token, paymentMethodId: body.paymentMethodId })));
+
+  // Stripe Verify Session legada (pagamento único antigo)
   app.post("/api/stripe/verify-session", async (req, res) => {
     try {
       const authHeader = req.headers.authorization || "";
@@ -925,6 +930,21 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     } catch (error: unknown) {
       console.error("[Play Billing Backend Error]", error);
       const msg = error instanceof Error ? error.message : "Erro desconhecido";
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // Google Play RTDN (Pub/Sub) — só com segredo partilhado na BD privada.
+  app.post("/api/play-billing/rtdn", async (req, res) => {
+    try {
+      const { getServerSecret } = await import("./server-secrets.server.js");
+      const secret = await getServerSecret("GOOGLE_PLAY_RTDN_SECRET");
+      if (!secret || req.headers["x-rtdn-secret"] !== secret) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+      res.json(await handlePlayRtdnInternal(req.body));
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : "RTDN erro";
       res.status(500).json({ error: msg });
     }
   });

@@ -156,8 +156,12 @@ function AdminPage() {
         user_id: uid,
         status: on ? "active" : "free",
         plan: on ? "monthly" : null,
+        pack_id: on ? "monthly" : null,
+        pack_tier: on ? 2 : 0,
+        pack_lifetime: on,
         ai_agent_enabled: on ? true : false,
-        current_period_end: on ? new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString() : null,
+        current_period_end: null,
+        trial_end: null,
       },
       { onConflict: "user_id" },
     );

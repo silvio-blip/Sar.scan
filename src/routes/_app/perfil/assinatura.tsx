@@ -1,39 +1,27 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useAuth } from "@/lib/auth-context";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  Check,
+  Crown,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Zap,
+} from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
+import { isNativeApp } from "@/lib/native-app";
+import { currentPackTier, PACKS } from "@/lib/packs";
+import {
+  restoreGooglePlayPurchases,
+  syncSubscriptionStatusOnBackend,
+} from "@/lib/google-play.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { GlassBadge } from "@/components/liquid-glass/glass-badge";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
-import {
-  ArrowLeft,
-  Crown,
-  Check,
-  AlertTriangle,
-  RefreshCw,
-  Sparkles,
-  ShieldCheck,
-  Zap,
-  Loader2,
-  XCircle,
-} from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { toast } from "@/lib/toast";
-import { useState, useEffect, useMemo } from "react";
-import {
-  isCapacitor,
-  useGooglePlayPrices,
-  cancelSubscriptionOnBackend,
-  reactivateSubscriptionOnBackend,
-  syncSubscriptionStatusOnBackend,
-  PLAY_PRODUCT_IDS,
-} from "@/lib/google-play.functions";
 import { useTranslation } from "@/lib/strings";
 
 export const Route = createFileRoute("/_app/perfil/assinatura")({
@@ -42,245 +30,61 @@ export const Route = createFileRoute("/_app/perfil/assinatura")({
 
 export function AssinaturaPage() {
   const { user, session, subscription, refresh } = useAuth();
-  const { t, lang } = useTranslation();
+  const { t } = useTranslation();
+  const native = isNativeApp();
+  const [syncing, setSyncing] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const tier = currentPackTier(subscription as any);
+  const pack = PACKS.find((p) => p.tier === tier && p.id !== "credits") ?? null;
+
   const { data: todayUsage } = useQuery({
     queryKey: ["scan_usage", user?.id],
     enabled: !!user,
     staleTime: 15_000,
     queryFn: async () => {
-      const todayStr = new Date().toISOString().split("T")[0];
+      const today = new Date().toISOString().split("T")[0];
       const { data } = await supabase
         .from("scan_usage")
         .select("count, bonus")
         .eq("user_id", user!.id)
-        .eq("data", todayStr)
+        .eq("data", today)
         .maybeSingle();
       return data ?? { count: 0, bonus: 0 };
     },
   });
-  const totalAvailableScans = (subscription?.scans_credits ?? 0) + (todayUsage?.bonus ?? 0);
-  const [cancelling, setCancelling] = useState(false);
-  const [reactivating, setReactivating] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [remoteCancelled, setRemoteCancelled] = useState(false);
-  const [showCancelDialog, setShowCancelDialog] = useState(false);
-  const { prices: playPrices } = useGooglePlayPrices();
+  const totalScans = (subscription?.scans_credits ?? 0) + (todayUsage?.bonus ?? 0);
 
-  // Sincroniza o status mais recente junto à Play Store / Stripe ao carregar a página
   useEffect(() => {
-    if (session?.access_token) {
-      setSyncing(true);
-      syncSubscriptionStatusOnBackend(session.access_token)
-        .then((res) => {
-          if (res?.data?.isCancelled) {
-            setRemoteCancelled(true);
-          }
-          return refresh();
-        })
-        .catch((err) => {
-          console.debug("[Assinatura] Falha silenciosa ao sincronizar:", err);
-        })
-        .finally(() => setSyncing(false));
-    }
-  }, [session?.access_token, refresh]);
+    if (!session?.access_token) return;
+    syncSubscriptionStatusOnBackend(session.access_token)
+      .then(() => refresh())
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.access_token]);
 
-  const hasActiveSub = useMemo(() => {
-    if (!subscription) return false;
-    const now = new Date();
-    if (subscription.status === "trialing") {
-      return Boolean(subscription.trial_end && new Date(subscription.trial_end) > now);
-    }
-    if (subscription.status === "active") {
-      if (subscription.current_period_end) {
-        return new Date(subscription.current_period_end) > now;
-      }
-      return true;
-    }
-    return false;
-  }, [subscription]);
-
-  const isTrial = subscription?.status === "trialing";
-  const rawPlan = subscription?.plan || null;
-  const planType = rawPlan ? rawPlan.replace("_cancelled", "") : null;
-  const isCancelled = Boolean(
-    remoteCancelled ||
-    (subscription as any)?.cancel_at_period_end ||
-    rawPlan?.includes("cancelled"),
-  );
-
-  // Uma assinatura ativa só é Stripe se tiver um ID recorrente real na Stripe (sub_...)
-  const hasActiveStripeSub = Boolean(
-    hasActiveSub &&
-    subscription?.stripe_subscription_id &&
-    typeof subscription.stripe_subscription_id === "string" &&
-    subscription.stripe_subscription_id.trim().startsWith("sub_"),
-  );
-
-  const isStripeSub = hasActiveStripeSub;
-
-  // Se tem plano ativo e NÃO é uma assinatura recorrente Stripe, trata-se de um Pacote Google Play (sem botão de cancelamento)
-  const isGooglePlaySub = Boolean(hasActiveSub && !hasActiveStripeSub);
-
-  // Informações amigáveis do plano
-  const planDetails = useMemo(() => {
-    if (!planType || subscription?.status === "free") {
-      return {
-        title: lang === "pt" ? "Plano Gratuito" : lang === "fr" ? "Forfait Gratuit" : "Free Plan",
-        description:
-          lang === "pt"
-            ? "Acesso diário a 3 scans nutricionais."
-            : lang === "fr"
-              ? "Accès quotidien à 3 scans nutritionnels."
-              : "Daily access to 3 nutrition scans.",
-        priceText: lang === "pt" ? "Grátis" : lang === "fr" ? "Gratuit" : "Free",
-        period: lang === "pt" ? "Sem custo" : lang === "fr" ? "Sans frais" : "No cost",
-        badge: lang === "pt" ? "Básico" : lang === "fr" ? "Basique" : "Basic",
-        color: "text-black/55",
-      };
-    }
-
-    const weeklyPrice =
-      (isCapacitor() &&
-        (playPrices["weekly"]?.formattedPrice ||
-          playPrices["semanal"]?.formattedPrice ||
-          playPrices[PLAY_PRODUCT_IDS.weekly]?.formattedPrice)) ||
-      "€4,99";
-
-    const yearlyPrice =
-      (isCapacitor() &&
-        (playPrices["yearly"]?.formattedPrice ||
-          playPrices["anual"]?.formattedPrice ||
-          playPrices[PLAY_PRODUCT_IDS.yearly]?.formattedPrice)) ||
-      "€99,99";
-
-    const monthlyPrice =
-      (isCapacitor() &&
-        (playPrices["monthly"]?.formattedPrice ||
-          playPrices["mensal"]?.formattedPrice ||
-          playPrices[PLAY_PRODUCT_IDS.monthly]?.formattedPrice ||
-          playPrices["sar_scan_assinatura"]?.formattedPrice)) ||
-      "€19,99";
-
-    if (planType === "weekly") {
-      return {
-        title: "Sar scan " + t("shop.weekly"),
-        description: t("shop.pWeekly1") + " + " + t("shop.pWeekly2"),
-        priceText: `${weeklyPrice}${t("shop.cycleWeekly")}`,
-        period: t("shop.weekly"),
-        badge: t("shop.weekly"),
-        color: "text-primary",
-      };
-    }
-
-    if (planType === "yearly") {
-      return {
-        title: "Sar scan " + t("shop.yearly"),
-        description: t("shop.pYearly1") + " + " + t("shop.pYearly2"),
-        priceText: `${yearlyPrice}${t("shop.cycleYearly")}`,
-        period: t("shop.yearly"),
-        badge: t("shop.popularBadge"),
-        color: "text-primary",
-      };
-    }
-
-    // Mensal padrão
-    return {
-      title: "Sar scan " + t("shop.monthly"),
-      description: t("shop.pMonthly1") + " + " + t("shop.pMonthly2"),
-      priceText: `${monthlyPrice}${t("shop.cycleMonthly")}`,
-      period: t("shop.monthly"),
-      badge: t("shop.monthly"),
-      color: "text-primary",
-    };
-  }, [planType, subscription?.status, playPrices, t, lang]);
-
-  // Formatação de datas
-  const periodEndFormatted = useMemo(() => {
-    const end = subscription?.current_period_end || subscription?.trial_end;
-    if (!end) return null;
-    try {
-      const locale = lang === "fr" ? "fr-FR" : lang === "en" ? "en-US" : "pt-BR";
-      return new Date(end).toLocaleDateString(locale, {
-        day: "2-digit",
-        month: "long",
-        year: "numeric",
-      });
-    } catch {
-      return null;
-    }
-  }, [subscription?.current_period_end, subscription?.trial_end, lang]);
-
-  // Função para cancelar assinatura
-  const handleCancelSubscription = async (immediate: boolean = false) => {
-    if (!session?.access_token) {
-      toast.error(t("common.error"));
-      return;
-    }
-
-    setCancelling(true);
-    try {
-      const res = await cancelSubscriptionOnBackend(session.access_token, immediate);
-      if (res.success) {
-        toast.success(res.message || t("common.success"));
-        setShowCancelDialog(false);
-        setRemoteCancelled(true);
-        await refresh();
-      } else {
-        toast.error(res.message || t("common.error"));
-      }
-    } catch (err: any) {
-      toast.error(err.message || t("common.error"));
-    } finally {
-      setCancelling(false);
-    }
-  };
-
-  // Função para reativar assinatura
-  const handleReactivateSubscription = async () => {
-    if (!session?.access_token) {
-      toast.error(t("common.error"));
-      return;
-    }
-
-    setReactivating(true);
-    try {
-      const res = await reactivateSubscriptionOnBackend(session.access_token);
-      if (res.success) {
-        toast.success(res.message || t("common.success"));
-        setRemoteCancelled(false);
-        await refresh();
-      } else {
-        toast.error(res.message || t("common.error"));
-      }
-    } catch (err: any) {
-      toast.error(err.message || t("common.error"));
-    } finally {
-      setReactivating(false);
-    }
-  };
-
-  // Função de ressincronização manual
-  const handleManualSync = async () => {
-    if (syncing || !session?.access_token) return;
+  const sync = async () => {
+    if (!session?.access_token || syncing) return;
     setSyncing(true);
     try {
-      const res = await syncSubscriptionStatusOnBackend(session.access_token);
+      await syncSubscriptionStatusOnBackend(session.access_token);
       await refresh();
-      if (res.success) {
-        toast.success(t("common.success"));
-      } else {
-        toast.info(t("common.active"));
-      }
-    } catch (err: any) {
-      toast.error(err.message || t("common.error"));
+      toast.success(t("common.success"));
     } finally {
       setSyncing(false);
     }
   };
 
+  const perks =
+    pack?.id === "yearly"
+      ? [t("shop.pYearly1"), t("shop.pYearly2"), t("shop.pYearly3"), t("shop.pYearly4"), t("shop.pYearly5")]
+      : pack?.id === "monthly"
+        ? [t("shop.pMonthly1"), t("shop.pMonthly2"), t("shop.pMonthly3"), t("shop.pMonthly4"), t("shop.pMonthly5")]
+        : pack?.id === "weekly"
+          ? [t("shop.pWeekly1"), t("shop.pWeekly2"), t("shop.pWeekly3"), t("shop.pWeekly4")]
+          : ["3 scans todos os dias", "Compra um pack para benefícios vitalícios"];
+
   return (
     <div className="space-y-7 pb-4 animate-in fade-in duration-[260ms]">
-      {/* Header */}
       <header className="space-y-4 pt-1">
         <div className="flex items-center justify-between gap-4">
           <GlassButton asChild aria-label={t("common.back")} className="text-neutral-900" style={{ width: 44, height: 44, padding: 0 }}>
@@ -288,242 +92,123 @@ export function AssinaturaPage() {
               <ArrowLeft className="size-5" />
             </Link>
           </GlassButton>
-          <GlassButton
-            size="sm"
-            onClick={handleManualSync}
-            disabled={syncing}
-            aria-label={t("common.loading")}
-            className="text-neutral-900"
-            style={{ height: 40 }}
-          >
-            {syncing ? (
-              <Loader2 className="size-3.5 animate-spin text-primary" />
-            ) : (
-              <RefreshCw className="size-3.5 text-primary" />
-            )}
+          <GlassButton size="sm" onClick={sync} disabled={syncing} className="text-neutral-900" style={{ height: 40 }}>
+            {syncing ? <Loader2 className="size-3.5 animate-spin text-primary" /> : <RefreshCw className="size-3.5 text-primary" />}
           </GlassButton>
         </div>
         <div className="space-y-1.5">
-          <h1 className="ios-large-title text-neutral-900">{t("subpages.subscriptions.title")}</h1>
-          <p className="text-sm text-black/55">{t("subpages.subscriptions.subtitle")}</p>
+          <h1 className="ios-large-title text-neutral-900">O meu pack</h1>
+          <p className="text-sm text-black/55">Benefícios vitalícios, sem assinatura nem renovação.</p>
         </div>
       </header>
 
-      {/* Card Principal de Assinatura */}
       <div className="glass-card overflow-hidden p-6 text-neutral-900">
         <div className="space-y-6">
-        <div className="flex items-start justify-between gap-4 relative z-10">
-          <div className="space-y-1">
-            {isTrial && (
-              <GlassBadge className="!w-[104px] bg-primary text-[11px] uppercase text-[#0e1600]">
-                {t("shop.freeTrialBadge")}
-              </GlassBadge>
-            )}
-            <h2 className="pt-1 text-[22px] font-bold tracking-tight text-neutral-900">{planDetails.title}</h2>
-          </div>
-
-          <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-primary/10 text-primary">
-            <Crown className="size-7" />
-          </div>
-        </div>
-
-        {/* Detalhes de Preço e Vigência */}
-        <div className="grid grid-cols-2 gap-3 border-t border-black/[0.06] pt-5">
-          <div className="space-y-1 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.04] p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
-              {t("shop.totalToday")}
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              {pack && (
+                <GlassBadge className="!w-[104px] bg-primary text-[11px] uppercase text-[#0e1600]">
+                  Vitalício
+                </GlassBadge>
+              )}
+              <h2 className="pt-1 text-[22px] font-bold tracking-tight">
+                {pack ? pack.label : "Sem pack de nível"}
+              </h2>
+              <p className="text-sm text-black/55">
+                {pack
+                  ? tier >= 3
+                    ? "Pack máximo ativo. Os packs abaixo estão desativados."
+                    : "Só podes subir para um pack maior."
+                  : "Mínimo de 3 scans todos os dias."}
+              </p>
             </div>
-            <div className="text-[15px] font-semibold text-neutral-900">{planDetails.priceText}</div>
+            <div className="flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-primary/10 text-primary">
+              <Crown className="size-7" />
+            </div>
           </div>
 
-          <div className="space-y-1 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.04] p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
-              {t("shop.subStatus")}
-            </div>
-            <div className="flex items-center gap-1.5 text-[15px] font-semibold">
-              {hasActiveSub ? (
-                isCancelled ? (
+          <div className="grid grid-cols-2 gap-3 border-t border-black/[0.06] pt-5">
+            <div className="space-y-1 rounded-[20px] bg-black/[0.04] p-4">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">Estado</div>
+              <div className="flex items-center gap-1.5 text-[15px] font-semibold">
+                {pack ? (
                   <span className="flex items-center gap-1 text-primary">
-                    <AlertTriangle className="size-4" /> {t("common.cancel")}
+                    <ShieldCheck className="size-4" /> Ativo para sempre
                   </span>
                 ) : (
-                  <span className="flex items-center gap-1 text-primary">
-                    <ShieldCheck className="size-4" /> {t("shop.statusActive")}
-                  </span>
-                )
-              ) : (
-                <span className="text-black/55">{planDetails.badge}</span>
-              )}
+                  <span className="text-black/55">Gratuito</span>
+                )}
+              </div>
+            </div>
+            <div className="space-y-1 rounded-[20px] bg-black/[0.04] p-4">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
+                {t("home.remainingScans")}
+              </div>
+              <div className="text-[15px] font-semibold">{totalScans} scans</div>
+            </div>
+            <div className="space-y-1 rounded-[20px] bg-black/[0.04] p-4">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">Renovação</div>
+              <div className="text-[15px] font-semibold">Nenhuma</div>
+            </div>
+            <div className="space-y-1 rounded-[20px] bg-black/[0.04] p-4">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">Validade</div>
+              <div className="text-[15px] font-semibold">{pack ? "Vitalícia" : "—"}</div>
             </div>
           </div>
-
-          <div className="space-y-1 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.04] p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
-              {t("home.remainingScans")}
-            </div>
-            <div className="text-[15px] font-semibold text-neutral-900">
-              {totalAvailableScans} scans
-            </div>
-          </div>
-
-          <div className="space-y-1 rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.04] p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-black/55">
-              {isTrial ? t("shop.freeTrialBadge") : t("shop.validUntil")}
-            </div>
-            <div className="text-[15px] font-semibold text-neutral-900">
-              {periodEndFormatted || t("shop.noExpiryCredits")}
-            </div>
-          </div>
-        </div>
-
-        {(isGooglePlaySub || isStripeSub) && (
-          <div className="flex items-center justify-between rounded-[20px] shadow-[0_6px_18px_rgba(0,0,0,0.06)] bg-black/[0.03] px-4 py-3.5 text-[13px]">
-            <span className="font-medium text-black/55">{t("shop.accountDetails")}</span>
-            <span className="flex items-center gap-1 font-semibold text-neutral-900">
-              {isGooglePlaySub ? "Google Play Billing" : "Stripe / Card"}
-            </span>
-          </div>
-        )}
         </div>
       </div>
 
-      {/* Benefícios Inclusos */}
       <div className="glass-card p-6 text-neutral-900">
-        <div className="space-y-5">
-        <h3 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55 flex items-center gap-2">
+        <h3 className="mb-5 flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.02em] text-black/55">
           <Sparkles className="size-4 text-primary" /> {t("shop.planPerksTitle")}
         </h3>
-
         <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Check className="size-3.5" strokeWidth={3} />
+          {perks.map((perk) => (
+            <div key={perk} className="flex items-center gap-3">
+              <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <Check className="size-3.5" strokeWidth={3} />
+              </div>
+              <div className="text-sm font-medium">{perk}</div>
             </div>
-            <div className="text-sm font-medium text-neutral-900">{t("shop.why1Desc")}</div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Check className="size-3.5" strokeWidth={3} />
-            </div>
-            <div className="text-sm font-medium text-neutral-900">
-              {subscription?.plan === "yearly" || subscription?.plan === "annual"
-                ? t("shop.pYearly2")
-                : subscription?.plan === "monthly"
-                  ? t("shop.pMonthly2")
-                  : t("shop.pWeekly2")}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Check className="size-3.5" strokeWidth={3} />
-            </div>
-            <div className="text-sm font-medium text-neutral-900">
-              {t("shop.pMonthly3")} · {t("shop.pMonthly4")}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Check className="size-3.5" strokeWidth={3} />
-            </div>
-            <div className="text-sm font-medium text-neutral-900">{t("shop.why4Desc")}</div>
-          </div>
-        </div>
+          ))}
         </div>
       </div>
 
-      {/* Ações de Gestão */}
       <div className="space-y-3">
-        <GlassButton
-          asChild
-          material="tinted"
-          size="lg"
-          className="w-full bg-primary text-[15px] text-primary-foreground"
-          style={{ height: 54 }}
-        >
+        <GlassButton asChild material="tinted" size="lg" className="w-full bg-primary text-[15px] text-primary-foreground" style={{ height: 54 }}>
           <Link to="/premium">
             <Zap className="size-[18px]" />
-            {hasActiveSub ? t("shop.upgradePlan") : t("shop.subscribeNow")}
+            {tier >= 3 ? "Comprar Pack Avulso de Scans" : pack ? t("shop.upgradePlan") : t("shop.subscribeNow")}
           </Link>
         </GlassButton>
-
-
-        {/* Botão de Cancelamento ou Reativação apenas para assinaturas Stripe recorrentes */}
-        {isStripeSub &&
-          hasActiveSub &&
-          (isCancelled ? (
-            <GlassButton
-              size="lg"
-              onClick={handleReactivateSubscription}
-              disabled={reactivating}
-              className="w-full text-[15px] text-primary"
-              style={{ height: 54 }}
-            >
-              {reactivating ? (
-                <Loader2 className="size-4 animate-spin text-primary" />
-              ) : (
-                <RefreshCw className="size-4 text-primary" />
-              )}
-              {t("shop.subscribeNow")}
-            </GlassButton>
-          ) : (
-            <GlassButton
-              size="lg"
-              onClick={() => setShowCancelDialog(true)}
-              className="w-full text-[15px] text-destructive"
-              style={{ height: 54 }}
-            >
-              <XCircle className="size-[18px]" /> {t("common.cancel")}
-            </GlassButton>
-          ))}
+        {native && (
+          <GlassButton
+            size="lg"
+            disabled={restoring}
+            onClick={async () => {
+              if (!session?.access_token) return;
+              setRestoring(true);
+              try {
+                const result = await restoreGooglePlayPurchases(session.access_token);
+                await refresh();
+                if (result.success) toast.success(result.message);
+                else toast.error(result.message);
+              } finally {
+                setRestoring(false);
+              }
+            }}
+            className="w-full text-[15px] text-neutral-900"
+            style={{ height: 54 }}
+          >
+            {restoring ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+            Restaurar compras Google Play
+          </GlassButton>
+        )}
+        <p className="px-2 text-center text-xs leading-relaxed text-black/45">
+          Não há assinatura para cancelar nem cobrança automática. Quando os scans acabarem,
+          compra o Pack Avulso quantas vezes quiseres.
+        </p>
       </div>
-
-      {/* Diálogo de Confirmação de Cancelamento */}
-      <Dialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
-        <DialogContent variant="info" className="w-[calc(100vw-2.5rem)] max-w-[400px] rounded-[28px] p-6 text-neutral-900 shadow-2xl sm:rounded-[28px]">
-          <DialogHeader className="space-y-3">
-            <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-              <AlertTriangle className="size-7" />
-            </div>
-            <DialogTitle className="text-center text-[20px] font-bold tracking-tight text-neutral-900">
-              {t("common.cancel")}
-            </DialogTitle>
-            <DialogDescription className="text-center text-sm leading-relaxed text-black/55">
-              {t("shop.trialCancelNote")} ({periodEndFormatted || ""}).
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogFooter className="flex flex-col gap-2.5 pt-2 sm:flex-col sm:space-x-0">
-            <GlassButton
-              material="tinted"
-              size="lg"
-              disabled={cancelling}
-              className="w-full bg-destructive text-[15px] text-white"
-              style={{ height: 52 }}
-              onClick={() => handleCancelSubscription(false)}
-            >
-              {cancelling ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Check className="size-[18px]" />
-              )}
-              {t("common.confirm")}
-            </GlassButton>
-
-            <GlassButton
-              size="lg"
-              disabled={cancelling}
-              className="w-full text-[15px] text-neutral-900"
-              style={{ height: 52 }}
-              onClick={() => setShowCancelDialog(false)}
-            >
-              {t("shop.maybeLater")}
-            </GlassButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

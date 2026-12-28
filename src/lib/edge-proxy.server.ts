@@ -554,7 +554,7 @@ export async function getUserStatus(userId: string, accessToken?: string) {
   const [{ data: sub }, { data: roles }, { data: profile }] = await Promise.all([
     (admin as any)
       .from("subscriptions")
-      .select("status, scans_credits, ai_agent_enabled, current_period_end, plan")
+      .select("status, scans_credits, ai_agent_enabled, current_period_end, plan, pack_id, pack_tier, pack_lifetime")
       .eq("user_id", userId)
       .maybeSingle(),
     (admin as any).from("user_roles").select("role").eq("user_id", userId),
@@ -564,28 +564,9 @@ export async function getUserStatus(userId: string, accessToken?: string) {
   const isAdmin =
     roles?.some((r: any) => r.role === "admin") || profile?.email === "silviok5000@gmail.com";
 
+  // Packs de nível são vitalícios: nenhuma data antiga expira
+  // benefícios. Scans consomem; o nível fica para sempre.
   let finalSub = sub;
-
-  if (finalSub && finalSub.status === "active" && finalSub.current_period_end) {
-    const expired = new Date(finalSub.current_period_end) < new Date();
-    if (expired) {
-      console.log(
-        `[Backend Status] User ${userId} subscription expired dynamically at ${finalSub.current_period_end}. Revoking status to free.`,
-      );
-      await (admin as any)
-        .from("subscriptions")
-        .update({ status: "free", plan: null, ai_agent_enabled: false })
-        .eq("user_id", userId);
-
-      finalSub = {
-        ...finalSub,
-        status: "free",
-        plan: null,
-        ai_agent_enabled: false,
-        scans_credits: finalSub.scans_credits,
-      };
-    }
-  }
 
   // Sem subscription (trigger falhou): nasce free com os 3
   // obrigatórios. Campanha soma o bónus por cima no seu endpoint.
@@ -639,7 +620,7 @@ export async function checkEligibility(userId: string, accessToken?: string) {
   }
 
   throw new Error(
-    "Seus créditos de scans acabaram! Adquira mais créditos ou assine um plano premium para continuar.",
+    "Os teus scans acabaram! Compra o Pack Avulso ou sobe de pack para continuar.",
   );
 }
 

@@ -1,34 +1,48 @@
-import { type PlanId } from "./stripe.server";
+import { type PackId } from "./packs";
 import { getApiUrl } from "./utils";
 
-/** Sincroniza planos com Stripe. Apenas admin. */
-export const syncStripePlans = async (data: { token: string }) => {
-  const res = await fetch(getApiUrl("/api/stripe/sync"), {
+async function post(path: string, token: string, body: Record<string, unknown> = {}) {
+  const res = await fetch(getApiUrl(path), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: "Erro desconhecido" }));
-    throw new Error(err.error || "Erro ao sincronizar planos");
-  }
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Erro Stripe.");
+  return data;
+}
+
+export const syncStripePlans = (data: { token: string }) => post("/api/stripe/sync", data.token);
+
+export const createStripePaymentIntent = (data: {
+  token: string;
+  plan: PackId;
+  savePaymentMethod: boolean;
+}) => post("/api/stripe/payment-intent", data.token, data);
+
+export const verifyStripePaymentIntent = (data: { token: string; paymentIntentId: string }) =>
+  post("/api/stripe/verify-payment", data.token, data);
+
+export type StripeSavedMethod = {
+  id: string;
+  type: string;
+  brand: string | null;
+  last4: string | null;
+  expMonth: number | null;
+  expYear: number | null;
+  isDefault: boolean;
 };
 
-/** Cria a Checkout Session do Stripe pra um plano e devolve a URL. */
-export const createStripeCheckout = async (data: {
-  token: string;
-  plan: PlanId;
-  trial?: boolean;
-}) => {
-  const res = await fetch(getApiUrl("/api/stripe/checkout"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...data, origin: window.location.origin }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: "Erro desconhecido" }));
-    throw new Error(err.error || "Erro ao criar checkout");
-  }
-  return res.json();
-};
+export const listStripePaymentMethods = (token: string) =>
+  post("/api/stripe/payment-methods", token) as Promise<{
+    publishableKey: string | null;
+    methods: StripeSavedMethod[];
+  }>;
+
+export const createStripeSetupIntent = (token: string) => post("/api/stripe/setup-intent", token);
+
+export const setDefaultStripePaymentMethod = (token: string, paymentMethodId: string) =>
+  post("/api/stripe/payment-methods/default", token, { paymentMethodId });
+
+export const deleteStripePaymentMethod = (token: string, paymentMethodId: string) =>
+  post("/api/stripe/payment-methods/delete", token, { paymentMethodId });
