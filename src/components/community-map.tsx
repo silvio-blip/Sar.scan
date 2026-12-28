@@ -968,6 +968,7 @@ export function CommunityMap(props: CommunityMapProps) {
       return;
     }
     let last: { lat: number; lng: number } | null = null;
+    let stable: { lat: number; lng: number } | null = null;
     let lastTs = 0;
     navigator.geolocation.getCurrentPosition(
       (p) => {
@@ -986,7 +987,7 @@ export function CommunityMap(props: CommunityMapProps) {
         if (!compassRef.current) {
           if (p.coords.heading != null && Number.isFinite(p.coords.heading) && (p.coords.speed ?? 0) > 0.6) {
             targetHeadingRef.current = p.coords.heading;
-          } else if (last && haversineM(last, next) > 6) {
+          } else if (last && haversineM(last, next) > 12) {
             targetHeadingRef.current = bearingDeg(last, next);
           }
         }
@@ -1007,20 +1008,43 @@ export function CommunityMap(props: CommunityMapProps) {
             pausedSinceRef.current = null;
           }
         }
-        // Rastro tempo real conforme anda durante a atividade (a correr
-        // ou a andar, mesmo em estado parado): ignora GPS impreciso/saltos
-        // e segmentos em velocidade anormal (contagem pausada).
-        if (last && stateRef.current.activity && (p.coords.accuracy ?? 0) <= 40 && !abnormal) {
-          const d = segD;
-          if (d >= 2 && d < 120) {
-            setRouteM((m) => m + d);
-            setRoute((r) => [...r.slice(-800), { lat: next.lat, lng: next.lng }]);
+        // Posição própria EXATA e estável (Zerox): sem offset aproximado
+        // no meu avatar. Parado, o GPS vagueia dentro da precisão — esses
+        // saltos são ignorados (deadband) e o boneco fica onde estou.
+        // A andar, suaviza em direção à leitura real sem vaguear.
+        const accuracy = p.coords.accuracy ?? 20;
+        if (!stable) {
+          stable = { lat: next.lat, lng: next.lng };
+        } else if (accuracy <= 60) {
+          const moveM = haversineM(stable, next);
+          const deadband = Math.max(4, Math.min(accuracy * 0.6, 15));
+          const moving = speedMps >= 0.8;
+          if (moveM >= deadband || (moving && moveM >= 3)) {
+            const alpha = moveM > 30 ? 1 : accuracy <= 10 ? 0.65 : accuracy <= 25 ? 0.45 : 0.3;
+            stable = {
+              lat: stable.lat + (next.lat - stable.lat) * alpha,
+              lng: stable.lng + (next.lng - stable.lng) * alpha,
+            };
           }
         }
+        const filtered = { lat: stable.lat, lng: stable.lng, speed: next.speed };
+        // Rastro só a andar de verdade durante atividade/destino: parado
+        // não soma metros nem desenha vagueio do GPS.
+        if (last && stateRef.current.activity && accuracy <= 40 && !abnormal && speedMps >= 0.5) {
+          const d = haversineM(last, filtered);
+          if (d >= 5 && d < 120) {
+            setRouteM((m) => m + d);
+            setRoute((r) => [...r.slice(-800), { lat: filtered.lat, lng: filtered.lng }]);
+            last = filtered;
+          }
+        } else if (!last) {
+          last = filtered;
+        }
         lastTs = Date.now();
-        last = next;
-        setPos(next);
-        props.onPosition?.({ lat: next.lat, lng: next.lng });
+        setPos((prev) =>
+          prev && prev.lat === filtered.lat && prev.lng === filtered.lng ? prev : filtered,
+        );
+        props.onPosition?.({ lat: filtered.lat, lng: filtered.lng });
       },
       (err) => {
         setGeoError(
@@ -1154,11 +1178,12 @@ export function CommunityMap(props: CommunityMapProps) {
     const trails = trailsRef.current;
     const authorized = new Set<string>();
     for (const person of people) {
-      if (!person.isFriend || person.approx) continue;
+      // Rastro só durante corrida ativa: parou/saiu = rastro desaparece.
+      if (!person.isFriend || person.approx || person.status !== "running") continue;
       authorized.add(person.id);
       const trail = trails.get(person.id) ?? [];
       const lastPoint = trail[trail.length - 1];
-      if (!lastPoint || haversineM(lastPoint, person) >= 5) {
+      if (!lastPoint || haversineM(lastPoint, person) >= 8) {
         trails.set(person.id, [...trail.slice(-400), { lat: person.lat, lng: person.lng }]);
       }
     }
@@ -1289,6 +1314,13 @@ export function CommunityMap(props: CommunityMapProps) {
   const clearPlanned = () => {
     setPlanned(null);
     setNavigating(false);
+    // Destino terminou/cancelado: rastro desaparece, mapa limpo.
+    setRoute([]);
+    setRouteM(0);
+    trailsRef.current.clear();
+    const map = mapRef.current;
+    (map?.getSource("sar-route-me") as GeoJSONSource | undefined)?.setData(lineCollection([]));
+    (map?.getSource("sar-trails-other") as GeoJSONSource | undefined)?.setData(lineCollection([]));
     setPickingDest(false);
     destMarkerRef.current?.remove();
     destMarkerRef.current = null;
@@ -1432,6 +1464,14 @@ export function CommunityMap(props: CommunityMapProps) {
   const stopActivity = () => {
     setActivity(false);
     setStartedAt(null);
+    // Parou: TODOS os rastros desaparecem, mapa limpo. Nova corrida
+    // começa rastro novo do zero, nunca o anterior.
+    setRoute([]);
+    setRouteM(0);
+    trailsRef.current.clear();
+    const map = mapRef.current;
+    (map?.getSource("sar-route-me") as GeoJSONSource | undefined)?.setData(lineCollection([]));
+    (map?.getSource("sar-trails-other") as GeoJSONSource | undefined)?.setData(lineCollection([]));
     void stopPresence(myId).catch(() => publish(true)); // sai do mapa na hora
     toast.success(t("community.mapStopConfirm"));
   };
@@ -1440,6 +1480,9 @@ export function CommunityMap(props: CommunityMapProps) {
     setActivity(true);
     setRunning(true);
     setStartedAt(Date.now());
+    setRoute(pos ? [{ lat: pos.lat, lng: pos.lng }] : []);
+    setRouteM(0);
+    trailsRef.current.clear();
     setFollow(true);
   };
   const togglePitch = () => {
