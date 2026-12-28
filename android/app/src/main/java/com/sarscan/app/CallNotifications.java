@@ -87,11 +87,28 @@ public class CallNotifications {
         int size = Math.min(bmp.getWidth(), bmp.getHeight());
         Bitmap sq = Bitmap.createBitmap(bmp, (bmp.getWidth()-size)/2, (bmp.getHeight()-size)/2, size, size);
         Bitmap scaled = Bitmap.createScaledBitmap(sq, 256, 256, true);
-        AVATAR_CACHE.put(url, scaled);
-        return scaled;
+        // Bordas um pouco arredondadas (Zerox): foto de perfil nunca
+        // quadrada na chamada/mensagem/push — raio ~18% consistente.
+        Bitmap rounded = roundedCorners(scaled, 46f);
+        AVATAR_CACHE.put(url, rounded);
+        return rounded;
       }
     } catch (Throwable e) { return null; }
     finally { if (conn != null) conn.disconnect(); }
+  }
+
+  static Bitmap roundedCorners(Bitmap src, float radius) {
+    try {
+      Bitmap out = Bitmap.createBitmap(src.getWidth(), src.getHeight(), Bitmap.Config.ARGB_8888);
+      Canvas canvas = new Canvas(out);
+      Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+      RectF rect = new RectF(0, 0, src.getWidth(), src.getHeight());
+      Path path = new Path();
+      path.addRoundRect(rect, radius, radius, Path.Direction.CW);
+      canvas.clipPath(path);
+      canvas.drawBitmap(src, 0, 0, paint);
+      return out;
+    } catch (Throwable e) { return src; }
   }
 
   private static void fetchAvatarAsync(String url, Runnable onReady) {
@@ -304,6 +321,43 @@ public class CallNotifications {
       .setContentIntent(activity(c, 99980, open))
       .build();
     NotificationManagerCompat.from(c).notify(99980, n);
+  }
+  public static final int ID_WATER_ALARM = 99981;
+  public static final String CH_WATER_ALARM = "sar_water_alarm";
+  /** Alarme de água: full-screen intent acorda o ecrã bloqueado;
+   * som/vibração são da WaterAlarmActivity (loop até Parar/Adiar). */
+  public static void showWaterAlarm(Context c, String slot) {
+    if (Build.VERSION.SDK_INT >= 26) {
+      NotificationManager nm = c.getSystemService(NotificationManager.class);
+      NotificationChannel ch = new NotificationChannel(CH_WATER_ALARM,
+        "Alarme de água", NotificationManager.IMPORTANCE_HIGH);
+      ch.setDescription("Desperta o telemóvel à hora de beber água");
+      ch.setSound(null, null);
+      ch.enableVibration(false);
+      ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+      ch.setBypassDnd(true);
+      nm.createNotificationChannel(ch);
+    }
+    Intent open = new Intent(c, WaterAlarmActivity.class);
+    if (slot != null) open.putExtra("slot", slot);
+    int icon = c.getResources().getIdentifier("ic_stat_droplet", "drawable", c.getPackageName());
+    if (icon == 0) icon = android.R.drawable.ic_dialog_info;
+    Notification n = new NotificationCompat.Builder(c, CH_WATER_ALARM)
+      .setSmallIcon(icon)
+      .setColor(0xFFAEFF00)
+      .setContentTitle("Hora de beber água! 💧")
+      .setContentText("Toca para parar ou adiar o alarme.")
+      .setPriority(NotificationCompat.PRIORITY_MAX)
+      .setCategory(NotificationCompat.CATEGORY_ALARM)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setOngoing(true).setAutoCancel(false)
+      .setContentIntent(activity(c, ID_WATER_ALARM, open))
+      .setFullScreenIntent(activity(c, ID_WATER_ALARM + 1, open), true)
+      .build();
+    NotificationManagerCompat.from(c).notify(ID_WATER_ALARM, n);
+  }
+  public static void cancelWaterAlarm(Context c) {
+    NotificationManagerCompat.from(c).cancel(ID_WATER_ALARM);
   }
   public static void cancelIncoming(Context c) {
     CALL_GEN.incrementAndGet();

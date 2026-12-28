@@ -86,7 +86,12 @@ public class SarMessagingService extends MessagingService {
       // FCM é só rede de segurança, nunca duplicar.
       boolean local = getSharedPreferences("sar_water", Context.MODE_PRIVATE)
         .getBoolean("local_scheduled", false);
-      if (!local) CallNotifications.showWater(this, d.get("title"), d.get("body"));
+      if (!local) {
+        // Modo Alarme sem alarme local (ex.: reinstalou): FCM desperta
+        // como alarme em vez de push simples. Com local, nunca duplica.
+        if (WaterAlarms.alarmMode(this)) WaterAlarms.fire(this, null);
+        else CallNotifications.showWater(this, d.get("title"), d.get("body"));
+      }
       return;
     }
     super.onMessageReceived(msg);

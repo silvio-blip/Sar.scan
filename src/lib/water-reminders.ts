@@ -7,10 +7,13 @@
 // (setWaterLocalScheduled) e não duplica.
 import { isNativeApp } from "./native-app";
 
+export type WaterMode = "notification" | "alarm";
 export interface WaterConfig {
   active: boolean;
   times: string[];
   timezone: string;
+  /** notification = push; alarm = desperta o telemóvel (nativo). */
+  mode: WaterMode;
 }
 
 const DEFAULT_TIMES = ["08:00", "11:00", "14:00", "17:00", "20:00"];
@@ -33,6 +36,7 @@ export function localWaterConfig(): WaterConfig {
   } catch { /* fica o padrão */ }
   return {
     active: localStorage.getItem("water_reminder_active") === "true",
+    mode: localStorage.getItem("water_reminder_mode") === "alarm" ? "alarm" : "notification",
     times,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Lisbon",
   };
@@ -41,6 +45,7 @@ export function localWaterConfig(): WaterConfig {
 export function saveLocalWaterConfig(c: WaterConfig) {
   localStorage.setItem("water_reminder_active", c.active ? "true" : "false");
   localStorage.setItem("water_reminder_times", JSON.stringify(c.times));
+  localStorage.setItem("water_reminder_mode", c.mode);
 }
 
 /** Estado real: BD primeiro (interruptor/horários Europe/Lisbon do
@@ -49,15 +54,23 @@ export async function loadWaterConfig(userId: string): Promise<WaterConfig> {
   const local = localWaterConfig();
   try {
     const { supabase } = await import("@/integrations/supabase/client");
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("profiles")
-      .select("water_reminder_active, water_reminder_times, water_reminder_timezone")
+      .select("water_reminder_active, water_reminder_times, water_reminder_timezone, water_reminder_mode")
       .eq("id", userId)
       .maybeSingle();
+    if (error) { // BD ainda sem a coluna do modo: lê o resto, modo local
+      ({ data, error } = await supabase
+        .from("profiles")
+        .select("water_reminder_active, water_reminder_times, water_reminder_timezone")
+        .eq("id", userId)
+        .maybeSingle());
+    }
     if (error || !data) return local;
-    const row = data as { water_reminder_active?: boolean; water_reminder_times?: unknown; water_reminder_timezone?: string };
+    const row = data as { water_reminder_active?: boolean; water_reminder_times?: unknown; water_reminder_timezone?: string; water_reminder_mode?: string };
     const cfg: WaterConfig = {
       active: row.water_reminder_active === true,
+      mode: row.water_reminder_mode === "alarm" ? "alarm" : row.water_reminder_mode === "notification" ? "notification" : local.mode,
       times: validTimes(row.water_reminder_times).length ? validTimes(row.water_reminder_times) : local.times,
       timezone: row.water_reminder_timezone || local.timezone,
     };
@@ -73,7 +86,13 @@ export async function saveWaterConfig(userId: string | null | undefined, c: Wate
   if (!userId) return;
   try {
     const { supabase } = await import("@/integrations/supabase/client");
-    await supabase.from("profiles").update({
+    const { error } = await supabase.from("profiles").update({
+      water_reminder_active: c.active,
+      water_reminder_times: c.times,
+      water_reminder_timezone: c.timezone,
+      water_reminder_mode: c.mode,
+    } as never).eq("id", userId);
+    if (error) await supabase.from("profiles").update({
       water_reminder_active: c.active,
       water_reminder_times: c.times,
       water_reminder_timezone: c.timezone,
@@ -131,6 +150,24 @@ export async function syncWaterReminders(c: WaterConfig, opts?: { requestExact?:
     const pending = await LocalNotifications.getPending().catch(() => null);
     const ours = (pending?.notifications ?? []).filter((n) => n.id >= WATER_ID_BASE && n.id <= WATER_ID_MAX);
     if (ours.length) await LocalNotifications.cancel({ notifications: ours.map((n) => ({ id: n.id })) }).catch(() => {});
+    // Modo Alarme: alarmes nativos despertam o telemóvel; sem
+    // notificação local e FCM suprimido (local_scheduled) — nunca duplica.
+    try {
+      const { nativeCallPlugin } = await import("./native-call");
+      const plugin = nativeCallPlugin();
+      if (c.mode === "alarm" && c.active && c.times.length > 0) {
+        if (opts?.requestExact) {
+          await plugin?.ensureWaterAlarmPermissions?.({ request: true }).catch(() => undefined);
+          await plugin?.ensureFullScreenIntent?.().catch(() => undefined);
+        }
+        let perm = await LocalNotifications.checkPermissions();
+        if (perm.display !== "granted") perm = await LocalNotifications.requestPermissions();
+        const r = await plugin?.scheduleWaterAlarms?.({ active: true, times: c.times.join(","), mode: "alarm" });
+        await setNativeFlag(true, c.times);
+        return r?.scheduled !== false && perm.display === "granted";
+      }
+      await plugin?.scheduleWaterAlarms?.({ active: false, times: c.times.join(","), mode: c.mode }).catch(() => undefined);
+    } catch { /* APK antigo sem alarme: cai para notificação abaixo */ }
     if (!c.active || c.times.length === 0) {
       await setNativeFlag(false, []);
       return false;

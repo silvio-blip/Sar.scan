@@ -9,11 +9,13 @@ import {
   Check,
   Loader2,
   BellRing,
+  AlarmClock,
+  Bell,
   Smartphone,
   Info,
 } from "lucide-react";
 import { isNativeApp } from "@/lib/native-app";
-import { loadWaterConfig, saveWaterConfig, syncWaterReminders, localWaterConfig } from "@/lib/water-reminders";
+import { loadWaterConfig, saveWaterConfig, syncWaterReminders, localWaterConfig, type WaterMode } from "@/lib/water-reminders";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
@@ -30,6 +32,7 @@ interface WaterReminderSchedulerProps {
 export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) {
   const { t } = useTranslation();
   const [active, setActive] = useState(() => localWaterConfig().active);
+  const [mode, setMode] = useState<WaterMode>(() => localWaterConfig().mode);
   const [loadedReal, setLoadedReal] = useState(false);
 
   const [times, setTimes] = useState<string[]>(() => {
@@ -62,6 +65,7 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
     void loadWaterConfig(userId).then((cfg) => {
       if (cancelled) return;
       setActive(cfg.active);
+      setMode(cfg.mode);
       if (cfg.times.length) setTimes(cfg.times);
       setLoadedReal(true);
     });
@@ -72,10 +76,10 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
   // estado real, para não sobrescrever a BD com o arranque local).
   useEffect(() => {
     if (!loadedReal) return;
-    const cfg = { active, times, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Lisbon" };
+    const cfg = { active, times, mode, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Lisbon" };
     void saveWaterConfig(userId, cfg);
     void syncWaterReminders(cfg, { requestExact: active });
-  }, [active, times, userId, loadedReal]);
+  }, [active, times, mode, userId, loadedReal]);
 
   const handleAddTime = () => {
     if (times.includes(newTime)) {
@@ -119,6 +123,15 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
   };
 
   const handleTestNotification = async () => {
+    if (mode === "alarm" && isNativeApp()) {
+      try {
+        const { nativeCallPlugin } = await import("@/lib/native-call");
+        await nativeCallPlugin()?.ensureWaterAlarmPermissions?.({ request: true });
+        await nativeCallPlugin()?.testWaterAlarm?.();
+        toast.success("Alarme de teste a tocar — Parar ou Adiar no ecrã.");
+      } catch { toast.error("Alarme só na app instalada atualizada."); }
+      return;
+    }
     setIsTesting(true);
     toast.info("Enviando disparo de teste em 3 segundos...");
 
@@ -211,6 +224,33 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
             transition={{ duration: 0.3 }}
             className="overflow-hidden space-y-5"
           >
+            {/* Como avisar: push ou alarme que desperta (Zerox) */}
+            <div className="space-y-2.5">
+              <span className="section-label flex items-center gap-1.5">
+                <BellRing className="size-3.5 text-black/55" /> Como queres ser avisado?
+              </span>
+              <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Modo do lembrete de água">
+                {([
+                  { value: "notification" as WaterMode, icon: Bell, label: "Notificação", hint: "Push normal" },
+                  { value: "alarm" as WaterMode, icon: AlarmClock, label: "Alarme", hint: "Desperta o telemóvel" },
+                ]).map((o) => (
+                  <button key={o.value} type="button" role="radio" aria-checked={mode === o.value}
+                    onClick={() => setMode(o.value)}
+                    className={`pressable rounded-2xl border px-3 py-3 text-left transition-colors ${mode === o.value ? "border-[#7fb800] bg-[#aeff00]/25" : "border-black/[0.07] bg-black/[0.04]"}`}>
+                    <o.icon className="size-5 text-black" />
+                    <span className="mt-1.5 block text-sm font-semibold text-black">{o.label}</span>
+                    <span className="block text-xs text-black/55">{o.hint}</span>
+                  </button>
+                ))}
+              </div>
+              {mode === "alarm" && (
+                <p className="text-xs text-black/55">
+                  À hora certa o telemóvel acorda com som e vibração, mesmo bloqueado,
+                  até tocares Parar ou Adiar. Só na app instalada.
+                </p>
+              )}
+            </div>
+
             {/* Quick Presets */}
             <div className="space-y-2.5">
               <span className="section-label flex items-center gap-1.5">

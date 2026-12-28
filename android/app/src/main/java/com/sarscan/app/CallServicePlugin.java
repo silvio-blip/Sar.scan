@@ -200,6 +200,54 @@ public class CallServicePlugin extends Plugin {
       .apply();
     call.resolve();
   }
+  /** Modo água: "notification" (push local) ou "alarm" (desperta).
+   * Agenda/cancela alarmes nativos e guarda preferência p/ boot/FCM. */
+  @PluginMethod public void scheduleWaterAlarms(PluginCall call) {
+    Boolean active = call.getBoolean("active", false);
+    WaterAlarms.saveAndSchedule(getContext(), active != null && active,
+      call.getString("times", ""), call.getString("mode", "notification"));
+    JSObject ret = new JSObject();
+    ret.put("scheduled", active != null && active
+      && "alarm".equals(call.getString("mode", "notification")));
+    call.resolve(ret);
+  }
+  @PluginMethod public void testWaterAlarm(PluginCall call) {
+    WaterAlarms.fire(getContext(), "teste");
+    call.resolve();
+  }
+  /** Permissões do alarme: exact alarm (Android 12+) + full-screen
+   * (Android 14+). Abre definições só quando o utilizador escolhe
+   * Alarme (request=true); sem request só devolve estado. */
+  @PluginMethod public void ensureWaterAlarmPermissions(PluginCall call) {
+    boolean request = Boolean.TRUE.equals(call.getBoolean("request", false));
+    boolean exact = true, full = true;
+    try {
+      android.app.AlarmManager am = (android.app.AlarmManager)
+        getContext().getSystemService(Context.ALARM_SERVICE);
+      if (android.os.Build.VERSION.SDK_INT >= 31 && am != null)
+        exact = am.canScheduleExactAlarms();
+      if (!exact && request && getActivity() != null) {
+        Intent i = new Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+        i.setData(android.net.Uri.parse("package:" + getContext().getPackageName()));
+        getActivity().startActivity(i);
+      }
+    } catch (Throwable ignored) {}
+    try {
+      if (android.os.Build.VERSION.SDK_INT >= 34) {
+        android.app.NotificationManager nm = (android.app.NotificationManager)
+          getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        full = nm != null && nm.canUseFullScreenIntent();
+        if (!full && exact && request && getActivity() != null) {
+          Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT);
+          i.setData(android.net.Uri.parse("package:" + getContext().getPackageName()));
+          getActivity().startActivity(i);
+        }
+      }
+    } catch (Throwable ignored) {}
+    JSObject ret = new JSObject();
+    ret.put("exactAlarm", exact); ret.put("fullScreen", full);
+    call.resolve(ret);
+  }
   @PluginMethod public void setWaterWidget(PluginCall call) {
     Integer remaining = call.getInt("remainingMl", -1);
     Integer goal = call.getInt("goalMl", 0);
