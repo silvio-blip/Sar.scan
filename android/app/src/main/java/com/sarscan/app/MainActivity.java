@@ -3,6 +3,8 @@ package com.sarscan.app;
 import android.Manifest;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.app.KeyguardManager;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -119,6 +121,13 @@ public class MainActivity extends BridgeActivity {
         AppForeground.setVisible(true);
     }
 
+    @Override public void onPause() {
+        // Foreground = resumed. onStop chegava tarde (ecrã apagado/home
+        // com activity ainda "visível" suprimia push de mensagem/chamada).
+        AppForeground.setVisible(false);
+        super.onPause();
+    }
+
     @Override public void onStop() {
         AppForeground.setVisible(false);
         super.onStop();
@@ -147,11 +156,22 @@ public class MainActivity extends BridgeActivity {
                     setTurnScreenOn(true);
                 }
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                String fromId = intent.getStringExtra("fromId");
-                a.put("type", "openUrl");
-                a.put("url", fromId != null
-                    ? "/comunidade?seccao=mensagens&pessoa=" + fromId : "/comunidade?seccao=mensagens");
+                // Ecrã de chamada direto (JS), sem navegar/recarregar.
+                a.put("type", "incoming");
+                a.put("fromId", intent.getStringExtra("fromId"));
             } else if ("answer".equals(action)) {
+                // Atender por cima do bloqueio: mostrar já, pedir dispensa
+                // do keyguard (sem PIN continua por cima; com PIN o SO pede).
+                if (Build.VERSION.SDK_INT >= 27) {
+                    setShowWhenLocked(true);
+                    setTurnScreenOn(true);
+                }
+                try {
+                    KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                    if (km != null && Build.VERSION.SDK_INT >= 26) {
+                        km.requestDismissKeyguard(this, null);
+                    }
+                } catch (Throwable ignored) {}
                 CallForegroundService.stop(this);
                 CallNotifications.cancelIncoming(this);
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

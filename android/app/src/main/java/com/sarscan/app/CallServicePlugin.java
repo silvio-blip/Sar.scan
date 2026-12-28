@@ -132,6 +132,24 @@ public class CallServicePlugin extends Plugin {
       getContext(), Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED);
     call.resolve(ret);
   }
+  /** Android 14+: USE_FULL_SCREEN_INTENT deixou de ser automático.
+   * Sem concessão, chamada com ecrã bloqueado não abre Atender. */
+  @PluginMethod public void ensureFullScreenIntent(PluginCall call) {
+    boolean granted = true;
+    try {
+      if (android.os.Build.VERSION.SDK_INT >= 34) {
+        android.app.NotificationManager nm =
+          (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        granted = nm != null && nm.canUseFullScreenIntent();
+        if (!granted && getActivity() != null) {
+          Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT);
+          i.setData(android.net.Uri.parse("package:" + getContext().getPackageName()));
+          getActivity().startActivity(i);
+        }
+      }
+    } catch (Throwable ignored) {}
+    JSObject ret = new JSObject(); ret.put("granted", granted); call.resolve(ret);
+  }
   @PluginMethod public void start(PluginCall call) {
     boolean ringing = Boolean.TRUE.equals(call.getBoolean("ringing", false));
     if (!ringing) CallNotifications.cancelIncoming(getContext());

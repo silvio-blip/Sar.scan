@@ -1204,13 +1204,17 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const syncNative = () => {
       // A tocar/ligar com app aberta: sem serviço. Em curso: notificação
       // ongoing com controlos (transforma-se ao atender, mesmo na app).
-      if (inCall && (document.visibilityState !== "visible" || status.type === "connected")) {
+      if (inCall && (document.visibilityState !== "visible" || status.type === "connected" || (status.type === "ringing" && !incomingCallRef.current))) {
         void plugin?.start?.({ title: otherUser?.nome || "Chamada Sar Scan", fromId: otherUser?.id, ringing: status.type === "ringing", video: false, muted, avatar: otherUser?.avatar_url || "" }).catch(() => undefined);
       } else {
         void plugin?.stop?.().catch(() => undefined);
       }
     };
-    syncNative();
+    // NUNCA parar o serviço nativo no arranque em idle: com app fechada/
+    // ecrã bloqueado quem toca é o nativo e o JS ainda nem sabe da
+    // chamada (status idle) — parar aqui matava toque/notificação ao
+    // desbloquear/abrir, e o outro lado continuava a chamar.
+    if (inCall) syncNative();
     document.addEventListener("visibilitychange", syncNative);
     if (inCall) {
       void (navigator as Navigator & { wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> } })
@@ -1232,7 +1236,20 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // + ações enfileiradas com a app fechada ao abrir.
   useEffect(() => {
     const handle = (a: NativeAction) => {
-      if (a.type === "answer") {
+      if (a.type === "incoming") {
+        // Full-screen/ecrã bloqueado: mostrar ecrã de chamada já, sem
+        // navegar/recarregar. Atender fica no card (pendingAnswer não).
+        const targetId = a.fromId || callerIdRef.current || "";
+        if (targetId && statusRef.current.type === "idle") {
+          callerIdRef.current = targetId;
+          void fetchOtherUserProfileRef.current(targetId);
+          setOtherUser((cur) => (cur?.id === targetId ? cur : { id: targetId, nome: cur?.nome ?? null, avatar_url: cur?.avatar_url ?? null }));
+          statusRef.current = { type: "ringing" };
+          setStatus({ type: "ringing" });
+          setMinimized(false);
+          respondPeerIdRef.current(targetId);
+        }
+      } else if (a.type === "answer") {
         // Atender na notificação: parar toque nativo, trazer ecrã da
         // chamada para a frente e ligar sem desligar nem spammar sinais.
         void nativeCallPlugin()?.stop?.().catch(() => undefined);
@@ -1294,7 +1311,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     const off = onNativeAction(handle);
     const consume = (force = false) => void consumeNativeActions(force).then((actions) =>
-      actions.filter((a) => ["answer", "decline", "end", "mute", "callEnded"].includes(a.type)).forEach(handle));
+      actions.filter((a) => ["incoming", "answer", "decline", "end", "mute", "callEnded"].includes(a.type)).forEach(handle));
     consume();
     const onVisible = () => { if (document.visibilityState === "visible") consume(true); };
     document.addEventListener("visibilitychange", onVisible);

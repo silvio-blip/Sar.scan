@@ -198,6 +198,10 @@ export async function registerPush(userId: string): Promise<boolean> {
       }).catch(() => undefined);
     })();
     await PushNotifications.register();
+    // Chamada por cima do bloqueio (Android 14+): sem esta concessão o
+    // full-screen intent é ignorado e não aparece Atender sem desbloquear.
+    void import("@/lib/native-call").then(({ nativeCallPlugin }) =>
+      nativeCallPlugin()?.ensureFullScreenIntent?.().catch(() => undefined));
     // Ao voltar à app instalada, re-regista: apanha permissão concedida
     // nas definições e rotação de token sem precisar de novo login.
     if (!resumeListenerReady) {

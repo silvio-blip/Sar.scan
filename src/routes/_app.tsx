@@ -483,7 +483,7 @@ function AppLayoutInner() {
           } else if (a.type === "markSeen" && a.conversationId) {
             await community.markSeenByConversation(user.id, a.conversationId).catch(() => undefined);
           } else if (a.type === "openUrl" && a.url?.startsWith("/")) {
-            window.location.assign(a.url);
+            void navigate({ to: a.url as never }).catch(() => undefined); // sem reload: recarregar matava chamada a atender
           }
         })();
       };

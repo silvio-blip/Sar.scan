@@ -14,7 +14,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { isNativeApp } from "./native-app";
 
 export type NativeAction = {
-  type: "answer" | "decline" | "end" | "mute" | "callEnded" | "reply" | "markSeen" | "openUrl";
+  type: "incoming" | "answer" | "decline" | "end" | "mute" | "callEnded" | "reply" | "markSeen" | "openUrl";
   fromId?: string;
   conversationId?: string;
   seq?: string;
@@ -30,6 +30,7 @@ type Plugin = {
   showMessage?: (o: object) => Promise<unknown>;
   cancelMessage?: (o: object) => Promise<unknown>;
   setSession?: (o: object) => Promise<unknown>;
+  ensureFullScreenIntent?: () => Promise<{ granted?: boolean }>;
   requestCallPermissions?: (o: object) => Promise<{ mic?: boolean; camera?: boolean }>;
   isFirebaseReady?: () => Promise<{ ready?: boolean }>;
   hasCameraPermission?: () => Promise<{ granted?: boolean }>;
@@ -68,9 +69,15 @@ export function onNativeAction(handler: (a: NativeAction) => void): () => void {
  * os dois — quem consumisse primeiro apagava a fila e o outro perdia
  * as ações dele (atender/responder desapareciam). */
 let consumePromise: Promise<NativeAction[]> | null = null;
+let consumeSettled = true;
 export function consumeNativeActions(force = false): Promise<NativeAction[]> {
-  if (force) consumePromise = null;
+  // force só depois de a leitura anterior terminar: CallContext e _app
+  // chamam os dois ao ficar visível — resetar a meio criava 2 leituras
+  // nativas e quem lia a fila primeiro apagava-a, o outro perdia as
+  // ações dele (Atender desaparecia/crash ao abrir).
+  if (force && consumeSettled) consumePromise = null;
   if (!consumePromise) {
+    consumeSettled = false;
     consumePromise = (async () => {
       try {
         const r = await nativeCallPlugin()?.consumePendingActions?.();
@@ -78,6 +85,8 @@ export function consumeNativeActions(force = false): Promise<NativeAction[]> {
         return Array.isArray(arr) ? arr : [];
       } catch {
         return [];
+      } finally {
+        consumeSettled = true;
       }
     })();
   }

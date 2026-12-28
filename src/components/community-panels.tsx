@@ -38,6 +38,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { supabase } from "@/integrations/supabase/client";
 import {
   acceptBet,
   cancelBet,
@@ -1123,11 +1124,29 @@ export function MessagesPanel({
     };
     load();
     const timer = window.setInterval(load, 10_000);
+    // Vistos em tempo real: o outro marcar lido atualiza já os 2 tracinhos.
+    const ch = supabase
+      .channel(`read-states-${convId}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "conversation_members", filter: `conversation_id=eq.${convId}` }, load)
+      .subscribe();
     return () => {
       alive = false;
       window.clearInterval(timer);
+      void supabase.removeChannel(ch);
     };
   }, [convId, showReadReceipts, msgs.length]);
+
+  // Conversa aberta e visível: marcar lido até à maior seq REAL vista
+  // (lastSeq em cache podia estar atrasado e o visto nunca chegava).
+  const markedSeqRef = useRef(0);
+  useEffect(() => {
+    if (!convId || document.visibilityState !== "visible") return;
+    const maxSeq = msgs.reduce((m, x) => Math.max(m, x.seq || 0), 0);
+    if (maxSeq > 0 && maxSeq !== markedSeqRef.current) {
+      markedSeqRef.current = maxSeq;
+      void markRead(convId, maxSeq);
+    }
+  }, [convId, msgs, markRead]);
 
   useEffect(() => {
     if (openWith) {
