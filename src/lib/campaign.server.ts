@@ -160,8 +160,26 @@ export async function applyCampaignBonusInternal(userId: string): Promise<{
         .maybeSingle(),
     ]);
 
+    // +3 obrigatórios da conta, independente da campanha estar ativa
+    // ou não (idempotente na BD). Campanha soma o bónus por cima.
+    let welcomeBalance: number | null = null;
+    try {
+      const { data: ensured } = await (supabaseAdmin as any).rpc("ensure_welcome_scans", {
+        p_user_id: userId,
+      });
+      if (typeof ensured === "number") welcomeBalance = ensured;
+    } catch (welcomeErr) {
+      console.warn("[Campaign Server] ensure_welcome_scans falhou:", welcomeErr);
+    }
+    const baseCredits = welcomeBalance ?? (currentSub as any)?.scans_credits ?? 3;
+
     if (!config.enabled || !config.startDate || !config.endDate || config.bonusScans <= 0) {
-      return { success: true, applied: false, message: "Campanha inativa ou sem bônus." };
+      return {
+        success: true,
+        applied: false,
+        totalCredits: baseCredits,
+        message: "Campanha inativa ou sem bônus.",
+      };
     }
 
     if (rewError) {
@@ -176,6 +194,7 @@ export async function applyCampaignBonusInternal(userId: string): Promise<{
         success: true,
         applied: false,
         alreadyApplied: true,
+        totalCredits: baseCredits,
         message: "Bónus já aplicado anteriormente.",
       };
     }
@@ -188,11 +207,13 @@ export async function applyCampaignBonusInternal(userId: string): Promise<{
       return {
         success: true,
         applied: false,
+        totalCredits: baseCredits,
         message: "Data de registro fora do período da campanha.",
       };
     }
 
-    const currentCredits = (currentSub as any)?.scans_credits ?? 3;
+    // Saldo já com os 3 obrigatórios; bónus da campanha por cima.
+    const currentCredits = baseCredits;
     const finalCredits = currentCredits + config.bonusScans;
     const nowIso = new Date().toISOString();
 

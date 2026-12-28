@@ -26,6 +26,16 @@ function getAdminSafe(accessToken?: string) {
   }
 }
 
+// Dia civil Europe/Lisbon (meia-noite dos 3 scans diários), não UTC.
+function lisbonToday(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Lisbon",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 function cleanApiKey(val: string | undefined | null): string | null {
   if (!val) return null;
   let cleaned = val.trim();
@@ -531,6 +541,16 @@ export async function getUserStatus(userId: string, accessToken?: string) {
   const admin = getAdminSafe(accessToken);
   if (!admin) return null;
 
+  // Mínimo diário de 3 scans (BD, idempotente): conta nova +3
+  // obrigatórios; saldo < 3 redefine para 3 uma vez por dia Lisboa;
+  // >= 3 não muda. O cron da meia-noite faz isto para todos; aqui é
+  // a rede de segurança antes de qualquer scan/débito do dia.
+  try {
+    await (admin as any).rpc("ensure_daily_min_scans", { p_user_id: userId });
+  } catch (ensureErr) {
+    console.warn("[Daily Min Scans] ensure falhou:", ensureErr);
+  }
+
   const [{ data: sub }, { data: roles }, { data: profile }] = await Promise.all([
     (admin as any)
       .from("subscriptions")
@@ -567,62 +587,22 @@ export async function getUserStatus(userId: string, accessToken?: string) {
     }
   }
 
-  // Se não existir subscription, criamos o teste grátis de 7 dias com 30 créditos
+  // Sem subscription (trigger falhou): nasce free com os 3
+  // obrigatórios. Campanha soma o bónus por cima no seu endpoint.
   if (!finalSub) {
-    const trialEnd = new Date();
-    trialEnd.setDate(trialEnd.getDate() + 7);
     const { data: newSub } = await (admin as any)
       .from("subscriptions")
-      .insert({
-        user_id: userId,
-        status: "trialing",
-        trial_end: trialEnd.toISOString(),
-        scans_credits: 30,
-        plan: "trial",
-        ai_agent_enabled: true,
-      })
+      .insert({ user_id: userId, status: "free", scans_credits: 3, plan: null, ai_agent_enabled: false })
       .select()
       .single();
-    finalSub = newSub;
-  }
-
-  // Se for usuário free (sem plano ou status free), redefinir seus créditos para 3 a cada 24h
-  if (finalSub && finalSub.status === "free") {
-    const dailyLimit = 3;
-    const today = new Date().toISOString().split("T")[0];
-    const { data: usage } = await (admin as any)
-      .from("scan_usage")
-      .select("count")
-      .eq("user_id", userId)
-      .eq("data", today)
-      .maybeSingle();
-
-    if (!usage) {
-      // É um novo dia para o usuário. Reinicia seus créditos de scans para o limite diário.
-      console.log(
-        `[Daily Reset Backend] Resetando scans_credits para ${dailyLimit} do usuário free: ${userId}`,
-      );
-
-      // Salva marcação em scan_usage de hoje e repõe créditos em paralelo
-      const resetOps: Promise<any>[] = [
-        (admin as any)
-          .from("scan_usage")
-          .insert({ user_id: userId, data: today, count: 0, bonus: 0 }),
-      ];
-      if (finalSub.scans_credits < dailyLimit) {
-        resetOps.push(
-          (admin as any)
-            .from("subscriptions")
-            .update({ scans_credits: dailyLimit })
-            .eq("user_id", userId),
-        );
-        finalSub = {
-          ...finalSub,
-          scans_credits: dailyLimit,
-        };
-      }
-      await Promise.all(resetOps);
-    }
+    finalSub = newSub ?? {
+      user_id: userId,
+      status: "free",
+      scans_credits: 3,
+      plan: null,
+      ai_agent_enabled: false,
+      current_period_end: null,
+    };
   }
 
   return { ...finalSub, isAdmin };
@@ -632,7 +612,7 @@ export async function checkEligibility(userId: string, accessToken?: string) {
   const admin = getAdminSafe(accessToken);
   if (!admin) throw new Error("Erro de conexão com o banco");
 
-  const today = new Date().toISOString().split("T")[0];
+  const today = lisbonToday();
   const [status, { data: usage }] = await Promise.all([
     getUserStatus(userId, accessToken),
     (admin as any)
@@ -677,7 +657,7 @@ export async function deductScan(
 
   const admin = getAdminSafe(accessToken);
   if (!admin) return;
-  const today = new Date().toISOString().split("T")[0];
+  const today = lisbonToday();
 
   const bonus = eligibility.bonus ?? 0;
   const scans_credits = eligibility.scans_credits ?? eligibility.val;
@@ -707,14 +687,19 @@ export async function deductScan(
           { onConflict: "user_id,data" },
         );
     } else {
-      // Deduz créditos base e lê scan_usage em paralelo
-      const [, { data: usage }] = await Promise.all([
-        (admin as any)
+      // Débito atómico na BD (sem corrida com o top-up da meia-noite);
+      // fallback para o update antigo se o RPC falhar.
+      const { data: usage } = await usageQuery;
+      const { data: newBalance, error: deductErr } = await (admin as any).rpc(
+        "deduct_scan_credit",
+        { p_user_id: userId },
+      );
+      if (deductErr || newBalance === -1) {
+        await (admin as any)
           .from("subscriptions")
           .update({ scans_credits: Math.max(0, scans_credits - 1) })
-          .eq("user_id", userId),
-        usageQuery,
-      ]);
+          .eq("user_id", userId);
+      }
 
       const currentCount = usage?.count ?? 0;
       const currentBonus = usage?.bonus ?? 0;

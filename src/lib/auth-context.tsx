@@ -170,10 +170,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // query do perfil resolve primeiro (uma linha, indexada) e marca
       // o estado conhecido; o resto continua em paralelo/background.
       const profilePromise = supabase.from("profiles").select("*").eq("id", uid).maybeSingle();
+      // Mínimo diário de 3 scans na BD (idempotente, 1x/dia Lisboa):
+      // garante saldo certo antes de ler a subscription. O cron da
+      // meia-noite já fez para todos; isto é a rede de segurança.
+      const ensureScansPromise = (supabase as any)
+        .rpc("ensure_daily_min_scans")
+        .then(() => undefined)
+        .catch(() => undefined);
       // Sem getSession() aqui: com o token perto de expirar ele dispara
       // um refresh próprio a competir com o autoRefreshToken (rotação
       // do refresh_token -> 429 / reuse). O token válido é o que o
       // evento de auth entregou, guardado em accessTokenRef.
+      await ensureScansPromise;
       const restPromise = Promise.all([
         supabase.from("subscriptions").select("*").eq("user_id", uid).maybeSingle(),
         supabase.from("user_roles").select("role").eq("user_id", uid),
@@ -297,43 +305,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         typedSub = initialFreeSub as Subscription;
       }
 
-      // 1.5. Se o registro gratuito já existe (criado pelo trigger do DB), mas o utilizador é novo e tem 0 créditos, inicializar com 3
-      if (
-        typedSub &&
-        (!typedSub.plan || typedSub.status === "free") &&
-        typedSub.scans_credits === 0
-      ) {
-        try {
-          const { data: usages } = await supabase
-            .from("scan_usage")
-            .select("count")
-            .eq("user_id", uid);
-          const totalScansMade = usages?.reduce((sum, item) => sum + (item.count || 0), 0) ?? 0;
-
-          if (totalScansMade === 0) {
-            console.log(
-              "[Auth] Novo utilizador com 0 scans detetado. Inicializando com 3 scans de boas-vindas...",
-            );
-            typedSub.scans_credits = 3;
-          }
-        } catch (initErr) {
-          console.error("[Auth] Erro ao inicializar 3 scans do utilizador novo:", initErr);
-        }
-      }
-
       // 1.7. Verificar e aplicar de forma atômica o bônus de campanha no servidor.
       // Uma vez por utilizador/sessão: o POST pode atualizar a linha de
       // subscriptions, o realtime disparava loadUserData, que voltava a
       // fazer o POST — loop load<->realtime sem fim.
-      if (
-        typedSub &&
-        campEnabled &&
-        campStart &&
-        campEnd &&
-        campBonus > 0 &&
-        currentToken &&
-        !campaignAttemptedForRef.current.has(uid)
-      ) {
+      // Sempre 1x/sessão, campanha ativa ou não: o servidor garante
+      // os +3 obrigatórios e soma o bónus só se a campanha estiver ativa.
+      if (typedSub && currentToken && !campaignAttemptedForRef.current.has(uid)) {
         campaignAttemptedForRef.current.add(uid);
         try {
           const campRes = await fetch(getApiUrl("/api/campaign/apply"), {
@@ -414,20 +392,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!subRes.error) setSubscription(typedSub);
       if (!rolesRes.error) setIsAdmin(!!roles?.some((r) => r.role === "admin"));
 
-      // Daily credits reset for free users (to exactly 3, once per day based on DB updated_at)
-      if (uid && typedSub && (!typedSub.plan || typedSub.status === "free")) {
-        const today = new Date().toDateString();
-        const lastDbDate = typedSub.updated_at ? new Date(typedSub.updated_at).toDateString() : "";
-
-        if (lastDbDate !== today && typedSub.scans_credits < 3) {
-          console.log("[Auth] Daily credit reset triggered from DB state for user:", uid);
-          try {
-            typedSub.scans_credits = 3;
-          } catch (err) {
-            console.error("[Auth] Daily reset update error:", err);
-          }
-        }
-      }
     } catch (err) {
       console.error("[Auth] Error loading user data:", err);
     } finally {
