@@ -353,7 +353,7 @@ export function StripeEmbeddedPayment({
       if (cancelled) return;
       if (method === "card") {
         if (!numRef.current || !expRef.current || !cvcRef.current) return;
-        elements.create("cardNumber", { style: elementStyle, placeholder: "1234 1234 1234 1234" }).mount(numRef.current);
+        elements.create("cardNumber", { style: elementStyle, placeholder: "1234 1234 1234 1234", disableLink: true, showIcon: true, iconStyle: "default" }).mount(numRef.current);
         elements.create("cardExpiry", { style: elementStyle }).mount(expRef.current);
         elements.create("cardCvc", { style: elementStyle }).mount(cvcRef.current);
       } else {
@@ -633,7 +633,7 @@ export function StripePaymentMethods({ token }: { token: string }) {
       const elements = stripe.elements({ locale: "pt" });
       elsRef.current = elements;
       if (cancelled || !numRef.current || !expRef.current || !cvcRef.current) return;
-      elements.create("cardNumber", { style: elementStyle, placeholder: "1234 1234 1234 1234" }).mount(numRef.current);
+      elements.create("cardNumber", { style: elementStyle, placeholder: "1234 1234 1234 1234", disableLink: true, showIcon: true, iconStyle: "default" }).mount(numRef.current);
       elements.create("cardExpiry", { style: elementStyle }).mount(expRef.current);
       elements.create("cardCvc", { style: elementStyle }).mount(cvcRef.current);
     })().catch((e) => setError(erroPT(e)));
@@ -675,7 +675,7 @@ export function StripePaymentMethods({ token }: { token: string }) {
         <CreditCard className="size-5 text-neutral-900" />
         <h2 className="font-bold text-neutral-900">Métodos de pagamento</h2>
       </div>
-      <p className="mb-4 text-sm text-black/55">Guardados em segurança. Só no navegador.</p>
+      <p className="mb-4 text-sm text-black/55">Cartão guardado em segurança na Stripe, ligado à tua conta. Esta secção só aparece no navegador.</p>
       {loading ? (
         <p className="flex items-center gap-2 text-sm text-black/55">
           <Loader2 className="size-4 animate-spin" /> A carregar…
@@ -751,7 +751,7 @@ export function StripePaymentMethods({ token }: { token: string }) {
       ) : (
         <GlassButton onClick={() => setAdding(true)} disabled={busy || loading}
           className="mt-4 w-full text-sm text-neutral-900" style={{ height: 46 }}>
-          <Plus className="size-4" /> Guardar cartão
+          <Plus className="size-4" /> Adicionar cartão
         </GlassButton>
       )}
     </div>
