@@ -18,6 +18,7 @@ export const createStripePaymentIntent = (data: {
   token: string;
   plan: PackId;
   savePaymentMethod: boolean;
+  method?: string;
 }) => post("/api/stripe/payment-intent", data.token, data);
 
 export const verifyStripePaymentIntent = (data: { token: string; paymentIntentId: string }) =>
@@ -39,7 +40,8 @@ export const listStripePaymentMethods = (token: string) =>
     methods: StripeSavedMethod[];
   }>;
 
-export const createStripeSetupIntent = (token: string) => post("/api/stripe/setup-intent", token);
+export const createStripeSetupIntent = (token: string, method?: string) =>
+  post("/api/stripe/setup-intent", token, { method });
 
 export const setDefaultStripePaymentMethod = (token: string, paymentMethodId: string) =>
   post("/api/stripe/payment-methods/default", token, { paymentMethodId });

@@ -189,37 +189,14 @@ export async function syncStripePlansInternal(data: { token: string }) {
   return { ok: true, results };
 }
 
-async function customerSessionSecret(
-  stripe: Stripe,
-  customerId: string,
-  allowSave: boolean,
-): Promise<string | null> {
-  try {
-    const session = await (stripe as any).customerSessions.create({
-      customer: customerId,
-      components: {
-        payment_element: {
-          enabled: true,
-          features: {
-            payment_method_redisplay: "enabled",
-            payment_method_save: allowSave ? "enabled" : "disabled",
-            payment_method_remove: "enabled",
-          },
-        },
-      },
-    });
-    return session.client_secret ?? null;
-  } catch (err: any) {
-    console.warn("[Stripe] CustomerSession indisponível:", err?.message);
-    return null;
-  }
-}
+const PAY_METHODS = ["card","mb_way","multibanco","sepa_debit","ideal","bancontact","eps","p24","blik","boleto"] as const;
 
-/** Checkout incorporado: PaymentIntent + Payment Element dentro do site. */
+/** Checkout design Sar Scan: PaymentIntent só com o método escolhido. */
 export async function createStripePaymentIntentInternal(data: {
   token: string;
   plan: PackId;
   savePaymentMethod?: boolean;
+  method?: string;
 }) {
   const user = await authUser(data.token);
   const pack = packById(data.plan);
@@ -228,16 +205,19 @@ export async function createStripePaymentIntentInternal(data: {
   const { stripe, publishableKey } = await getStripe(true);
   if (!publishableKey) {
     throw new Error(
-      "Stripe incorporada bloqueada: falta stripe_publishable_key na BD privada Supabase. Sem ela o Payment Element não arranca no navegador.",
+      "Pagamento bloqueado: falta stripe_publishable_key na BD privada Supabase.",
     );
   }
   const customerId = await ensureCustomer(stripe, user);
+  const method = (PAY_METHODS as readonly string[]).includes(data.method || "")
+    ? (data.method as string) : "card";
+  const savable = method === "card" || method === "sepa_debit";
   const intent = await stripe.paymentIntents.create({
     amount: pack.amount,
     currency: "eur",
     customer: customerId,
-    automatic_payment_methods: { enabled: true },
-    ...(data.savePaymentMethod ? { setup_future_usage: "off_session" as const } : {}),
+    payment_method_types: [method],
+    ...(data.savePaymentMethod && savable ? { setup_future_usage: "off_session" as const } : {}),
     metadata: {
       user_id: user.id,
       pack: pack.id,
@@ -259,11 +239,7 @@ export async function createStripePaymentIntentInternal(data: {
     clientSecret: intent.client_secret,
     paymentIntentId: intent.id,
     publishableKey,
-    customerSessionClientSecret: await customerSessionSecret(
-      stripe,
-      customerId,
-      Boolean(data.savePaymentMethod),
-    ),
+    customerSessionClientSecret: null,
     pack: pack.id,
     amount: pack.amount,
     scans: pack.scans,
@@ -382,7 +358,7 @@ export async function listStripePaymentMethodsInternal(data: { token: string }) 
   };
 }
 
-export async function createStripeSetupIntentInternal(data: { token: string }) {
+export async function createStripeSetupIntentInternal(data: { token: string; method?: string }) {
   const user = await authUser(data.token);
   const { stripe, publishableKey } = await getStripe(true);
   if (!publishableKey) {
@@ -391,16 +367,17 @@ export async function createStripeSetupIntentInternal(data: { token: string }) {
     );
   }
   const customerId = await ensureCustomer(stripe, user);
+  const method = data.method === "sepa_debit" ? "sepa_debit" : "card";
   const intent = await stripe.setupIntents.create({
     customer: customerId,
-    automatic_payment_methods: { enabled: true },
+    payment_method_types: [method],
     usage: "off_session",
     metadata: { user_id: user.id },
   });
   return {
     clientSecret: intent.client_secret,
     publishableKey,
-    customerSessionClientSecret: await customerSessionSecret(stripe, customerId, true),
+    customerSessionClientSecret: null,
   };
 }
 

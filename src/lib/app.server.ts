@@ -889,13 +889,13 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     };
 
   app.post("/api/stripe/payment-intent", stripeRoute((token, body) =>
-    createStripePaymentIntentInternal({ token, plan: body.plan, savePaymentMethod: Boolean(body.savePaymentMethod) })));
+    createStripePaymentIntentInternal({ token, plan: body.plan, savePaymentMethod: Boolean(body.savePaymentMethod), method: body.method })));
   app.post("/api/stripe/verify-payment", stripeRoute((token, body) =>
     verifyStripePaymentIntentInternal(token, body.paymentIntentId)));
   app.post("/api/stripe/payment-methods", stripeRoute((token) =>
     listStripePaymentMethodsInternal({ token })));
-  app.post("/api/stripe/setup-intent", stripeRoute((token) =>
-    createStripeSetupIntentInternal({ token })));
+  app.post("/api/stripe/setup-intent", stripeRoute((token, body) =>
+    createStripeSetupIntentInternal({ token, method: body.method })));
   app.post("/api/stripe/payment-methods/default", stripeRoute((token, body) =>
     setDefaultStripePaymentMethodInternal({ token, paymentMethodId: body.paymentMethodId })));
   app.post("/api/stripe/payment-methods/delete", stripeRoute((token, body) =>
