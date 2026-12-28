@@ -81,6 +81,14 @@ public class SarMessagingService extends MessagingService {
       CallNotifications.showInvite(this, title, text, d.get("url"), d.get("callerAvatar"), uniqueKey);
       return;
     }
+    if ("water".equals(kind)) {
+      // Lembrete local agendado dispara sozinho (aberta/fechada):
+      // FCM é só rede de segurança, nunca duplicar.
+      boolean local = getSharedPreferences("sar_water", Context.MODE_PRIVATE)
+        .getBoolean("local_scheduled", false);
+      if (!local) CallNotifications.showWater(this, d.get("title"), d.get("body"));
+      return;
+    }
     super.onMessageReceived(msg);
   }
   private boolean isForeground() {

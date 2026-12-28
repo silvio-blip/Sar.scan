@@ -779,9 +779,11 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     }
   });
 
-  // Push automático de água (servidor, app fechada): cron Vercel a cada
-  // 5 min; envia aos perfis com lembrete ativo cuja hora local cai na
-  // janela, uma vez por slot (last_water_push_slot faz dedupe).
+  // Push automático de água (servidor, app fechada): pg_cron na BD
+  // Supabase chama este endpoint a cada minuto (sem cron Vercel, sem
+  // chaves na Vercel; CRON_SECRET em private.ai_provider_keys).
+  // FCM data-only kind=water: nativo mostra só se o lembrete local
+  // NÃO estiver agendado (sem duplicar); Web Push cobre PWA.
   app.get("/api/notifications/water-cron", async (req, res) => {
     const { getServerSecret } = await import("./server-secrets.server.js");
     const secret = await getServerSecret("CRON_SECRET");
@@ -794,11 +796,10 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       const { data: rows, error } = await admin
         .from("profiles")
         .select("id, fcm_token, water_reminder_times, water_reminder_timezone, last_water_push_slot")
-        .eq("water_reminder_active", true)
-        .not("fcm_token", "is", null);
+        .eq("water_reminder_active", true);
       if (error) return res.json({ success: false, message: error.message });
       const now = new Date();
-      const dueRows: Array<{ id: string; fcm_token: string; slotKey: string }> = [];
+      const dueRows: Array<{ id: string; fcm_token: string | null; slotKey: string; slot: string }> = [];
       for (const row of rows ?? []) {
         const tz = row.water_reminder_timezone || "Europe/Lisbon";
         const parts = new Intl.DateTimeFormat("en-GB", {
@@ -818,7 +819,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         if (!slot) continue;
         const slotKey = `${today} ${slot}`;
         if (row.last_water_push_slot === slotKey) continue;
-        dueRows.push({ id: row.id, fcm_token: row.fcm_token, slotKey });
+        dueRows.push({ id: row.id, fcm_token: row.fcm_token ?? null, slotKey, slot });
       }
       let sentCount = 0;
       const BATCH_SIZE = 10;
@@ -826,14 +827,28 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         const batch = dueRows.slice(i, i + BATCH_SIZE);
         const results = await Promise.allSettled(
           batch.map(async (item) => {
-            const sent = await sendFcmPush({
+            const title = "Hora de beber água!";
+            const body = "Mantenha o corpo hidratado para acelerar o metabolismo.";
+            const fcm = item.fcm_token ? await sendFcmPush({
               token: item.fcm_token,
-              title: "Hora de beber água!",
-              body: "Mantenha o corpo hidratado para acelerar o metabolismo.",
-              type: "water",
-              url: "/perfil",
-            });
-            if (sent.success) {
+              title, body, type: "water", url: "/perfil",
+              dataOnly: true,
+              data: { kind: "water", slot: item.slot },
+            }) : { success: false };
+            let webOk = false;
+            const { data: subs } = await admin.from("push_tokens").select("token")
+              .eq("user_id", item.id).eq("platform", "web");
+            await Promise.allSettled((subs ?? []).map(async (row: any) => {
+              try {
+                const r = await sendWebPush(JSON.parse(row.token), {
+                  notification: { title, body },
+                  data: { type: "water", kind: "water", url: "/perfil", slot: item.slot },
+                });
+                if (r.success) webOk = true;
+                if (r.gone) await admin.from("push_tokens").delete().eq("user_id", item.id).eq("token", row.token);
+              } catch { /* subscrição inválida */ }
+            }));
+            if (fcm.success || webOk) {
               await admin
                 .from("profiles")
                 .update({ last_water_push_slot: item.slotKey })

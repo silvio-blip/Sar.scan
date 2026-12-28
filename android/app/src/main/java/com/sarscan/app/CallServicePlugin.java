@@ -1,4 +1,5 @@
 package com.sarscan.app;
+import android.content.Context;
 import android.Manifest;
 import android.content.*;
 import com.getcapacitor.*;
@@ -189,6 +190,14 @@ public class CallServicePlugin extends Plugin {
   @PluginMethod public void setSession(PluginCall call) {
     NativeActionQueue.putSession(getContext(), call.getString("url"),
       call.getString("anonKey"), call.getString("accessToken"), call.getString("userId"));
+    call.resolve();
+  }
+  @PluginMethod public void setWaterLocalScheduled(PluginCall call) {
+    Boolean scheduled = call.getBoolean("scheduled", false);
+    getContext().getSharedPreferences("sar_water", Context.MODE_PRIVATE).edit()
+      .putBoolean("local_scheduled", scheduled != null && scheduled)
+      .putString("times", call.getString("times", ""))
+      .apply();
     call.resolve();
   }
   @PluginMethod public void consumePendingActions(PluginCall call) {

@@ -445,6 +445,9 @@ function AppLayoutInner() {
     if (!user?.id) return;
     if (localStorage.getItem("push_notifications_active") === "false") return;
     void import("@/lib/push").then((m) => m.registerPush(user.id)).catch(() => {});
+    // Lembretes de água: agenda local logo ao abrir (qualquer página),
+    // não só ao entrar no Perfil.
+    void import("@/lib/water-reminders").then((m) => m.initWaterReminders(user.id)).catch(() => {});
   }, [user?.id]);
 
   // Mensagens E2E em qualquer página: desencripta neste dispositivo e,

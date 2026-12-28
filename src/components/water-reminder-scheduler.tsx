@@ -13,6 +13,7 @@ import {
   Info,
 } from "lucide-react";
 import { isNativeApp } from "@/lib/native-app";
+import { loadWaterConfig, saveWaterConfig, syncWaterReminders, localWaterConfig } from "@/lib/water-reminders";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
@@ -28,9 +29,8 @@ interface WaterReminderSchedulerProps {
 
 export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) {
   const { t } = useTranslation();
-  const [active, setActive] = useState(() => {
-    return localStorage.getItem("water_reminder_active") === "true";
-  });
+  const [active, setActive] = useState(() => localWaterConfig().active);
+  const [loadedReal, setLoadedReal] = useState(false);
 
   const [times, setTimes] = useState<string[]>(() => {
     const saved = localStorage.getItem("water_reminder_times");
@@ -54,115 +54,28 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
   const [newTime, setNewTime] = useState("10:00");
   const [isTesting, setIsTesting] = useState(false);
 
-  // Sync state to localStorage of device
+  // Estado real da BD ao montar (interruptor/horários guardados no
+  // perfil, Europe/Lisbon) — localStorage é só o arranque instantâneo.
   useEffect(() => {
-    localStorage.setItem("water_reminder_active", active ? "true" : "false");
-    localStorage.setItem("water_reminder_times", JSON.stringify(times));
-    syncNativeNotifications(active, times);
-    // Preferências na BD: o servidor envia push Firebase automático
-    // mesmo com a app fechada (cron /api/notifications/water-cron).
-    if (userId) {
-      void import("@/integrations/supabase/client").then(({ supabase }) =>
-        supabase
-          .from("profiles")
-          .update({
-            water_reminder_active: active,
-            water_reminder_times: times,
-            water_reminder_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          } as never)
-          .eq("id", userId),
-      ).catch(() => {});
-    }
-  }, [active, times, userId]);
+    if (!userId) { setLoadedReal(true); return; }
+    let cancelled = false;
+    void loadWaterConfig(userId).then((cfg) => {
+      if (cancelled) return;
+      setActive(cfg.active);
+      if (cfg.times.length) setTimes(cfg.times);
+      setLoadedReal(true);
+    });
+    return () => { cancelled = true; };
+  }, [userId]);
 
-  const syncNativeNotifications = async (isReminderActive: boolean, scheduleTimes: string[]) => {
-    if (!isNativeApp()) return;
-    if (!Array.isArray(scheduleTimes)) scheduleTimes = [];
-
-    try {
-      // Clear all previous water reminders
-      try {
-        const pending = await LocalNotifications.getPending();
-        if (pending && Array.isArray(pending.notifications) && pending.notifications.length > 0) {
-          // Cancel only ours (id starts at 99990)
-          const ours = pending.notifications.filter((n) => n.id >= 99990 && n.id <= 99999);
-          if (ours.length > 0) {
-            await LocalNotifications.cancel({ notifications: ours.map((n) => ({ id: n.id })) });
-          }
-        }
-      } catch (cancError) {
-        console.warn("[LocalNotifications] Error clearing old schedules:", cancError);
-      }
-
-      if (!isReminderActive || scheduleTimes.length === 0) {
-        return;
-      }
-
-      // Check permissions
-      const checkPerm = await LocalNotifications.checkPermissions();
-      if (checkPerm.display !== "granted") {
-        const reqPerm = await LocalNotifications.requestPermissions();
-        if (reqPerm.display !== "granted") {
-          toast.warning(
-            "Permissão de Notificação local não concedida. Ative em suas configurações de sistema.",
-          );
-          return;
-        }
-      }
-
-      // Schedule reminders (strictly in the future to prevent instant retroactive firing on registration)
-      const list = scheduleTimes.map((time, idx) => {
-        const [hourStr, minStr] = time.split(":");
-        const hour = parseInt(hourStr, 10);
-        const minute = parseInt(minStr, 10);
-
-        const now = new Date();
-        const scheduledDate = new Date();
-        scheduledDate.setHours(hour);
-        scheduledDate.setMinutes(minute);
-        scheduledDate.setSeconds(0);
-        scheduledDate.setMilliseconds(0);
-
-        // Se o horário já passou hoje, começa a agendar a partir de amanhã para evitar o spam imediato
-        if (scheduledDate.getTime() <= now.getTime()) {
-          scheduledDate.setDate(scheduledDate.getDate() + 1);
-        }
-
-        return {
-          id: 99990 + idx,
-          title: "Hora de beber água! 💧",
-          body: "Mantenha o seu corpo hidratado para acelerar o seu metabolismo e queimar mais gordura.",
-          schedule: {
-            at: scheduledDate,
-            repeats: true,
-            every: "day" as any,
-            allowWhileIdle: true,
-          },
-          sound: "default",
-          smallIcon: "ic_stat_droplet",
-          iconColor: "#aeff00",
-        };
-      });
-
-      if (list.length > 0) {
-        await LocalNotifications.schedule({ notifications: list });
-        console.log(`[Push Local] Agendados ${list.length} lembretes diários de água.`);
-      }
-    } catch (err: any) {
-      const errMsg = err?.message || String(err);
-      if (
-        errMsg.includes("not supported") ||
-        errMsg.includes("Not supported") ||
-        errMsg.includes("Web implementation")
-      ) {
-        console.log(
-          "[LocalNotifications] Lembretes offline adicionados localmente (não suportados neste navegador web).",
-        );
-      } else {
-        console.warn("[LocalNotifications] Falha ao sincronizar agenda no dispositivo:", err);
-      }
-    }
-  };
+  // Grava BD + local e agenda nativo sempre que muda (depois de ler o
+  // estado real, para não sobrescrever a BD com o arranque local).
+  useEffect(() => {
+    if (!loadedReal) return;
+    const cfg = { active, times, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Lisbon" };
+    void saveWaterConfig(userId, cfg);
+    void syncWaterReminders(cfg, { requestExact: active });
+  }, [active, times, userId, loadedReal]);
 
   const handleAddTime = () => {
     if (times.includes(newTime)) {
@@ -219,6 +132,7 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
               id: 99999,
               title: "Lembrete: Água! 💧",
               body: "Teste de notificação nativa offline bem sucedido!",
+              channelId: "sar_water",
               schedule: { at: new Date(Date.now() + 3000) },
               sound: "default",
               smallIcon: "ic_stat_droplet",

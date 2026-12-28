@@ -18,6 +18,7 @@ public class CallNotifications {
   public static final String CH_CALL = "sar_call_incoming_v2";
   public static final String CH_ONGOING = "sar_call_ongoing";
   public static final String CH_MSG = "sar_messages";
+  public static final String CH_WATER = "sar_water";
 
   public static void channels(Context c) {
     if (Build.VERSION.SDK_INT < 26) return;
@@ -36,6 +37,11 @@ public class CallNotifications {
     NotificationChannel msg = new NotificationChannel(CH_MSG, "Mensagens Sar Scan", NotificationManager.IMPORTANCE_HIGH);
     msg.enableVibration(true);
     nm.createNotificationChannel(msg);
+    NotificationChannel water = new NotificationChannel(CH_WATER, "Lembretes de água", NotificationManager.IMPORTANCE_HIGH);
+    water.setDescription("Hora de beber água");
+    water.enableVibration(true);
+    water.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+    nm.createNotificationChannel(water);
   }
   private static PendingIntent activity(Context c, int code, Intent i) {
     i.setFlags(
@@ -276,6 +282,28 @@ public class CallNotifications {
       .setContentIntent(activity(c, id, open));
     if (avatar != null) nb.setLargeIcon(avatar);
     return nb.build();
+  }
+  /** Água via FCM (rede de segurança): só é chamada quando o lembrete
+   * local NÃO está agendado, para nunca duplicar. */
+  public static void showWater(Context c, String title, String body) {
+    channels(c);
+    Intent open = new Intent(c, MainActivity.class);
+    open.putExtra("sar_action", "open_url");
+    open.putExtra("url", "/perfil");
+    int icon = c.getResources().getIdentifier("ic_stat_droplet", "drawable", c.getPackageName());
+    if (icon == 0) icon = android.R.drawable.ic_dialog_info;
+    Notification n = new NotificationCompat.Builder(c, CH_WATER)
+      .setSmallIcon(icon)
+      .setColor(0xFFAEFF00)
+      .setContentTitle(title != null && !title.isEmpty() ? title : "Hora de beber água!")
+      .setContentText(body != null && !body.isEmpty() ? body : "Mantenha o corpo hidratado.")
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setCategory(NotificationCompat.CATEGORY_REMINDER)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setAutoCancel(true)
+      .setContentIntent(activity(c, 99980, open))
+      .build();
+    NotificationManagerCompat.from(c).notify(99980, n);
   }
   public static void cancelIncoming(Context c) {
     CALL_GEN.incrementAndGet();
