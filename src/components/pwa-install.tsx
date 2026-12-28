@@ -2,6 +2,7 @@ import React from "react";
 import { Download, X } from "lucide-react";
 import { SarLogoMark } from "@/components/sar-logo";
 import { useTranslation } from "@/lib/strings";
+import { isNativeApp } from "@/lib/native-app";
 
 // PWA: regista o service worker e oferece instalar no navegador
 // (prompt nativo quando disponível; iOS recebe instrução curta).
@@ -14,33 +15,47 @@ export function PwaInstall() {
     try { return Date.now() - Number(localStorage.getItem("sar-pwa-dismissed") || 0) < 14 * 864e5; } catch { return false; }
   });
   React.useEffect(() => {
-    // SW regista SEMPRE (também standalone/APK): é ele que tira o
-    // telemóvel de bundle/estado velho. Update + reload único quando
-    // um SW novo assume o controlo (nunca em loop, nunca 1ª instalação).
+    // CAUSA DO "CRASH" NO ARRANQUE/LOGIN (provada em headless): o SW
+    // novo assumia o controlo segundos depois de abrir e o
+    // controllerchange fazia window.location.reload() — a página do
+    // login aparecia, caía e voltava. Nunca recarregar por troca de
+    // SW: a rede-primeiro do SW entrega a versão nova na próxima
+    // abertura/navegação sem derrubar a atual.
+    // No APK não há SW: push é FCM nativo e os assets são locais.
+    // Um SW antigo registado no WebView só servia bundle velho e
+    // forçava esse reload — desregistar e limpar caches uma vez.
+    if (isNativeApp()) {
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+          .catch(() => {});
+        if ("caches" in window) {
+          caches.keys()
+            .then((ks) => Promise.all(ks.filter((k) => k.startsWith("sar-scan-")).map((k) => caches.delete(k))))
+            .catch(() => {});
+        }
+      }
+      setHidden(true);
+      return;
+    }
+    let cleanupSw: (() => void) | undefined;
     if ("serviceWorker" in navigator && import.meta.env.PROD) {
-      const hadController = !!navigator.serviceWorker.controller;
       navigator.serviceWorker.register("/sw.js").then((reg) => {
-        void reg.update().catch(() => {});
+        // Update adiado para fora do arranque (não competir com o
+        // login) e ao voltar a ficar visível; sem reload nenhum.
         const check = () => { if (!document.hidden) void reg.update().catch(() => {}); };
+        const idle = window.setTimeout(check, 15_000);
         document.addEventListener("visibilitychange", check);
+        cleanupSw = () => { window.clearTimeout(idle); document.removeEventListener("visibilitychange", check); };
       }).catch(() => {});
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (!hadController) return;
-        try {
-          if (sessionStorage.getItem("sar-sw-reloaded")) return;
-          sessionStorage.setItem("sar-sw-reloaded", "1");
-        } catch { /* sem storage: reload na mesma, uma vez por troca */ }
-        window.location.reload();
-      });
     }
     const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone;
-    const capacitor = !!(window as unknown as { Capacitor?: unknown }).Capacitor;
-    if (standalone || capacitor) { setHidden(true); return; }
+    if (standalone) { setHidden(true); return () => cleanupSw?.(); }
     const onPrompt = (e: Event) => { e.preventDefault(); setDeferred(e as BIPEvent); };
     window.addEventListener("beforeinstallprompt", onPrompt);
     const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
     if (isIos) setIosHint(true);
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+    return () => { cleanupSw?.(); window.removeEventListener("beforeinstallprompt", onPrompt); };
   }, []);
   if (hidden || (!deferred && !iosHint)) return null;
   const dismiss = () => { try { localStorage.setItem("sar-pwa-dismissed", String(Date.now())); } catch { /* ignore storage errors */ } setHidden(true); };

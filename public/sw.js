@@ -1,5 +1,7 @@
 // Sar scan PWA: rede primeiro (nunca servir app velha), cache só de apoio.
-const CACHE = "sar-scan-v6-offline";
+// v7: apaga caches v6 (podiam ter HTML guardado como JS/CSS pelo rewrite
+// SPA, o que derrubava o arranque com erro de chunk + reload).
+const CACHE = "sar-scan-v7-offline";
 const TILE_CACHE = "sar-map-tiles-v1";
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/manifest.webmanifest","/assets/icon-192.png","/assets/icon-512.png","/assets/sar-logo.svg"]).catch(() => {}))); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== TILE_CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -18,10 +20,33 @@ self.addEventListener("fetch", (e) => {
   }
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
   if (e.request.mode === "navigate") {
-    e.respondWith(fetch(e.request).then((r) => { const c = r.clone(); caches.open(CACHE).then((cache) => { cache.put("/", c); cache.put(url.pathname, c.clone()); }); return r; }).catch(async () => (await caches.match(url.pathname)) || caches.match("/")));
+    // Clones ANTES de qualquer cache.put: clonar depois de entregar o
+    // corpo ao cache lançava "Response body is already used" a cada
+    // arranque com SW novo (erro provado em headless).
+    e.respondWith(fetch(e.request).then((r) => {
+      if (r.ok) {
+        const c1 = r.clone(); const c2 = r.clone();
+        caches.open(CACHE).then((cache) => { cache.put("/", c1); cache.put(url.pathname, c2); }).catch(() => {});
+      }
+      return r;
+    }).catch(async () => (await caches.match(url.pathname)) || caches.match("/")));
     return;
   }
-  e.respondWith(fetch(e.request).then((r) => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then((cache) => cache.put(e.request, c)); } return r; }).catch(() => caches.match(e.request)));
+  e.respondWith(fetch(e.request).then((r) => {
+    // Nunca guardar HTML do rewrite SPA como se fosse JS/CSS: era o
+    // veneno que fazia o chunk falhar no arranque seguinte.
+    const type = r.headers.get("content-type") || "";
+    const isCode = /\.(js|css)$/.test(url.pathname);
+    if (r.ok && !(isCode && type.includes("text/html"))) {
+      const c = r.clone();
+      caches.open(CACHE).then((cache) => cache.put(e.request, c)).catch(() => {});
+    }
+    return r;
+  }).catch(async () => {
+    const hit = await caches.match(e.request);
+    if (hit && /\.(js|css)$/.test(url.pathname) && (hit.headers.get("content-type") || "").includes("text/html")) return Response.error();
+    return hit;
+  }));
 });
 
 // Push (FCM web / Web Push): acorda mesmo com a app fechada, ícone SVG
