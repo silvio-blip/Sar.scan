@@ -38,6 +38,9 @@ const TTL_MS = 60 * 1000;
 
 async function loadDbKeys(): Promise<Record<string, string>> {
   if (!hasServiceRoleKey()) {
+    // Sem service-role a RPC privada nunca pode ler as chaves: erro
+    // visível nos logs, nunca silêncio a fingir "sem IA".
+    console.error("[AI Keys] SUPABASE_SERVICE_ROLE_KEY ausente no servidor: chaves da BD inacessíveis.");
     return {};
   }
   if (cache && Date.now() - cache.at < TTL_MS) return cache.keys;
@@ -69,7 +72,6 @@ async function loadDbKeys(): Promise<Record<string, string>> {
 
 export async function getAiKey(name: AiKeyName): Promise<string | null> {
   const db = await loadDbKeys();
-  const fromDb = clean(db[name]);
-  if (fromDb) return fromDb;
-  return clean(process.env[name]);
+  // Regra Zerox: chaves de IA só na BD privada, nunca env/Vercel.
+  return clean(db[name]);
 }

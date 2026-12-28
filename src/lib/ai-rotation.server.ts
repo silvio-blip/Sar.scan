@@ -287,6 +287,12 @@ export async function textCall(params: {
 
   const provs = [
     {
+      name: "groq",
+      key: "GROQ_API_KEY" as const,
+      url: "https://api.groq.com/openai/v1/chat/completions",
+      model: "llama-3.1-8b-instant",
+    },
+    {
       name: "mistral",
       key: "MISTRAL_API_KEY" as const,
       url: "https://api.mistral.ai/v1/chat/completions",
