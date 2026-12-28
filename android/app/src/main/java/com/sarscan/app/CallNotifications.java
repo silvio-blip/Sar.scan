@@ -125,6 +125,23 @@ public class CallNotifications {
     }, "sar-avatar-fetch").start();
   }
 
+  private static final int BRAND_COLOR = 0xFF5C8A00;
+  private static final String MSG_HISTORY_PREFS = "sar_notif_history";
+  private static final int MAX_CONV_MESSAGES = 15;
+
+  private static int brandIcon(Context c) {
+    try {
+      int id = c.getResources().getIdentifier("ic_stat_sarscan", "drawable", c.getPackageName());
+      if (id != 0) return id;
+    } catch (Throwable ignored) {}
+    return android.R.drawable.ic_dialog_info;
+  }
+
+  private static String getSelfName(Context c) {
+    String name = NativeActionQueue.get(c, "sb_user_name");
+    return (name != null && !name.trim().isEmpty()) ? name.trim() : "Tu";
+  }
+
   private static androidx.core.app.Person person(String name, Bitmap avatar) {
     androidx.core.app.Person.Builder pb = new androidx.core.app.Person.Builder().setName(name).setImportant(true);
     if (avatar != null) pb.setIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(avatar));
@@ -156,7 +173,8 @@ public class CallNotifications {
     PendingIntent declinePi = broadcast(c, 12, "com.sarscan.app.DECLINE", "fromId", fromId, "callId", callId);
     String title = caller + " está a ligar-te";
     NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_CALL)
-      .setSmallIcon(android.R.drawable.sym_call_incoming)
+      .setSmallIcon(brandIcon(c))
+      .setColor(BRAND_COLOR)
       .setContentTitle(title)
       .setContentText(video ? "Chamada de vídeo Sar Scan" : "Chamada de voz Sar Scan")
       .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -202,7 +220,8 @@ public class CallNotifications {
     open.putExtra("sar_action", "open_call");
     open.putExtra("fromId", otherId);
     NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_ONGOING)
-      .setSmallIcon(android.R.drawable.sym_call_outgoing)
+      .setSmallIcon(brandIcon(c))
+      .setColor(BRAND_COLOR)
       .setContentTitle(title)
       .setContentText(muted ? "Chamada em curso · microfone mutado" : "Chamada em curso")
       .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -235,43 +254,177 @@ public class CallNotifications {
     return 5000 + Math.abs((conversationId == null ? "" : conversationId).hashCode() % 10000);
   }
   public static void showMessage(Context c, String sender, String text, String conversationId, String seq, String senderId, String avatarUrl) {
+    showMessage(c, sender, sender, text, conversationId, seq, senderId, avatarUrl, false);
+  }
+  public static void showMessage(Context c, String title, String authorName, String text, String conversationId, String seq, String senderId, String avatarUrl, boolean isGroup) {
     channels(c);
     Context appCtx = c.getApplicationContext();
+    String convKey = (conversationId != null && !conversationId.isEmpty()) ? conversationId : ("sender:" + (senderId == null ? title : senderId));
+    org.json.JSONObject conv = appendConversationMessage(
+      appCtx, convKey, title, authorName, text, seq, senderId, avatarUrl, isGroup, false);
     int id = messageId(conversationId);
-    NotificationManagerCompat.from(appCtx).notify(id, buildMessage(appCtx, sender, text, conversationId, seq, senderId, getCachedAvatar(avatarUrl), false));
+    NotificationManagerCompat.from(appCtx).notify(id, buildMessageFromHistory(appCtx, conversationId, conv, false));
     fetchAvatarAsync(avatarUrl, () -> {
-      Bitmap bmp = getCachedAvatar(avatarUrl);
-      if (bmp != null) {
-        NotificationManagerCompat.from(appCtx).notify(id, buildMessage(appCtx, sender, text, conversationId, seq, senderId, bmp, true));
+      org.json.JSONObject latest = loadConversationHistory(appCtx, convKey);
+      if (latest != null && latest.optJSONArray("messages") != null && latest.optJSONArray("messages").length() > 0) {
+        NotificationManagerCompat.from(appCtx).notify(id, buildMessageFromHistory(appCtx, conversationId, latest, true));
       }
     });
   }
-  private static Notification buildMessage(Context c, String sender, String text, String conversationId, String seq, String senderId, Bitmap avatar, boolean onlyAlertOnce) {
+  /** Acrescenta a resposta do próprio utilizador ao histórico da notificação
+   * e atualiza em silêncio (MessagingStyle), mantendo todas as mensagens
+   * anteriores e alternando os nomes como num chat real. */
+  public static void appendSelfReply(Context c, String conversationId, String replyText) {
+    if (replyText == null || replyText.trim().isEmpty()) return;
+    channels(c);
+    Context appCtx = c.getApplicationContext();
+    String convKey = (conversationId != null && !conversationId.isEmpty()) ? conversationId : "default";
+    String selfName = getSelfName(appCtx);
+    org.json.JSONObject prev = loadConversationHistory(appCtx, convKey);
+    String title = prev != null ? prev.optString("title", "Sar Scan") : "Sar Scan";
+    String senderId = prev != null ? prev.optString("senderId", "") : "";
+    String avatarUrl = prev != null ? prev.optString("avatarUrl", "") : "";
+    boolean isGroup = prev != null && prev.optBoolean("isGroup", false);
+    org.json.JSONObject updated = appendConversationMessage(
+      appCtx, convKey, title, selfName, replyText.trim(), "", senderId, avatarUrl, isGroup, true);
+    int id = messageId(conversationId);
+    NotificationManagerCompat.from(appCtx).notify(id, buildMessageFromHistory(appCtx, conversationId, updated, true));
+  }
+  private static synchronized org.json.JSONObject loadConversationHistory(Context c, String convKey) {
+    try {
+      String raw = c.getSharedPreferences(MSG_HISTORY_PREFS, Context.MODE_PRIVATE).getString("conv:" + convKey, null);
+      return raw != null ? new org.json.JSONObject(raw) : null;
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+  private static synchronized org.json.JSONObject appendConversationMessage(
+      Context c, String convKey, String title, String authorName, String text,
+      String seq, String senderId, String avatarUrl, boolean isGroup, boolean isSelf) {
+    org.json.JSONObject conv = loadConversationHistory(c, convKey);
+    if (conv == null) conv = new org.json.JSONObject();
+    try {
+      if (title != null && !title.isEmpty()) conv.put("title", title);
+      conv.put("isGroup", isGroup || conv.optBoolean("isGroup", false));
+      if (!isSelf && senderId != null && !senderId.isEmpty()) conv.put("senderId", senderId);
+      if (!isSelf && avatarUrl != null && !avatarUrl.isEmpty()) conv.put("avatarUrl", avatarUrl);
+      if (seq != null && !seq.isEmpty()) conv.put("lastSeq", seq);
+      org.json.JSONArray msgs = conv.optJSONArray("messages");
+      if (msgs == null) msgs = new org.json.JSONArray();
+      boolean duplicate = false;
+      if (!isSelf && seq != null && !seq.isEmpty()) {
+        for (int i = 0; i < msgs.length(); i++) {
+          org.json.JSONObject existing = msgs.optJSONObject(i);
+          if (existing != null && !existing.optBoolean("self", false) && seq.equals(existing.optString("seq", ""))) {
+            duplicate = true;
+            break;
+          }
+        }
+      }
+      if (!duplicate) {
+        org.json.JSONObject entry = new org.json.JSONObject();
+        entry.put("sender", (authorName != null && !authorName.trim().isEmpty()) ? authorName.trim() : (isSelf ? getSelfName(c) : (title != null ? title : "Mensagem")));
+        entry.put("text", (text != null && !text.isEmpty()) ? text : "Enviou-te uma mensagem.");
+        entry.put("ts", System.currentTimeMillis());
+        entry.put("self", isSelf);
+        entry.put("seq", seq != null ? seq : "");
+        entry.put("avatarUrl", (!isSelf && avatarUrl != null) ? avatarUrl : "");
+        msgs.put(entry);
+      }
+      org.json.JSONArray trimmed = new org.json.JSONArray();
+      int start = Math.max(0, msgs.length() - MAX_CONV_MESSAGES);
+      for (int i = start; i < msgs.length(); i++) {
+        org.json.JSONObject m = msgs.optJSONObject(i);
+        if (m != null) trimmed.put(m);
+      }
+      conv.put("messages", trimmed);
+      c.getSharedPreferences(MSG_HISTORY_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString("conv:" + convKey, conv.toString())
+        .apply();
+    } catch (Throwable ignored) {}
+    return conv;
+  }
+  private static Notification buildMessageFromHistory(Context c, String conversationId, org.json.JSONObject conv, boolean onlyAlertOnce) {
+    String title = conv != null ? conv.optString("title", "Sar Scan") : "Sar Scan";
+    boolean isGroup = conv != null && conv.optBoolean("isGroup", false);
+    String senderId = conv != null ? conv.optString("senderId", "") : "";
+    String avatarUrl = conv != null ? conv.optString("avatarUrl", "") : "";
+    String lastSeq = conv != null ? conv.optString("lastSeq", "") : "";
+    org.json.JSONArray msgs = conv != null ? conv.optJSONArray("messages") : null;
+    if (msgs == null) msgs = new org.json.JSONArray();
+
     Intent open = new Intent(c, MainActivity.class);
-    open.putExtra("sar_action", "open_url"); open.putExtra("url", "/comunidade?seccao=mensagens&conversa=" + conversationId + "&pessoa=" + senderId);
-    androidx.core.app.RemoteInput remoteInput = new androidx.core.app.RemoteInput.Builder("reply_text").setLabel("Responder agora").build();
-    Intent reply = new Intent(c, MainActivity.class);
-    reply.putExtra("sar_action", "reply"); reply.putExtra("conversationId", conversationId);
-    PendingIntent replyPi = PendingIntent.getActivity(c, messageId(conversationId) + 1, reply,
+    open.putExtra("sar_action", "open_url");
+    open.putExtra("url", "/comunidade?seccao=mensagens&conversa=" + (conversationId == null ? "" : conversationId) + "&pessoa=" + senderId);
+
+    androidx.core.app.RemoteInput remoteInput = new androidx.core.app.RemoteInput.Builder("reply_text")
+      .setLabel("Responder agora")
+      .build();
+    Intent reply = new Intent(c, CallActionReceiver.class);
+    reply.setAction("com.sarscan.app.REPLY");
+    reply.putExtra("conversationId", conversationId);
+    PendingIntent replyPi = PendingIntent.getBroadcast(c, messageId(conversationId) + 1, reply,
       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
     NotificationCompat.Action replyAction = new NotificationCompat.Action.Builder(
       android.R.drawable.ic_menu_send, "Responder agora", replyPi)
-      .addRemoteInput(remoteInput).setAllowGeneratedReplies(false).build();
+      .addRemoteInput(remoteInput)
+      .setAllowGeneratedReplies(false)
+      .setShowsUserInterface(false)
+      .build();
+
+    androidx.core.app.Person selfPerson = person(getSelfName(c), null);
+    NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(selfPerson);
+    if (isGroup && title != null && !title.isEmpty()) {
+      style.setConversationTitle(title);
+      style.setGroupConversation(true);
+    }
+
+    String lastText = "";
+    long lastTs = System.currentTimeMillis();
+    for (int i = 0; i < msgs.length(); i++) {
+      org.json.JSONObject m = msgs.optJSONObject(i);
+      if (m == null) continue;
+      String mText = m.optString("text", "");
+      long mTs = m.optLong("ts", lastTs);
+      boolean mSelf = m.optBoolean("self", false);
+      String mSender = m.optString("sender", title);
+      String mAvatarUrl = m.optString("avatarUrl", "");
+      if (mSelf) {
+        style.addMessage(mText, mTs, selfPerson);
+      } else {
+        style.addMessage(mText, mTs, person(mSender, getCachedAvatar(mAvatarUrl)));
+      }
+      lastText = mText;
+      lastTs = mTs;
+    }
+
+    Bitmap headerAvatar = getCachedAvatar(avatarUrl);
     NotificationCompat.Builder mb = new NotificationCompat.Builder(c, CH_MSG)
-      .setSmallIcon(android.R.drawable.sym_action_chat)
-      .setContentTitle(sender)
-      .setContentText(text)
-      .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+      .setSmallIcon(brandIcon(c))
+      .setColor(BRAND_COLOR)
+      .setContentTitle(title)
+      .setContentText(lastText)
+      .setStyle(style)
+      .setNumber(Math.max(1, msgs.length()))
+      .setWhen(lastTs)
+      .setShowWhen(true)
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setAutoCancel(true).setOnlyAlertOnce(onlyAlertOnce)
+      .setAutoCancel(true)
+      .setOnlyAlertOnce(onlyAlertOnce)
       .setContentIntent(activity(c, messageId(conversationId), open))
       .addAction(android.R.drawable.ic_menu_view, "Marcar como visto",
         broadcast(c, messageId(conversationId) + 2, "com.sarscan.app.MARK_SEEN",
-          "conversationId", conversationId, "seq", seq))
+          "conversationId", conversationId, "seq", lastSeq))
       .addAction(replyAction);
-    if (avatar != null) mb.setLargeIcon(avatar);
+    if (headerAvatar != null) mb.setLargeIcon(headerAvatar);
     return mb.build();
+  }
+  public static void clearAllMessageHistory(Context c) {
+    try {
+      c.getSharedPreferences(MSG_HISTORY_PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+    } catch (Throwable ignored) {}
   }
   public static void showEnded(Context c, String caller, String fromId, String avatarUrl) {
     channels(c);
@@ -289,7 +442,8 @@ public class CallNotifications {
     open.putExtra("sar_action", "open_url");
     open.putExtra("url", "/comunidade?seccao=mensagens&pessoa=" + fromId);
     NotificationCompat.Builder eb = new NotificationCompat.Builder(c, CH_MSG)
-      .setSmallIcon(android.R.drawable.sym_call_missed)
+      .setSmallIcon(brandIcon(c))
+      .setColor(BRAND_COLOR)
       .setContentTitle("Chamada terminada")
       .setContentText(caller != null ? caller + " cancelou a chamada." : "A chamada foi cancelada.")
       .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -315,7 +469,8 @@ public class CallNotifications {
     open.putExtra("sar_action", "open_url");
     open.putExtra("url", (url != null && !url.isEmpty()) ? url : "/comunidade");
     NotificationCompat.Builder nb = new NotificationCompat.Builder(c, CH_MSG)
-      .setSmallIcon(android.R.drawable.ic_dialog_info)
+      .setSmallIcon(brandIcon(c))
+      .setColor(BRAND_COLOR)
       .setContentTitle(title != null && !title.isEmpty() ? title : "Sar Scan Comunidade")
       .setContentText(text != null && !text.isEmpty() ? text : "Toca para abrir na Comunidade.")
       .setStyle(new NotificationCompat.BigTextStyle().bigText(text != null ? text : ""))
@@ -332,11 +487,9 @@ public class CallNotifications {
     Intent open = new Intent(c, MainActivity.class);
     open.putExtra("sar_action", "open_url");
     open.putExtra("url", "/perfil");
-    int icon = c.getResources().getIdentifier("ic_stat_droplet", "drawable", c.getPackageName());
-    if (icon == 0) icon = android.R.drawable.ic_dialog_info;
     Notification n = new NotificationCompat.Builder(c, CH_WATER)
-      .setSmallIcon(icon)
-      .setColor(0xFFAEFF00)
+      .setSmallIcon(brandIcon(c))
+      .setColor(BRAND_COLOR)
       .setContentTitle(title != null && !title.isEmpty() ? title : "Hora de beber água!")
       .setContentText(body != null && !body.isEmpty() ? body : "Mantenha o corpo hidratado.")
       .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -365,16 +518,14 @@ public class CallNotifications {
     }
     Intent open = new Intent(c, WaterAlarmActivity.class);
     if (slot != null) open.putExtra("slot", slot);
-    int icon = c.getResources().getIdentifier("ic_stat_droplet", "drawable", c.getPackageName());
-    if (icon == 0) icon = android.R.drawable.ic_dialog_info;
     Notification n = new NotificationCompat.Builder(c, CH_WATER_ALARM)
-      .setSmallIcon(icon)
-      .setColor(0xFFAEFF00)
+      .setSmallIcon(brandIcon(c))
+      .setColor(BRAND_COLOR)
       .setContentTitle("Hora de beber água! 💧")
       .setContentText("Toca para parar ou adiar o alarme.")
       .setPriority(NotificationCompat.PRIORITY_MAX)
       .setCategory(NotificationCompat.CATEGORY_ALARM)
-      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setOngoing(true).setAutoCancel(false)
       .setContentIntent(activity(c, ID_WATER_ALARM, open))
       .setFullScreenIntent(activity(c, ID_WATER_ALARM + 1, open), true)
@@ -393,6 +544,14 @@ public class CallNotifications {
     NotificationManagerCompat.from(c).cancel(ID_INCOMING);
   }
   public static void cancelMessage(Context c, String conversationId) {
+    if (conversationId != null && !conversationId.isEmpty()) {
+      try {
+        c.getSharedPreferences(MSG_HISTORY_PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .remove("conv:" + conversationId)
+          .apply();
+      } catch (Throwable ignored) {}
+    }
     NotificationManagerCompat.from(c).cancel(messageId(conversationId));
   }
 }

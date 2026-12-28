@@ -211,8 +211,8 @@ export async function syncWaterReminders(c: WaterConfig, opts?: { requestExact?:
         channelId: "sar_water",
         schedule: { at, repeats: true, every: "day" as const, allowWhileIdle: true },
         sound: "default",
-        smallIcon: "ic_stat_droplet",
-        iconColor: "#aeff00",
+        smallIcon: "ic_stat_sarscan",
+        iconColor: "#5c8a00",
         extra: { type: "water", slot: time },
       };
     });

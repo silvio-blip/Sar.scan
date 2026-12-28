@@ -74,6 +74,13 @@ public class CallActionReceiver extends BroadcastReceiver {
             "conversation_members?conversation_id=eq." + conversationId + "&user_id=eq." + myId + "&last_read_seq=lt." + Long.parseLong(seq),
             "{\"last_read_seq\":" + Long.parseLong(seq) + "}");
         a.put("type", "markSeen"); a.put("conversationId", conversationId); a.put("seq", seq);
+      } else if (action.endsWith("REPLY")) {
+        android.os.Bundle results = androidx.core.app.RemoteInput.getResultsFromIntent(i);
+        CharSequence text = results != null ? results.getCharSequence("reply_text") : null;
+        if (text == null || text.toString().trim().isEmpty()) return;
+        String replyText = text.toString().trim();
+        CallNotifications.appendSelfReply(c, conversationId, replyText);
+        a.put("type", "reply"); a.put("conversationId", conversationId); a.put("text", replyText);
       } else return;
       NativeActionQueue.add(c, a);
     } catch (Exception ignored) {}

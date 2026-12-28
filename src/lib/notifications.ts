@@ -24,21 +24,21 @@ export async function initAppNotifications() {
                 body: "Mantenha-se hidratado para alcançar sua meta de hoje.",
                 id: 101,
                 schedule: { every: "hour" },
-                smallIcon: "ic_stat_icon_config_sample",
+                smallIcon: "ic_stat_sarscan",
               },
               {
                 title: "🥗 Hora da Refeição & Diário",
                 body: "Abra o aplicativo para registrar sua refeição e ver sua evolução.",
                 id: 102,
                 schedule: { on: { hour: 12, minute: 30 } },
-                smallIcon: "ic_stat_icon_config_sample",
+                smallIcon: "ic_stat_sarscan",
               },
               {
                 title: "🔥 Resumo do Dia",
                 body: "Verifique suas calorias e se está próximo ou distante da sua meta.",
                 id: 103,
                 schedule: { on: { hour: 20, minute: 0 } },
-                smallIcon: "ic_stat_icon_config_sample",
+                smallIcon: "ic_stat_sarscan",
               },
             ],
           });
@@ -74,7 +74,7 @@ export async function sendNativePushNotification(title: string, body: string) {
           body,
           schedule: { at: new Date(Date.now() + 200) },
           sound: "default",
-          smallIcon: "ic_stat_icon_config_sample",
+          smallIcon: "ic_stat_sarscan",
         },
       ],
     });

@@ -133,14 +133,26 @@ public class NativeActionQueue {
   }
 
   public static void putSession(Context c, String url, String anon, String token, String userId, String refreshToken, String apiBase) {
-    SharedPreferences.Editor ed = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+    putSession(c, url, anon, token, userId, refreshToken, apiBase, null);
+  }
+
+  public static void putSession(Context c, String url, String anon, String token, String userId, String refreshToken, String apiBase, String userName) {
+    SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    String prevUser = sp.getString("sb_user", null);
+    boolean userChanged = userId != null && !userId.isEmpty() && prevUser != null && !prevUser.isEmpty() && !userId.equals(prevUser);
+    SharedPreferences.Editor ed = sp.edit();
     if (url != null && !url.isEmpty()) ed.putString("sb_url", url);
     if (anon != null && !anon.isEmpty()) ed.putString("sb_anon", anon);
     if (token != null && !token.isEmpty()) ed.putString("sb_token", token);
     if (userId != null && !userId.isEmpty()) ed.putString("sb_user", userId);
     if (refreshToken != null && !refreshToken.isEmpty()) ed.putString("sb_refresh", refreshToken);
     if (apiBase != null && !apiBase.isEmpty()) ed.putString("api_base", apiBase.replaceAll("/+$", ""));
+    if (userChanged && (userName == null || userName.isEmpty())) ed.remove("sb_user_name");
+    if (userName != null && !userName.isEmpty()) ed.putString("sb_user_name", userName.trim());
     ed.apply();
+    if (userChanged) {
+      CallNotifications.clearAllMessageHistory(c);
+    }
   }
 
   public static String get(Context c, String k) {

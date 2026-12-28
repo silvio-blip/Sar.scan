@@ -95,8 +95,22 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [minimized, setMinimized] = useState(false);
   const [incomingHidden, setIncomingHidden] = useState(false);
   const incomingHiddenRef = useRef(false);
+  const [deviceLocked, setDeviceLocked] = useState(false);
+  const deviceLockedRef = useRef(false);
   const [showBrowserCallBlockDialog, setShowBrowserCallBlockDialog] = useState(false);
   const activeNotificationRef = useRef<Notification | null>(null);
+
+  const syncDeviceLocked = useCallback(async () => {
+    try {
+      const r = await nativeCallPlugin()?.isDeviceLocked?.();
+      const locked = !!r?.locked;
+      deviceLockedRef.current = locked;
+      setDeviceLocked(locked);
+      return locked;
+    } catch {
+      return false;
+    }
+  }, []);
 
   useEffect(() => {
     statusRef.current = status;
@@ -210,6 +224,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setMuted(false);
     setSpeaker(true);
     setMinimized(false);
+    deviceLockedRef.current = false;
+    setDeviceLocked(false);
+    void nativeCallPlugin()?.setCallLockScreen?.({ active: false, hideIfLocked: true }).catch(() => undefined);
   }, [stopVibration, user?.id]);
 
   const [peerId, setPeerId] = useState<string | null>(null);
@@ -492,6 +509,29 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pendingAnswerRef.current = false;
       setPendingAnswer(false);
       void nativeCallPlugin()?.stop?.().catch(() => undefined);
+      // Segurança: ao desligar/recusar, desativa showWhenLocked e devolve a app
+      // para trás do bloqueio se o telemóvel ainda estiver bloqueado.
+      void nativeCallPlugin()?.setCallLockScreen?.({ active: false, hideIfLocked: true }).catch(() => undefined);
+      if (deviceLockedRef.current) {
+        statusRef.current = { type: "idle" };
+        setStatus({ type: "idle" });
+        setMinimized(false);
+        incomingHiddenRef.current = false;
+        setIncomingHidden(false);
+        deviceLockedRef.current = false;
+        setDeviceLocked(false);
+        activeTargetIdRef.current = null;
+        activeCallIdRef.current = null;
+        callerIdRef.current = null;
+        setOtherUser(null);
+        setLocalStream(null);
+        setRemoteStream(null);
+        setCallDuration(0);
+        if (user?.id && normalizedId) {
+          saveCallLog(normalizedId, finalDuration, finalType);
+        }
+        return;
+      }
       const finalStatus =
         signalType === "BUSY"
           ? "busy"
@@ -1394,6 +1434,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           statusRef.current = { type: "ringing" };
           setStatus({ type: "ringing" });
           setMinimized(false);
+          incomingHiddenRef.current = false;
+          setIncomingHidden(false);
+          void nativeCallPlugin()?.setCallLockScreen?.({ active: true }).catch(() => undefined);
+          void syncDeviceLocked();
           respondPeerIdRef.current(targetId);
         }
       } else if (a.type === "answer") {
@@ -1419,6 +1463,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setStatus({ type: "ringing" });
           pendingAnswerRef.current = true;
           setPendingAnswer(true);
+          void nativeCallPlugin()?.setCallLockScreen?.({ active: true }).catch(() => undefined);
+          void syncDeviceLocked();
           if (incomingCallRef.current) {
             void answerCallRef.current();
           } else {
@@ -1441,6 +1487,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else if (a.type === "decline" || a.type === "end") {
         if (a.callId && activeCallIdRef.current && a.callId !== activeCallIdRef.current) return;
         void nativeCallPlugin()?.stop?.().catch(() => undefined);
+        void nativeCallPlugin()?.setCallLockScreen?.({ active: false, hideIfLocked: true }).catch(() => undefined);
         if (["ringing", "calling", "connected"].includes(statusRef.current.type)) {
           if (a.type === "decline") rejectCallRef.current(); else endCallRef.current();
         } else if (a.fromId) {
@@ -1455,6 +1502,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else if (a.type === "callEnded") {
         if (a.callId && activeCallIdRef.current && a.callId !== activeCallIdRef.current) return;
         void nativeCallPlugin()?.stop?.().catch(() => undefined);
+        void nativeCallPlugin()?.setCallLockScreen?.({ active: false, hideIfLocked: true }).catch(() => undefined);
         if (["ringing", "calling", "connected"].includes(statusRef.current.type) && a.fromId) {
           handleCallEndRef.current(a.fromId, true, "ENDED", a.callId ?? null);
         }
@@ -1575,22 +1623,24 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
               {callVideo ? <Video className="size-3.5" strokeWidth={1.8} /> : <Phone className="size-3.5" strokeWidth={1.8} />}
               {callVideo ? "Vídeo" : "Voz"} · encriptada
             </span>
-            <button
-              aria-label="Esconder chamada"
-              title="Esconder (quem liga continua a chamar)"
-              onClick={() => {
-                incomingHiddenRef.current = true;
-                setIncomingHidden(true);
-                ringingAudioRef.current?.pause();
-                void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
-                stopVibration();
-                activeNotificationRef.current?.close();
-                activeNotificationRef.current = null;
-              }}
-              className="pressable flex size-10 items-center justify-center rounded-full bg-white/12 text-white"
-            >
-              <ChevronDown className="size-5" strokeWidth={1.7} />
-            </button>
+            {!deviceLocked && (
+              <button
+                aria-label="Esconder chamada"
+                title="Esconder (quem liga continua a chamar)"
+                onClick={() => {
+                  incomingHiddenRef.current = true;
+                  setIncomingHidden(true);
+                  ringingAudioRef.current?.pause();
+                  void nativeCallPlugin()?.stopRingtone?.().catch(() => undefined);
+                  stopVibration();
+                  activeNotificationRef.current?.close();
+                  activeNotificationRef.current = null;
+                }}
+                className="pressable flex size-10 items-center justify-center rounded-full bg-white/12 text-white"
+              >
+                <ChevronDown className="size-5" strokeWidth={1.7} />
+              </button>
+            )}
           </div>
           <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
             <span className="relative">
@@ -1661,14 +1711,16 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
               {callVideo ? <Video className="size-3.5" strokeWidth={1.8} /> : <Phone className="size-3.5" strokeWidth={1.8} />}
               {callVideo ? "Vídeo" : "Voz"} · encriptada
             </span>
-            <button
-              aria-label="Minimizar chamada"
-              title="Minimizar (a chamada continua)"
-              onClick={() => setMinimized(true)}
-              className="pressable flex size-10 items-center justify-center rounded-full bg-white/12 text-white"
-            >
-              <ChevronDown className="size-5" strokeWidth={1.7} />
-            </button>
+            {!deviceLocked && (
+              <button
+                aria-label="Minimizar chamada"
+                title="Minimizar (a chamada continua)"
+                onClick={() => setMinimized(true)}
+                className="pressable flex size-10 items-center justify-center rounded-full bg-white/12 text-white"
+              >
+                <ChevronDown className="size-5" strokeWidth={1.7} />
+              </button>
+            )}
           </div>
           <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
             {!(callVideo && status.type === "connected") && (
@@ -1787,7 +1839,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
               </p>
             </div>
             <span className={`size-2.5 shrink-0 rounded-full ${status.type === "connected" ? "bg-[#aeff00]" : "animate-pulse bg-[#aeff00]"}`} />
-            {status.type !== "ringing" && (
+            {status.type !== "ringing" && !deviceLocked && (
               <button
                 aria-label="Minimizar chamada"
                 onClick={() => setMinimized(true)}

@@ -93,8 +93,8 @@ export async function sendFcmPush(opts: {
                 : {
                     notification: {
                       channel_id: "sar_push",
-                      icon: "ic_stat_droplet",
-                      color: "#aeff00",
+                      icon: "ic_stat_sarscan",
+                      color: "#5c8a00",
                       sound: "default",
                       visibility: "PUBLIC",
                       notification_priority: "PRIORITY_MAX",

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icone monocromatico branco para barra de notificacoes e push (identidade Sar Scan: X partido, corte y44/56). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.24"
+        android:scaleY="0.24">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M11.93,26.07 L29.86,44 L70.14,44 L88.07,26.07 L73.93,11.93 L50,35.86 L26.07,11.93 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M11.93,73.93 L29.86,56 L70.14,56 L88.07,73.93 L73.93,88.07 L50,64.14 L26.07,88.07 Z" />
+    </group>
+</vector>

@@ -1,42 +1,79 @@
-// Folha "Sincronizar" (atalho 4 dedos): transferir conversas locais
-// para outro dispositivo da mesma conta, direto e encriptado, sem BD.
-// Emparelhar por QR Code ou código de 6 letras/números — sem NFC e
-// sem bloqueio biométrico.
+// Folha "Sincronizar" (atalho 4 dedos ou aproximação NFC): transferir conversas
+// locais para outro dispositivo da mesma conta, direto e encriptado, sem BD.
+// Emparelhar por NFC, QR Code ou código de 6 letras/números, sempre com
+// confirmação mútua do código de segurança de 6 dígitos.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { sweepSuccess } from "@/lib/sweep-success";
-import { Check, QrCode, RefreshCw, ShieldCheck } from "lucide-react";
+import { Check, Nfc, QrCode, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   DeviceSync,
   isNativeApp,
   type SyncState,
 } from "@/lib/device-sync";
+import { nativeCallPlugin, onNativeAction } from "@/lib/native-call";
+import { supabase } from "@/integrations/supabase/client";
 import { DotMatrixLoader } from "@/components/dot-matrix-loader";
 import { useTranslation } from "@/lib/strings";
 
+function makeSyncCode(): string {
+  return Math.random()
+    .toString(36)
+    .replace(/[^a-z0-9]/g, "")
+    .slice(0, 6)
+    .toUpperCase()
+    .padEnd(6, "X");
+}
+
 function SyncSheet({
   myId,
+  initialReceiveCode,
+  presetSendCode,
+  onModeChange,
   onClose,
   onDone,
 }: {
   myId: string;
+  initialReceiveCode?: string | null;
+  presetSendCode?: string | null;
+  onModeChange?: (mode: "choose" | "send" | "receive") => void;
   onClose: () => void;
   onDone?: () => void;
 }) {
   const { t } = useTranslation();
-  const [mode, setMode] = useState<"choose" | "send" | "receive">("choose");
+  const [mode, setMode] = useState<"choose" | "send" | "receive">(
+    initialReceiveCode ? "receive" : presetSendCode ? "send" : "choose",
+  );
   const [state, setState] = useState<SyncState | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [codeInput, setCodeInput] = useState("");
   const [camMsg, setCamMsg] = useState<string | null>(null);
   const [camLive, setCamLive] = useState(false);
   const [qrBox, setQrBox] = useState<{ x: number; y: number; w: number; h: number; ok: boolean } | null>(null);
+  const [nfcStatus, setNfcStatus] = useState<{ available: boolean; enabled: boolean } | null>(null);
+  const [webNfcReading, setWebNfcReading] = useState(false);
+  const [webNfcSupported] = useState(
+    () => typeof window !== "undefined" && !isNativeApp() && "NDEFReader" in window,
+  );
   const dragControls = useDragControls();
   const syncRef = useRef<DeviceSync | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const scanStopRef = useRef<(() => void) | null>(null);
   const scanStartingRef = useRef(false);
+  const initialUsedRef = useRef(false);
+  const webNfcAbortRef = useRef<AbortController | null>(null);
+
+  const clearNfcPayload = () => {
+    if (!isNativeApp()) return;
+    void nativeCallPlugin()?.setNfcPayload?.({ payload: null }).catch(() => {});
+  };
+
+  const stopWebNfc = () => {
+    try { webNfcAbortRef.current?.abort(); } catch { /* noop */ }
+    webNfcAbortRef.current = null;
+    setWebNfcReading(false);
+  };
 
   const stopScan = () => {
     scanStopRef.current?.();
@@ -49,10 +86,33 @@ function SyncSheet({
     syncRef.current?.destroy();
     syncRef.current = null;
     stopScan();
+    stopWebNfc();
+    clearNfcPayload();
   };
   useEffect(() => cleanup, []);
 
-  const start = (m: "send" | "receive", code?: string) => {
+  useEffect(() => {
+    onModeChange?.(mode);
+  }, [mode, onModeChange]);
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    const check = () => {
+      void nativeCallPlugin()
+        ?.getNfcStatus?.()
+        .then((r) => setNfcStatus({ available: !!r?.available, enabled: !!r?.enabled }))
+        .catch(() => setNfcStatus(null));
+    };
+    check();
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+
+  const start = (m: "send" | "receive", code?: string, presetCode?: string) => {
     cleanup();
     setMode(m);
     setState(null);
@@ -61,20 +121,82 @@ function SyncSheet({
     const sync = new DeviceSync(myId, m, (s) => {
       setState(s);
       if (s.phase === "confirm") {
+        clearNfcPayload();
         try { navigator.vibrate?.([50, 35, 50]); } catch { /* sem vibração */ }
         sweepSuccess();
       }
       if (s.phase === "waiting") {
+        if (isNativeApp()) {
+          void nativeCallPlugin()?.setNfcPayload?.({ payload: s.payload }).catch(() => {});
+        }
         void import("qrcode")
           .then((q) => q.toDataURL(s.payload, { width: 260, margin: 1 }))
           .then(setQr)
           .catch(() => setQr(null));
+      } else {
+        clearNfcPayload();
       }
       if (s.phase === "done") onDone?.();
     });
     syncRef.current = sync;
-    if (m === "send") void sync.startSend();
+    if (m === "send") void sync.startSend(presetCode);
     else if (code) void sync.startReceive(code);
+  };
+
+  useEffect(() => {
+    if (initialReceiveCode && !initialUsedRef.current) {
+      initialUsedRef.current = true;
+      start("receive", initialReceiveCode);
+    } else if (presetSendCode && !initialUsedRef.current) {
+      initialUsedRef.current = true;
+      start("send", undefined, presetSendCode);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialReceiveCode, presetSendCode]);
+
+  const startWebNfcRead = async () => {
+    if (webNfcReading) {
+      stopWebNfc();
+      return;
+    }
+    try {
+      const NDEFReaderCtor = (
+        window as unknown as {
+          NDEFReader?: new () => {
+            scan: (o?: { signal?: AbortSignal }) => Promise<void>;
+            onreading: ((ev: { message: { records: { recordType: string; data: DataView }[] } }) => void) | null;
+          };
+        }
+      ).NDEFReader;
+      if (!NDEFReaderCtor) return;
+      const ac = new AbortController();
+      webNfcAbortRef.current = ac;
+      const reader = new NDEFReaderCtor();
+      setCamMsg(null);
+      setWebNfcReading(true);
+      await reader.scan({ signal: ac.signal });
+      reader.onreading = (ev) => {
+        for (const rec of ev.message.records) {
+          if (rec.recordType === "text") {
+            const bytes = new Uint8Array(rec.data.buffer, rec.data.byteOffset, rec.data.byteLength);
+            const txt = new TextDecoder().decode(bytes);
+            try {
+              const p = JSON.parse(txt) as { sarSync?: number; code?: string };
+              if (p.sarSync === 1 && p.code) {
+                try { navigator.vibrate?.(60); } catch { /* noop */ }
+                stopWebNfc();
+                stopScan();
+                start("receive", txt);
+                return;
+              }
+            } catch { /* outro registo */ }
+          }
+        }
+      };
+    } catch {
+      stopWebNfc();
+      setCamMsg("Não foi possível iniciar o leitor NFC neste navegador.");
+    }
   };
 
   const scanQr = async () => {
@@ -307,7 +429,7 @@ function SyncSheet({
   };
 
   useEffect(() => {
-    if (mode === "receive" && !state) {
+    if (mode === "receive" && !state && !initialUsedRef.current) {
       void scanQr();
     } else {
       stopScan();
@@ -366,6 +488,33 @@ function SyncSheet({
           {t("community.syncDesc")}
         </p>
 
+        {nfcStatus?.available && (mode === "choose" || (mode === "send" && state?.phase === "waiting") || (mode === "receive" && !state)) && (
+          <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl bg-black/[0.04] px-4 py-3 text-xs font-medium text-black/70">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Nfc
+                className={`size-4 shrink-0 ${nfcStatus.enabled ? "text-[#2f4a00]" : "text-amber-600"}`}
+                strokeWidth={1.9}
+              />
+              <span className="leading-snug">
+                {nfcStatus.enabled
+                  ? mode === "send"
+                    ? "NFC ativo — aproxima o outro telemóvel para enviar o emparelhamento."
+                    : "NFC ativo — aproxima os dois telemóveis na Comunidade para sincronizar."
+                  : "O NFC está desligado neste telemóvel."}
+              </span>
+            </div>
+            {!nfcStatus.enabled && (
+              <button
+                type="button"
+                onClick={() => void nativeCallPlugin()?.openNfcSettings?.().catch(() => {})}
+                className="pressable shrink-0 rounded-full bg-black px-3 py-1.5 text-[11px] font-bold text-white"
+              >
+                Ativar
+              </button>
+            )}
+          </div>
+        )}
+
         {mode === "choose" && (
           <div className="space-y-2">
             <button
@@ -380,7 +529,10 @@ function SyncSheet({
             </button>
             <button
               type="button"
-              onClick={() => setMode("receive")}
+              onClick={() => {
+                initialUsedRef.current = false;
+                setMode("receive");
+              }}
               className="pressable w-full rounded-3xl bg-black/[0.05] px-5 py-4 text-left font-bold text-black"
             >
               {t("community.syncScanQr")}
@@ -450,6 +602,18 @@ function SyncSheet({
                 className="pressable flex w-full items-center justify-center gap-2 rounded-full bg-black px-5 py-3 font-bold text-white"
               >
                 <QrCode className="size-5 text-[#aeff00]" strokeWidth={1.7} /> {t("syncExtra.tryOpenRearCam")}
+              </button>
+            )}
+            {webNfcSupported && (
+              <button
+                type="button"
+                onClick={() => void startWebNfcRead()}
+                className={`pressable flex w-full items-center justify-center gap-2 rounded-full px-5 py-3 font-bold ${
+                  webNfcReading ? "bg-[#aeff00] text-[#0e1600]" : "bg-black/[0.06] text-black"
+                }`}
+              >
+                <Nfc className="size-5" strokeWidth={1.8} />
+                {webNfcReading ? "A aguardar aproximação NFC…" : "Ler código por NFC"}
               </button>
             )}
             <div className="flex gap-2">
@@ -556,17 +720,115 @@ function SyncSheet({
 }
 
 /**
- * Em QUALQUER aba inicial da Comunidade:
- * - 4 dedos pressionados: círculos debaixo de cada dedo; após 0.9s vibra
- *   e abre Mostrar/Escanear QR ou código (sem NFC nem biometria).
+ * Em QUALQUER secção da aba Comunidade (Mensagens, Amigos, Mapa, Corridas):
+ * - 4 dedos pressionados: círculos debaixo de cada dedo; após 0.7s vibra
+ *   e abre Mostrar/Escanear QR, código ou NFC.
+ * - NFC sempre ativo enquanto o utilizador está na aba Comunidade:
+ *   emite um código temporário HCE e mantém o leitor ligado. Quando dois
+ *   telemóveis na aba Comunidade (mesma conta) se aproximam, o lado leitor
+ *   avisa o outro via canal efémero Realtime e AMBOS abrem automaticamente
+ *   o ecrã de confirmação mútua de 6 dígitos (sem botões prévios).
+ * - Ao sair da aba Comunidade (ou ir para segundo plano), o leitor e a
+ *   emissão NFC são desligados imediatamente.
  */
 export function CommunitySyncGesture({ myId }: { myId: string }) {
   const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
   const [open, setOpen] = useState(false);
+  const [nfcReceiveCode, setNfcReceiveCode] = useState<string | null>(null);
+  const [nfcSendCode, setNfcSendCode] = useState<string | null>(null);
+  const [sheetMode, setSheetMode] = useState<"choose" | "send" | "receive">("choose");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRef = useRef(false);
-  const multiActiveRef = useRef(false);
+  const sheetModeRef = useRef<"choose" | "send" | "receive">("choose");
+  const autoCodeRef = useRef<string>(makeSyncCode());
+  const deviceNonceRef = useRef<string>(Math.random().toString(36).slice(2, 10));
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   openRef.current = open;
+  sheetModeRef.current = sheetMode;
+  const multiActiveRef = useRef(false);
+
+  // Canal efémero Supabase Realtime para acordar o telemóvel emissor quando
+  // ambos estão apenas com a aba Comunidade aberta e se aproximam via NFC.
+  useEffect(() => {
+    if (!myId || !isNativeApp()) return;
+    const ch = supabase
+      .channel(`sar-nfc-auto:${myId}`, {
+        config: { broadcast: { self: false } },
+      })
+      .on("broadcast", { event: "nfc_tap" }, ({ payload }) => {
+        const p = payload as { code?: string; from?: string } | undefined;
+        if (!p?.code || p.from === deviceNonceRef.current) return;
+        if (p.code !== autoCodeRef.current) return;
+        if (openRef.current) return;
+        try { navigator.vibrate?.([80, 40, 80]); } catch { /* sem vibração */ }
+        setNfcReceiveCode(null);
+        setNfcSendCode(p.code);
+        setSheetMode("send");
+        setOpen(true);
+      })
+      .subscribe();
+    channelRef.current = ch;
+    return () => {
+      channelRef.current = null;
+      void supabase.removeChannel(ch);
+    };
+  }, [myId]);
+
+  // Sensor NFC (leitor + emissão HCE) sempre ativo dentro da aba Comunidade
+  // e desligado imediatamente ao sair dela.
+  useEffect(() => {
+    if (!myId || !isNativeApp()) return;
+    const plugin = nativeCallPlugin();
+    if (!open) {
+      void plugin?.setNfcReader?.({ active: true }).catch(() => {});
+      void plugin
+        ?.setNfcPayload?.({
+          payload: JSON.stringify({ sarSync: 1, code: autoCodeRef.current, auto: 1 }),
+        })
+        .catch(() => {});
+    } else if (sheetMode === "send") {
+      // No modo enviar, pausa o leitor para não ler outro HCE ao mostrar o QR.
+      void plugin?.setNfcReader?.({ active: false }).catch(() => {});
+    } else {
+      // No modo escolher/receber, mantém leitor ativo mas limpa beacon auto.
+      void plugin?.setNfcReader?.({ active: true }).catch(() => {});
+      void plugin?.setNfcPayload?.({ payload: null }).catch(() => {});
+    }
+    return () => {
+      void plugin?.setNfcReader?.({ active: false }).catch(() => {});
+      void plugin?.setNfcPayload?.({ payload: null }).catch(() => {});
+    };
+  }, [myId, open, sheetMode]);
+
+  // Receber payload NFC lido pelo MainActivity.java em qualquer secção da Comunidade.
+  useEffect(() => {
+    if (!myId || !isNativeApp()) return;
+    return onNativeAction((a) => {
+      if (a.type !== "nfcSync" || !a.payload) return;
+      if (openRef.current && sheetModeRef.current === "send") return;
+      if (openRef.current) return;
+      let parsed: { sarSync?: number; code?: string; auto?: number } | null = null;
+      try {
+        parsed = JSON.parse(a.payload) as { sarSync?: number; code?: string; auto?: number };
+      } catch {
+        parsed = null;
+      }
+      const code = parsed?.code ? String(parsed.code).toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
+      if (code && code === autoCodeRef.current) return;
+      if (parsed?.auto === 1 && code.length === 6 && channelRef.current) {
+        void channelRef.current.send({
+          type: "broadcast",
+          event: "nfc_tap",
+          payload: { code, from: deviceNonceRef.current },
+        });
+      }
+      try { navigator.vibrate?.([80, 40, 80]); } catch { /* sem vibração */ }
+      setNfcSendCode(null);
+      setNfcReceiveCode(a.payload);
+      setSheetMode("receive");
+      setOpen(true);
+    });
+  }, [myId]);
 
   useEffect(() => {
     if (!myId) return;
@@ -616,6 +878,7 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
             } catch {
               /* sem vibração */
             }
+            setNfcReceiveCode(null);
             setOpen(true);
           }, 700);
         }
@@ -656,7 +919,21 @@ export function CommunitySyncGesture({ myId }: { myId: string }) {
         />
       ))}
       <AnimatePresence>
-        {open && <SyncSheet myId={myId} onClose={() => setOpen(false)} />}
+        {open && (
+          <SyncSheet
+            myId={myId}
+            initialReceiveCode={nfcReceiveCode}
+            presetSendCode={nfcSendCode}
+            onModeChange={setSheetMode}
+            onClose={() => {
+              setOpen(false);
+              setNfcReceiveCode(null);
+              setNfcSendCode(null);
+              setSheetMode("choose");
+              autoCodeRef.current = makeSyncCode();
+            }}
+          />
+        )}
       </AnimatePresence>
     </>
   );

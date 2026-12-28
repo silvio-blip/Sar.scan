@@ -219,6 +219,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setProfile(profRes.data as Profile | null);
       setProfileReadyUid(uid);
+      if (isNativeApp() && profRes.data?.nome) {
+        void import("@/lib/native-call")
+          .then(({ nativeCallPlugin }) =>
+            nativeCallPlugin()?.setSession?.({ userName: profRes.data!.nome }),
+          )
+          .catch(() => {});
+      }
       const [subRes, rolesRes, settingsRes] = await restPromise;
       if (currentUidRef.current !== uid) return;
       if (subRes.error) console.error("[Auth] Erro ao carregar subscription:", subRes.error);
@@ -895,6 +902,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } catch (cookieErr) {
       console.warn("[Auth] Error clearing cookies on signOut:", cookieErr);
+    }
+
+    // 5b. Clear native biometric lock state so the next account is not locked out
+    try {
+      const { setBiometricLockEnabled } = await import("@/lib/biometric-lock");
+      await setBiometricLockEnabled(false, "");
+    } catch {
+      /* web ou plugin indisponível */
     }
 
     // 6. Force a full page reload to the /login page to clean memory and routing state

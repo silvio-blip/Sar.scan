@@ -107,9 +107,8 @@ public class SarMessagingService extends MessagingService {
       boolean isGroup = groupTitle != null && !groupTitle.isEmpty();
       String title = isGroup ? groupTitle : sender;
       String body = (text != null && !text.isEmpty()) ? text : "Enviou-te uma mensagem na Comunidade.";
-      if (isGroup) body = sender + ": " + body;
-      CallNotifications.showMessage(this, title, body,
-        convId, seq, d.get("fromUserId"), d.get("callerAvatar"));
+      CallNotifications.showMessage(this, title, sender, body,
+        convId, seq, d.get("fromUserId"), d.get("callerAvatar"), isGroup);
       return;
     }
     if ("friend_request".equals(kind) || "run".equals(kind) || "group_invite".equals(kind)) {

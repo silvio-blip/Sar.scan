@@ -152,10 +152,14 @@ export class DeviceSync {
     if (!this.destroyed) this.onState({ phase: "error", message });
   }
 
-  /** Enviar: cria código/QR e espera o outro dispositivo. */
-  async startSend() {
+  /** Enviar: cria código/QR (ou usa código pré-combinado via NFC) e espera o outro dispositivo. */
+  async startSend(presetCode?: string) {
     const { default: PeerCtor } = await import("peerjs");
-    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const cleanPreset = presetCode?.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+    const code =
+      cleanPreset && cleanPreset.length === 6
+        ? cleanPreset
+        : Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, "X");
     const peerId = `sar-sync-${code.toLowerCase()}`;
     this.peer = new PeerCtor(peerId, { debug: 0 });
     this.peer.on("open", () => {
@@ -188,15 +192,31 @@ export class DeviceSync {
     this.onState({ phase: "connecting" });
     const { default: PeerCtor } = await import("peerjs");
     this.peer = new PeerCtor({ debug: 0 });
-    this.peer.on("open", () => {
-      const conn = this.peer!.connect(`sar-sync-${code.toLowerCase()}`, {
-        reliable: true,
-      });
+    const targetPeerId = `sar-sync-${code.toLowerCase()}`;
+    let attempts = 0;
+    const maxAttempts = 5;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const tryConnect = () => {
+      if (this.destroyed || this.finished) return;
+      attempts += 1;
+      const conn = this.peer!.connect(targetPeerId, { reliable: true });
       void this.bind(conn);
+    };
+    this.peer.on("open", () => {
+      tryConnect();
     });
-    this.peer.on("error", () =>
-      this.fail("Não encontrei o outro dispositivo. Confirma o código e se ele está a mostrar o QR."),
-    );
+    this.peer.on("error", (err) => {
+      const errType = (err as { type?: string } | undefined)?.type;
+      if (errType === "peer-unavailable" && attempts < maxAttempts && !this.destroyed && !this.finished) {
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          tryConnect();
+        }, 900);
+        return;
+      }
+      this.fail("Não encontrei o outro dispositivo. Confirma o código e se ele está a mostrar o QR.");
+    });
   }
 
   private async bind(conn: DataConnection) {

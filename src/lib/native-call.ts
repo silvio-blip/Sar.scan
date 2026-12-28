@@ -14,7 +14,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { isNativeApp } from "./native-app";
 
 export type NativeAction = {
-  type: "incoming" | "answer" | "decline" | "end" | "mute" | "callEnded" | "reply" | "markSeen" | "openUrl";
+  type: "incoming" | "answer" | "decline" | "end" | "mute" | "callEnded" | "reply" | "markSeen" | "openUrl" | "nfcSync";
   fromId?: string;
   callId?: string;
   ts?: number;
@@ -25,6 +25,7 @@ export type NativeAction = {
   seq?: string;
   text?: string;
   url?: string;
+  payload?: string;
   id?: string;
 };
 
@@ -48,6 +49,16 @@ type Plugin = {
   requestCameraOnly?: () => Promise<{ granted?: boolean }>;
   requestStartupPermissions?: () => Promise<{ done?: boolean; camera?: boolean; mic?: boolean }>;
   consumePendingActions?: (o?: { keepCallActions?: boolean }) => Promise<{ actions?: string }>;
+  setCallLockScreen?: (o: { active: boolean; hideIfLocked?: boolean }) => Promise<{ active?: boolean }>;
+  isDeviceLocked?: () => Promise<{ locked?: boolean }>;
+  getNfcStatus?: () => Promise<{ available?: boolean; enabled?: boolean }>;
+  setNfcPayload?: (o: { payload: string | null }) => Promise<{ active?: boolean }>;
+  setNfcReader?: (o: { active: boolean }) => Promise<{ active?: boolean }>;
+  openNfcSettings?: () => Promise<unknown>;
+  checkBiometricAvailable?: () => Promise<{ available?: boolean; hasDeviceCredential?: boolean; reason?: string }>;
+  getBiometricLockState?: () => Promise<{ enabled?: boolean; userId?: string }>;
+  setBiometricLockEnabled?: (o: { enabled: boolean; userId?: string }) => Promise<{ enabled?: boolean }>;
+  authenticateBiometric?: (o?: { title?: string; subtitle?: string; allowDeviceCredential?: boolean }) => Promise<{ success?: boolean; cancelled?: boolean; error?: string }>;
   addListener?: (event: string, cb: (d: { action?: NativeAction }) => void) => Promise<unknown>;
 };
 

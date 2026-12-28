@@ -148,8 +148,8 @@ export function WaterReminderScheduler({ userId }: WaterReminderSchedulerProps) 
               channelId: "sar_water",
               schedule: { at: new Date(Date.now() + 3000) },
               sound: "default",
-              smallIcon: "ic_stat_droplet",
-              iconColor: "#aeff00",
+              smallIcon: "ic_stat_sarscan",
+              iconColor: "#5c8a00",
             },
           ],
         });

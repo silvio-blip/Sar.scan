@@ -179,9 +179,14 @@ public class CallServicePlugin extends Plugin {
     call.resolve();
   }
   @PluginMethod public void showMessage(PluginCall call) {
+    String sender = call.getString("sender", "Nova mensagem");
+    String groupTitle = call.getString("groupTitle", "");
+    boolean isGroup = groupTitle != null && !groupTitle.isEmpty();
+    String title = isGroup ? groupTitle : sender;
+    String author = call.getString("authorName", sender);
     CallNotifications.showMessage(getContext(),
-      call.getString("sender", "Nova mensagem"), call.getString("text", ""),
-      call.getString("conversationId"), call.getString("seq"), call.getString("senderId"), call.getString("avatar"));
+      title, author, call.getString("text", ""),
+      call.getString("conversationId"), call.getString("seq"), call.getString("senderId"), call.getString("avatar"), isGroup);
     call.resolve();
   }
   @PluginMethod public void cancelMessage(PluginCall call) {
@@ -191,7 +196,7 @@ public class CallServicePlugin extends Plugin {
   @PluginMethod public void setSession(PluginCall call) {
     NativeActionQueue.putSession(getContext(), call.getString("url"),
       call.getString("anonKey"), call.getString("accessToken"), call.getString("userId"),
-      call.getString("refreshToken"), call.getString("apiBase"));
+      call.getString("refreshToken"), call.getString("apiBase"), call.getString("userName"));
     call.resolve();
   }
   @PluginMethod public void setWaterLocalScheduled(PluginCall call) {
@@ -269,8 +274,216 @@ public class CallServicePlugin extends Plugin {
       : NativeActionQueue.consume(getContext()));
     call.resolve(ret);
   }
+  @PluginMethod public void setCallLockScreen(PluginCall call) {
+    boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
+    boolean hideIfLocked = !Boolean.FALSE.equals(call.getBoolean("hideIfLocked", true));
+    if (getActivity() instanceof MainActivity) {
+      ((MainActivity) getActivity()).setCallLockScreenMode(active, hideIfLocked);
+    }
+    JSObject ret = new JSObject();
+    ret.put("active", active);
+    call.resolve(ret);
+  }
+  @PluginMethod public void isDeviceLocked(PluginCall call) {
+    boolean locked = false;
+    try {
+      android.app.KeyguardManager km = (android.app.KeyguardManager)
+        getContext().getSystemService(Context.KEYGUARD_SERVICE);
+      locked = km != null && km.isKeyguardLocked();
+    } catch (Throwable ignored) {}
+    JSObject ret = new JSObject();
+    ret.put("locked", locked);
+    call.resolve(ret);
+  }
+  @PluginMethod public void getNfcStatus(PluginCall call) {
+    boolean available = false;
+    boolean enabled = false;
+    try {
+      android.nfc.NfcAdapter adapter = android.nfc.NfcAdapter.getDefaultAdapter(getContext());
+      available = adapter != null;
+      enabled = adapter != null && adapter.isEnabled();
+    } catch (Throwable ignored) {}
+    JSObject ret = new JSObject();
+    ret.put("available", available);
+    ret.put("enabled", enabled);
+    call.resolve(ret);
+  }
+  @PluginMethod public void setNfcPayload(PluginCall call) {
+    String payload = call.getString("payload", null);
+    String clean = (payload != null && !payload.isEmpty()) ? payload : null;
+    if (getActivity() instanceof MainActivity) {
+      ((MainActivity) getActivity()).setActiveNfcPayload(clean);
+    } else {
+      SarNfcService.payload = clean;
+    }
+    JSObject ret = new JSObject();
+    ret.put("active", clean != null);
+    call.resolve(ret);
+  }
+  @PluginMethod public void setNfcReader(PluginCall call) {
+    boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
+    if (getActivity() instanceof MainActivity) {
+      ((MainActivity) getActivity()).setNfcReaderActive(active);
+    }
+    JSObject ret = new JSObject();
+    ret.put("active", active);
+    call.resolve(ret);
+  }
+  @PluginMethod public void openNfcSettings(PluginCall call) {
+    try {
+      Intent i = new Intent(android.provider.Settings.ACTION_NFC_SETTINGS);
+      if (getActivity() != null) getActivity().startActivity(i);
+      else { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); getContext().startActivity(i); }
+    } catch (Throwable ignored) {}
+    call.resolve();
+  }
+  @PluginMethod public void checkBiometricAvailable(PluginCall call) {
+    boolean available = false;
+    boolean hasDeviceCredential = false;
+    String reason = "unsupported";
+    try {
+      android.app.KeyguardManager km = (android.app.KeyguardManager)
+        getContext().getSystemService(Context.KEYGUARD_SERVICE);
+      hasDeviceCredential = km != null && km.isDeviceSecure();
+      if (android.os.Build.VERSION.SDK_INT >= 30) {
+        android.hardware.biometrics.BiometricManager bm =
+          getContext().getSystemService(android.hardware.biometrics.BiometricManager.class);
+        if (bm != null) {
+          int res = bm.canAuthenticate(
+            android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+              | android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+          );
+          if (res == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) {
+            available = true;
+            reason = "ok";
+          } else if (res == android.hardware.biometrics.BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) {
+            reason = "none_enrolled";
+          } else if (res == android.hardware.biometrics.BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) {
+            reason = "no_hardware";
+          } else {
+            reason = "unavailable";
+          }
+        }
+      } else if (android.os.Build.VERSION.SDK_INT >= 29) {
+        android.hardware.biometrics.BiometricManager bm =
+          getContext().getSystemService(android.hardware.biometrics.BiometricManager.class);
+        if (bm != null) {
+          int res = bm.canAuthenticate();
+          if (res == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) {
+            available = true;
+            reason = "ok";
+          } else if (res == android.hardware.biometrics.BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) {
+            reason = "none_enrolled";
+          } else {
+            reason = "unavailable";
+          }
+        }
+      } else if (android.os.Build.VERSION.SDK_INT == 28 && hasDeviceCredential) {
+        available = true;
+        reason = "ok";
+      }
+    } catch (Throwable ignored) {}
+    JSObject ret = new JSObject();
+    ret.put("available", available);
+    ret.put("hasDeviceCredential", hasDeviceCredential);
+    ret.put("reason", reason);
+    call.resolve(ret);
+  }
+  @PluginMethod public void getBiometricLockState(PluginCall call) {
+    SharedPreferences sp = getContext().getSharedPreferences("sar_security", Context.MODE_PRIVATE);
+    JSObject ret = new JSObject();
+    ret.put("enabled", sp.getBoolean("bio_lock_enabled", false));
+    ret.put("userId", sp.getString("bio_lock_uid", ""));
+    call.resolve(ret);
+  }
+  @PluginMethod public void setBiometricLockEnabled(PluginCall call) {
+    boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+    String userId = call.getString("userId", "");
+    SharedPreferences sp = getContext().getSharedPreferences("sar_security", Context.MODE_PRIVATE);
+    if (enabled && userId != null && !userId.isEmpty()) {
+      sp.edit().putBoolean("bio_lock_enabled", true).putString("bio_lock_uid", userId).apply();
+    } else {
+      sp.edit().putBoolean("bio_lock_enabled", false).putString("bio_lock_uid", "").apply();
+    }
+    JSObject ret = new JSObject();
+    ret.put("enabled", enabled);
+    call.resolve(ret);
+  }
+  @PluginMethod public void authenticateBiometric(PluginCall call) {
+    if (android.os.Build.VERSION.SDK_INT < 28 || getActivity() == null) {
+      JSObject ret = new JSObject();
+      ret.put("success", false);
+      ret.put("cancelled", false);
+      ret.put("error", "Biometria não suportada neste dispositivo.");
+      call.resolve(ret);
+      return;
+    }
+    final String title = call.getString("title", "Desbloquear Sar Scan");
+    final String subtitle = call.getString("subtitle", "Confirma a tua impressão digital");
+    final boolean allowCredential = !Boolean.FALSE.equals(call.getBoolean("allowDeviceCredential", true));
+    final java.util.concurrent.atomic.AtomicBoolean settled = new java.util.concurrent.atomic.AtomicBoolean(false);
+    final java.util.concurrent.Executor executor = androidx.core.content.ContextCompat.getMainExecutor(getContext());
+    getActivity().runOnUiThread(() -> {
+      try {
+        android.hardware.biometrics.BiometricPrompt.Builder builder =
+          new android.hardware.biometrics.BiometricPrompt.Builder(getActivity())
+            .setTitle(title)
+            .setSubtitle(subtitle);
+        if (android.os.Build.VERSION.SDK_INT >= 30 && allowCredential) {
+          builder.setAllowedAuthenticators(
+            android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+              | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+          );
+        } else {
+          builder.setNegativeButton("Cancelar", executor, (dialog, which) -> {
+            if (settled.compareAndSet(false, true)) {
+              JSObject ret = new JSObject();
+              ret.put("success", false);
+              ret.put("cancelled", true);
+              call.resolve(ret);
+            }
+          });
+        }
+        android.os.CancellationSignal cancelSignal = new android.os.CancellationSignal();
+        android.hardware.biometrics.BiometricPrompt prompt = builder.build();
+        prompt.authenticate(cancelSignal, executor, new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+          @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult result) {
+            if (settled.compareAndSet(false, true)) {
+              JSObject ret = new JSObject();
+              ret.put("success", true);
+              call.resolve(ret);
+            }
+          }
+          @Override public void onAuthenticationError(int errorCode, CharSequence errString) {
+            if (settled.compareAndSet(false, true)) {
+              boolean cancelled = errorCode == android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
+                || errorCode == android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_CANCELED
+                || errorCode == 13; // ERROR_NEGATIVE_BUTTON
+              JSObject ret = new JSObject();
+              ret.put("success", false);
+              ret.put("cancelled", cancelled);
+              ret.put("error", errString != null ? errString.toString() : "Falha na autenticação.");
+              call.resolve(ret);
+            }
+          }
+          @Override public void onAuthenticationFailed() {
+            // O próprio diálogo do Android deixa tentar novamente.
+          }
+        });
+      } catch (Throwable e) {
+        if (settled.compareAndSet(false, true)) {
+          JSObject ret = new JSObject();
+          ret.put("success", false);
+          ret.put("cancelled", false);
+          ret.put("error", e.getMessage() != null ? e.getMessage() : "Erro biométrico.");
+          call.resolve(ret);
+        }
+      }
+    });
+  }
   @Override protected void handleOnDestroy() {
     stopForegroundRingtone();
+    SarNfcService.payload = null;
     if (receiver != null) {
       try { getContext().unregisterReceiver(receiver); } catch (Exception ignored) {}
       receiver = null;

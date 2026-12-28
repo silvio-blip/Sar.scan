@@ -23,6 +23,9 @@ import {
   Bell,
   Ruler,
   Loader2,
+  Fingerprint,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
@@ -35,6 +38,14 @@ import { MetasEditor } from "./metas";
 import { ObjetivoEditor } from "./objetivo";
 import { DadosFisicosEditor } from "./dados-fisicos";
 import { useTranslation, SUPPORTED_LANGUAGES } from "@/lib/strings";
+import { toast } from "@/lib/toast";
+import {
+  BIOMETRIC_LOCK_EVENT,
+  authenticateBiometric,
+  checkBiometricAvailable,
+  getBiometricLockState,
+  setBiometricLockEnabled,
+} from "@/lib/biometric-lock";
 
 export const Route = createFileRoute("/_app/perfil/")({ component: PerfilPage });
 
@@ -53,6 +64,148 @@ export function PerfilPage() {
   const [showSignOutDialog, setShowSignOutDialog] = useState(false);
   const [signOutOrigin, setSignOutOrigin] = useState<GlassGrowOrigin>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [bioEnabled, setBioEnabled] = useState(false);
+  const [bioBusy, setBioBusy] = useState(false);
+  const [showBioPassModal, setShowBioPassModal] = useState(false);
+  const [bioModalOrigin, setBioModalOrigin] = useState<GlassGrowOrigin>(null);
+  const [bioPassword, setBioPassword] = useState("");
+  const [bioShowPass, setBioShowPass] = useState(false);
+  const [bioError, setBioError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setBioEnabled(false);
+      return;
+    }
+    let cancelled = false;
+    void getBiometricLockState().then((st) => {
+      if (!cancelled) setBioEnabled(st.enabled && st.userId === user.id);
+    });
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ enabled?: boolean; userId?: string }>).detail;
+      setBioEnabled(!!detail?.enabled && detail?.userId === user.id);
+    };
+    window.addEventListener(BIOMETRIC_LOCK_EVENT, onChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(BIOMETRIC_LOCK_EVENT, onChanged);
+    };
+  }, [user?.id]);
+
+  const hasPasswordIdentity = useMemo(() => {
+    if (!user?.email) return false;
+    const providers = (user.app_metadata?.providers as string[] | undefined) ?? [];
+    return (
+      providers.includes("email") ||
+      Boolean(user.identities?.some((i) => i.provider === "email"))
+    );
+  }, [user]);
+
+  const activateBiometricAfterCheck = async () => {
+    if (!user?.id) return;
+    setBioBusy(true);
+    try {
+      const res = await authenticateBiometric({
+        title: "Ativar impressão digital",
+        subtitle: "Confirma a tua impressão digital para proteger o Sar Scan",
+      });
+      if (!res.success) {
+        if (!res.cancelled) {
+          toast.error(res.error || "Não foi possível confirmar a impressão digital.");
+        }
+        return;
+      }
+      const saved = await setBiometricLockEnabled(true, user.id);
+      if (saved) {
+        setBioEnabled(true);
+        toast.success("Bloqueio por impressão digital ativado.");
+      } else {
+        toast.error("Não foi possível guardar a configuração biométrica.");
+      }
+    } finally {
+      setBioBusy(false);
+    }
+  };
+
+  const handleToggleBiometric = async (next: boolean, originEl?: HTMLElement | null) => {
+    if (!user?.id || bioBusy) return;
+    if (!next) {
+      setBioBusy(true);
+      try {
+        const res = await authenticateBiometric({
+          title: "Desativar impressão digital",
+          subtitle: "Confirma a tua identidade para desativar o bloqueio",
+        });
+        if (!res.success) {
+          if (!res.cancelled) {
+            toast.error(res.error || "Não foi possível confirmar a tua identidade.");
+          }
+          return;
+        }
+        await setBiometricLockEnabled(false, "");
+        setBioEnabled(false);
+        toast.success("Bloqueio por impressão digital desativado.");
+      } finally {
+        setBioBusy(false);
+      }
+      return;
+    }
+
+    const avail = await checkBiometricAvailable();
+    if (!avail.available) {
+      const msg =
+        avail.reason === "web"
+          ? "Disponível apenas na aplicação Android."
+          : avail.reason === "none_enrolled"
+            ? "Adiciona uma impressão digital nas Definições do Android primeiro."
+            : avail.reason === "no_hardware"
+              ? "Este dispositivo não tem leitor de impressão digital."
+              : "Bloqueio por impressão digital indisponível neste dispositivo.";
+      toast.error(msg);
+      return;
+    }
+
+    if (hasPasswordIdentity) {
+      if (originEl) {
+        const r = originEl.getBoundingClientRect();
+        setBioModalOrigin({ left: r.left, top: r.top, width: r.width, height: r.height });
+      } else {
+        setBioModalOrigin(null);
+      }
+      setBioPassword("");
+      setBioShowPass(false);
+      setBioError(null);
+      setShowBioPassModal(true);
+      return;
+    }
+
+    await activateBiometricAfterCheck();
+  };
+
+  const handleConfirmBioPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user?.email || !bioPassword.trim() || bioBusy) return;
+    setBioBusy(true);
+    setBioError(null);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: bioPassword,
+      });
+      if (error) {
+        setBioError("Palavra-passe incorreta. Tenta novamente.");
+        return;
+      }
+      setShowBioPassModal(false);
+      setBioPassword("");
+      setBioBusy(false);
+      await activateBiometricAfterCheck();
+    } catch {
+      setBioError("Não foi possível validar a palavra-passe.");
+    } finally {
+      setBioBusy(false);
+    }
+  };
 
   const { data: rewards } = useQuery({
     queryKey: ["rewards", user?.id],
@@ -215,6 +368,29 @@ export function PerfilPage() {
       {/* Segurança e conta */}
       <Section title={t("profile.sectionSecurity")}>
         {isAdmin && <Row to="/admin" Icon={Shield} label={t("profile.adminPanel")} />}
+        <div
+          id="bio-lock-row"
+          className="flat-row relative flex min-w-0 items-center gap-4 overflow-visible px-5 py-4"
+        >
+          <RowIcon Icon={Fingerprint} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-medium text-base text-black">
+              Impressão digital
+            </div>
+            <div className="text-xs text-black/50">
+              Pedir desbloqueio ao abrir a aplicação
+            </div>
+          </div>
+          <Switch
+            label=""
+            color="#2f4a00"
+            checked={bioEnabled}
+            disabled={bioBusy}
+            onChange={(checked) => {
+              void handleToggleBiometric(checked, document.getElementById("bio-lock-row"));
+            }}
+          />
+        </div>
         <Row to="/perfil/alterar-senha" Icon={Lock} label={t("profile.changePassword")} />
         <Row to="/direitos-privacidade" Icon={Shield} label={t("profile.privacy")} />
         <Row to="/perfil/excluir-conta" Icon={Trash2} label={t("profile.deleteAccount")} danger />
@@ -284,6 +460,85 @@ export function PerfilPage() {
               </GlassButton>
             </div>
           </div>
+        )}
+      </GlassGrowModal>
+
+      {/* Dialog de confirmação de palavra-passe para ativar impressão digital */}
+      <GlassGrowModal
+        variant="info"
+        open={showBioPassModal}
+        onClose={() => {
+          if (bioBusy) return;
+          setShowBioPassModal(false);
+          setBioPassword("");
+          setBioError(null);
+        }}
+        origin={bioModalOrigin}
+        ariaLabel="Confirmar palavra-passe"
+        closeLabel={t("common.close")}
+        panelClassName="max-w-sm rounded-[28px]"
+        contentClassName="rounded-[28px] p-6"
+      >
+        {(requestClose) => (
+          <form onSubmit={(e) => void handleConfirmBioPassword(e)} className="space-y-4">
+            <div className="space-y-2.5 text-center">
+              <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-primary/[0.08] text-primary">
+                <Fingerprint className="size-6" />
+              </div>
+              <h2 className="ios-title text-black">Confirmar palavra-passe</h2>
+              <p className="text-sm text-black/55">
+                Introduz a palavra-passe da tua conta para ativar o desbloqueio por impressão digital.
+              </p>
+            </div>
+
+            <div className="relative">
+              <input
+                type={bioShowPass ? "text" : "password"}
+                value={bioPassword}
+                onChange={(e) => {
+                  setBioPassword(e.target.value);
+                  if (bioError) setBioError(null);
+                }}
+                autoComplete="current-password"
+                placeholder="Palavra-passe da conta"
+                className="w-full rounded-2xl bg-black/[0.05] px-4 py-3 pr-11 text-sm text-black outline-none ring-1 ring-black/10 focus:ring-black/30"
+              />
+              <button
+                type="button"
+                aria-label={bioShowPass ? "Esconder palavra-passe" : "Mostrar palavra-passe"}
+                onClick={() => setBioShowPass((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-black/45"
+              >
+                {bioShowPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+
+            {bioError && (
+              <p role="alert" className="text-center text-xs font-medium text-destructive">
+                {bioError}
+              </p>
+            )}
+
+            <div className="flex flex-row gap-3 pt-1">
+              <GlassButton
+                size="lg"
+                disabled={bioBusy}
+                className="flex-1 text-[15px] text-black"
+                onClick={requestClose}
+              >
+                Cancelar
+              </GlassButton>
+              <GlassButton
+                material="tinted"
+                size="lg"
+                disabled={bioBusy || !bioPassword.trim()}
+                className="flex-1 bg-black text-[15px] text-white"
+                type="submit"
+              >
+                {bioBusy ? <Loader2 className="size-4 animate-spin" /> : "Continuar"}
+              </GlassButton>
+            </div>
+          </form>
         )}
       </GlassGrowModal>
     </div>
