@@ -134,18 +134,35 @@ export async function applyCampaignBonusInternal(userId: string): Promise<{
   message?: string;
 }> {
   try {
-    const config = await getCampaignConfigServer();
+    // Run config, reward check, profile date, and current subscription reads in parallel
+    const [
+      config,
+      { data: existingRewards, error: rewError },
+      { data: profile },
+      { data: currentSub },
+    ] = await Promise.all([
+      getCampaignConfigServer(),
+      (supabaseAdmin as any)
+        .from("rewards")
+        .select("id, bonus_aplicado")
+        .eq("user_id", userId)
+        .eq("titulo", "Bónus de Registo a Tempo: Campanha Especial")
+        .limit(1),
+      (supabaseAdmin as any)
+        .from("profiles")
+        .select("created_at")
+        .eq("id", userId)
+        .maybeSingle(),
+      (supabaseAdmin as any)
+        .from("subscriptions")
+        .select("*")
+        .eq("user_id", userId)
+        .maybeSingle(),
+    ]);
+
     if (!config.enabled || !config.startDate || !config.endDate || config.bonusScans <= 0) {
       return { success: true, applied: false, message: "Campanha inativa ou sem bônus." };
     }
-
-    // 1. Check if the user ALREADY has a campaign reward recorded in the database
-    const { data: existingRewards, error: rewError } = await (supabaseAdmin as any)
-      .from("rewards")
-      .select("id, bonus_aplicado")
-      .eq("user_id", userId)
-      .eq("titulo", "Bónus de Registo a Tempo: Campanha Especial")
-      .limit(1);
 
     if (rewError) {
       console.warn("[Campaign Server] Aviso ao consultar rewards:", rewError.message);
@@ -163,13 +180,6 @@ export async function applyCampaignBonusInternal(userId: string): Promise<{
       };
     }
 
-    // 2. Check user's profile registration date
-    const { data: profile } = await (supabaseAdmin as any)
-      .from("profiles")
-      .select("created_at")
-      .eq("id", userId)
-      .maybeSingle();
-
     const regTime = parseDateResilient(profile?.created_at);
     const startTime = parseDateResilient(config.startDate);
     const endTime = parseDateResilient(config.endDate);
@@ -182,38 +192,32 @@ export async function applyCampaignBonusInternal(userId: string): Promise<{
       };
     }
 
-    // 3. User is eligible and has NOT received the bonus yet. Fetch current subscription.
-    const { data: currentSub } = await (supabaseAdmin as any)
-      .from("subscriptions")
-      .select("*")
-      .eq("user_id", userId)
-      .maybeSingle();
-
     const currentCredits = (currentSub as any)?.scans_credits ?? 3;
     const finalCredits = currentCredits + config.bonusScans;
+    const nowIso = new Date().toISOString();
 
-    // 4. Update subscription credits atomically
-    await (supabaseAdmin as any).from("subscriptions").upsert(
-      {
+    // Update subscription credits and record reward atomically in parallel
+    await Promise.all([
+      (supabaseAdmin as any).from("subscriptions").upsert(
+        {
+          user_id: userId,
+          status: (currentSub as any)?.status ?? "free",
+          plan: (currentSub as any)?.plan ?? null,
+          scans_credits: finalCredits,
+          updated_at: nowIso,
+        },
+        { onConflict: "user_id" },
+      ),
+      (supabaseAdmin as any).from("rewards").insert({
         user_id: userId,
-        status: (currentSub as any)?.status ?? "free",
-        plan: (currentSub as any)?.plan ?? null,
-        scans_credits: finalCredits,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" },
-    );
-
-    // 5. Insert reward record using supabaseAdmin (bypasses RLS so it is permanently saved in DB)
-    await (supabaseAdmin as any).from("rewards").insert({
-      user_id: userId,
-      titulo: "Bónus de Registo a Tempo: Campanha Especial",
-      descricao: `Parabéns por se registar a tempo da nossa Campanha de Lançamento! Recebeu +${config.bonusScans} scans adicionais e o Chatbot IA Nutricionista foi desbloqueado gratuitamente por ${config.freeAiDays} dias.`,
-      bonus_scans: config.bonusScans,
-      bonus_aplicado: true,
-      lida: false,
-      created_at: new Date().toISOString(),
-    });
+        titulo: "Bónus de Registo a Tempo: Campanha Especial",
+        descricao: `Parabéns por se registar a tempo da nossa Campanha de Lançamento! Recebeu +${config.bonusScans} scans adicionais e o Chatbot IA Nutricionista foi desbloqueado gratuitamente por ${config.freeAiDays} dias.`,
+        bonus_scans: config.bonusScans,
+        bonus_aplicado: true,
+        lida: false,
+        created_at: nowIso,
+      }),
+    ]);
 
     console.log(
       `[Campaign Server] Bónus de campanha aplicado com sucesso para o utilizador ${userId}! +${config.bonusScans} scans (Total: ${finalCredits})`,

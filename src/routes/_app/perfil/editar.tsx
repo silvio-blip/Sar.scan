@@ -23,11 +23,42 @@ function EditarPerfil() {
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatar_url ?? "");
   const [saving, setSaving] = useState(false);
   const [publicProfile, setPublicProfile] = useState<boolean | null>(null);
+  const nomeDirtyRef = useRef(false);
+  const avatarDirtyRef = useRef(false);
+
   useEffect(() => {
-    if (!user) return;
-    void supabase.from("community_profiles").select("profile_privacy").eq("user_id", user.id).maybeSingle()
-      .then(({ data }) => setPublicProfile(data?.profile_privacy === "public"));
-  }, [user]);
+    if (!nomeDirtyRef.current && profile?.nome != null) setNome(profile.nome);
+    if (!avatarDirtyRef.current && profile?.avatar_url != null) setAvatarUrl(profile.avatar_url);
+  }, [profile?.nome, profile?.avatar_url]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let alive = true;
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from("community_profiles")
+          .select("profile_privacy")
+          .eq("user_id", user.id)
+          .maybeSingle();
+        if (!alive) return;
+        if (error) {
+          console.warn("[EditarPerfil] Erro ao ler privacidade:", error);
+          setPublicProfile(false);
+          return;
+        }
+        setPublicProfile(data?.profile_privacy === "public");
+      } catch (err) {
+        if (!alive) return;
+        console.warn("[EditarPerfil] Falha ao ler privacidade:", err);
+        setPublicProfile(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [user?.id]);
+
   const biometric = useBiometricUnlockToggle();
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -64,6 +95,7 @@ function EditarPerfil() {
       const { error } = await supabase.storage.from("avatars").upload(path, file, { upsert: true });
       if (error) throw error;
       const { data } = supabase.storage.from("avatars").getPublicUrl(path);
+      avatarDirtyRef.current = true;
       setAvatarUrl(data.publicUrl);
       toast.success("Foto carregada");
     } catch (e: any) {
@@ -107,6 +139,7 @@ function EditarPerfil() {
               .upload(path, file, { upsert: true });
             if (error) throw error;
             const { data } = supabase.storage.from("avatars").getPublicUrl(path);
+            avatarDirtyRef.current = true;
             setAvatarUrl(data.publicUrl);
             toast.success("Foto carregada");
           } catch (uploadErr) {
@@ -130,26 +163,122 @@ function EditarPerfil() {
     }
   };
 
-  const save = async () => {
-    if (!user) return;
-    if (!nome.trim()) { toast.error(t("editProfile.nameRequired")); return; }
-    setSaving(true);
-    const { error } = await supabase
-      .from("profiles")
-      .update({ nome: nome.trim(), avatar_url: avatarUrl || null })
-      .eq("id", user.id);
-    if (!error && publicProfile !== null) {
-      await supabase.from("community_profiles")
-        .upsert({ user_id: user.id, profile_privacy: publicProfile ? "public" : "private" }, { onConflict: "user_id" });
+  const makeSafeUsername = (seed: string) => {
+    const cleaned = seed
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9_.]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 24);
+    return cleaned.length >= 3 ? cleaned : `user_${user?.id?.slice(0, 6) ?? "sar"}`;
+  };
+
+  const persistPrivacy = async (
+    uid: string,
+    isPublic: boolean,
+    displayName: string,
+    avatar: string | null,
+  ) => {
+    const privacy = isPublic ? "public" : "private";
+    const { data: updated, error: updateErr } = await supabase
+      .from("community_profiles")
+      .update({
+        profile_privacy: privacy,
+        display_name: displayName.slice(0, 80),
+        avatar_url: avatar,
+      })
+      .eq("user_id", uid)
+      .select("user_id")
+      .maybeSingle();
+
+    if (updateErr) return updateErr;
+
+    if (!updated) {
+      const base = makeSafeUsername(displayName || user?.email?.split("@")[0] || "corredor");
+      let lastErr: { code?: string; message?: string } | null = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const username =
+          attempt === 0 ? base : `${base.slice(0, 19)}_${Math.random().toString(36).slice(2, 6)}`;
+        const { error: insertErr } = await supabase.from("community_profiles").insert({
+          user_id: uid,
+          username,
+          display_name: displayName.slice(0, 80),
+          avatar_url: avatar,
+          profile_privacy: privacy,
+        });
+        if (!insertErr) {
+          lastErr = null;
+          break;
+        }
+        if (insertErr.code === "23505") {
+          const { data: raced } = await supabase
+            .from("community_profiles")
+            .update({ profile_privacy: privacy, display_name: displayName.slice(0, 80), avatar_url: avatar })
+            .eq("user_id", uid)
+            .select("user_id")
+            .maybeSingle();
+          if (raced) {
+            lastErr = null;
+            break;
+          }
+          lastErr = insertErr;
+          continue;
+        }
+        return insertErr;
+      }
+      if (lastErr) return lastErr;
     }
-    setSaving(false);
-    if (error) {
-      toast.error(error.message);
+
+    void import("@/lib/community")
+      .then((m) => m.setCachedProfilePrivacy(uid, privacy))
+      .catch(() => undefined);
+    return null;
+  };
+
+  const save = async () => {
+    if (!user) {
+      toast.error("Sessão expirada. Inicia sessão novamente.");
       return;
     }
-    await refresh();
-    toast.success(t("editProfile.success")); sweepSuccess();
-    nav({ to: "/perfil" });
+    const trimmedName = nome.trim();
+    if (!trimmedName) {
+      toast.error(t("editProfile.nameRequired"));
+      return;
+    }
+    setSaving(true);
+    try {
+      const nextAvatar = avatarUrl || null;
+      const { error } = await supabase
+        .from("profiles")
+        .update({ nome: trimmedName, avatar_url: nextAvatar })
+        .eq("id", user.id);
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      if (publicProfile !== null) {
+        const privacyError = await persistPrivacy(user.id, publicProfile, trimmedName, nextAvatar);
+        if (privacyError) {
+          toast.error(privacyError.message || "Não foi possível guardar a privacidade do perfil.");
+          return;
+        }
+      }
+      await Promise.race([
+        refresh(),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+      ]);
+      toast.success(t("editProfile.success"));
+      try {
+        sweepSuccess();
+      } catch {
+        // Não bloquear navegação se o efeito visual falhar.
+      }
+      nav({ to: "/perfil" });
+    } catch (err: any) {
+      toast.error(err?.message ?? "Erro ao guardar alterações.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -215,7 +344,10 @@ function EditarPerfil() {
             id="nome"
             size="lg"
             value={nome}
-            onValueChange={(value) => setNome(value)}
+            onValueChange={(value) => {
+              nomeDirtyRef.current = true;
+              setNome(value);
+            }}
             clearLabel={t("common.close")}
             className="w-full"
             inputClassName="font-medium"
@@ -239,7 +371,7 @@ function EditarPerfil() {
           aria-label="Perfil público"
           disabled={publicProfile === null}
           onClick={() => setPublicProfile((v) => !v)}
-          className={`relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-40 ${publicProfile ? "bg-[#22c55e]" : "bg-black/15"}`}
+          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors disabled:opacity-40 ${publicProfile ? "bg-[#22c55e]" : "bg-black/15"}`}
         >
           <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform duration-200 ease-out ${publicProfile ? "translate-x-6" : "translate-x-0"}`} />
         </button>
@@ -280,7 +412,7 @@ function EditarPerfil() {
         className="w-full bg-primary text-[15px] text-primary-foreground"
         style={{ height: 54 }}
         onClick={save}
-        disabled={saving || !nome.trim()}
+        disabled={saving}
       >
         {saving && <Loader2 className="size-4 animate-spin" />}
         {t("editProfile.save")}

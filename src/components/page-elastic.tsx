@@ -402,6 +402,7 @@ export function PageElastic({
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const handEnabled = !reducedMotion;
   const [handVisible, setHandVisible] = useState(false);
+  const [handMounted, setHandMounted] = useState(false);
   const [skeletonVisible, setSkeletonVisible] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const gravRef = useRef<GravEl[]>([]);
@@ -420,16 +421,7 @@ export function PageElastic({
     kickPhysics();
   };
 
-  // Transform da página como na prévia: translateY(D*0,86) + scale de
-  // tecido subtil, origem no topo ao puxar para baixo (fundo ao contrário).
-  const pageY = useTransform(y, (v) => v * 0.58);
-  const pageScaleY = useTransform(y, (v) => 1 + Math.min(Math.abs(v) / 2400, 0.018));
-  const pageScaleX = useTransform(y, (v) => 1 - Math.min(Math.abs(v) / 2400, 0.018) * 0.4);
-  const pageOrigin = useTransform(y, (v) => (v >= 0 ? "50% 0%" : "50% 100%"));
-  // Transform DIRETO no DOM do wrapper (não só MotionValue->motion.div):
-  // garante que o esticão aparece mesmo onde o binding do motion era
-  // sobrescrito (scanner/chat). pageY/scale acima ficam como registo.
-  void pageY; void pageScaleY; void pageScaleX; void pageOrigin;
+  // Transform direto no DOM do wrapper (sem hooks useTransform não usados).
   // Esconde a mão e pára o vídeo (sem seeks: o currentTime só é reposto
   // a 0 uma vez no início da sequência de refresh, como em 11f1396).
   const hideHand = () => {
@@ -765,7 +757,10 @@ export function PageElastic({
         topClampRef.current = pull > 0;
         // Mão invisível enquanto puxa/segura (11f1396): só pré-carrega o
         // vídeo para tocar fluido no instante em que largar p/ refresh.
-        if (pull > 0 && handEnabled) void preloadPullHandVideo();
+        if (pull > 0 && handEnabled) {
+          setHandMounted(true);
+          void preloadPullHandVideo();
+        }
         ensureGravity();
         // Começou já na extremidade: excesso = dy inteiro. Chegou à
         // extremidade a meio do gesto (scroll mexeu): excesso só do
@@ -1007,7 +1002,7 @@ export function PageElastic({
             parte da parte de cima da página — se o utilizador fizer
             scroll para cima durante o refresh, a mão vai junto com a
             página, nunca flutua fixa no ecrã. */}
-        {handEnabled && <PullHandVideo videoRef={videoRef} visible={handVisible} />}
+        {handEnabled && handMounted && <PullHandVideo videoRef={videoRef} visible={handVisible} />}
         {children}
         {/* Skeleton da atualização: por cima do conteúdo (que continua
             montado e com o estado intacto por baixo), só até à altura do

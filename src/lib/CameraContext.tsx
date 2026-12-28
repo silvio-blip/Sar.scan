@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import { isNativeApp } from "@/lib/native-app";
 import { toast } from "@/lib/toast";
 import { initAppNotifications } from "./notifications";
@@ -9,6 +17,8 @@ interface CameraContextType {
     preferredFacing?: "environment" | "user",
     opts?: { silent?: boolean; force?: boolean },
   ) => Promise<void>;
+  prepareCamera: () => Promise<boolean | null>;
+  prewarmCamera: (preferredFacing?: "environment" | "user") => void;
   cameraError: "denied" | "unavailable" | null;
   startCameraWithId: (deviceId: string) => Promise<void>;
   stopCamera: (keepState?: boolean) => void;
@@ -55,6 +65,13 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
   const facingModeRef = useRef<"environment" | "user">("environment");
   const permissionCheckedRef = useRef<boolean>(false);
+  const permissionGrantedRef = useRef<boolean | null>(null);
+  const preparePromiseRef = useRef<Promise<boolean | null> | null>(null);
+  const prewarmTimerRef = useRef<number | null>(null);
+  const preferredDeviceIdRef = useRef<Record<"environment" | "user", string | null>>({
+    environment: null,
+    user: null,
+  });
   const devicesListRef = useRef<MediaDeviceInfo[]>([]);
   const isSwitchingRef = useRef<boolean>(false);
 
@@ -124,38 +141,78 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // NotAllowedError ("sem permissão") mesmo com permissão dada no
   // site. Import dinâmico regista o plugin (como nutrition-modal).
   // Devolve true se permissão concedida, false se negada, null web.
-  const ensurePermissions = useCallback(async (): Promise<boolean | null> => {
+  const ensurePermissions = useCallback(async (opts?: { prompt?: boolean }): Promise<boolean | null> => {
+    const shouldPrompt = opts?.prompt !== false;
     try {
       if (isNativeApp()) {
         if (!permissionCheckedRef.current) {
           permissionCheckedRef.current = true;
-          await initAppNotifications().catch(() => {});
+          // Não bloquear abertura da câmara à espera das notificações
+          void initAppNotifications().catch(() => {});
         }
         const { Camera } = await import("@capacitor/camera");
         let check = await Camera.checkPermissions();
-        if (check?.camera !== "granted") {
+        if (shouldPrompt && check?.camera !== "granted") {
           addLog("[CameraContext] Solicitando permissão nativa de câmera...");
           check = await Camera.requestPermissions({ permissions: ["camera"] });
         }
         const granted = check?.camera === "granted";
+        permissionGrantedRef.current = granted;
         addLog(`[CameraContext] Permissão nativa de câmera: ${check?.camera}`);
-        if (granted) { noteCameraSuccess(); setCameraError(null); }
+        if (granted) {
+          noteCameraSuccess();
+          setCameraError(null);
+        }
         return granted;
       }
       // Web: estado sem prompt; concedida limpa backoff/erro presos.
       const status = await navigator.permissions
         ?.query({ name: "camera" as PermissionName })
         .catch(() => null);
-      if (status?.state === "granted") { noteCameraSuccess(); setCameraError(null); return true; }
-      return status?.state === "denied" ? false : null;
+      if (status?.state === "granted") {
+        permissionGrantedRef.current = true;
+        noteCameraSuccess();
+        setCameraError(null);
+        return true;
+      }
+      if (status?.state === "denied") {
+        permissionGrantedRef.current = false;
+        return false;
+      }
+      permissionGrantedRef.current = null;
+      return null;
     } catch (e) {
       addLog("[CameraContext] Erro na verificação de permissão de câmera:", e);
       return null;
     }
   }, [addLog, noteCameraSuccess]);
 
+  // Prepara módulo nativo, estado de permissão (sem prompt) e lista de
+  // sensores em paralelo para que entrar no Scanner seja instantâneo.
+  const prepareCamera = useCallback(async (): Promise<boolean | null> => {
+    if (preparePromiseRef.current) return preparePromiseRef.current;
+    const job = (async () => {
+      try {
+        const [granted] = await Promise.all([
+          ensurePermissions({ prompt: false }),
+          refreshDevices().catch(() => {}),
+          import("@/lib/local-food-detector").catch(() => {}),
+        ]);
+        return granted;
+      } finally {
+        preparePromiseRef.current = null;
+      }
+    })();
+    preparePromiseRef.current = job;
+    return job;
+  }, [ensurePermissions, refreshDevices]);
+
   const stopCamera = useCallback(
     (keepState = false) => {
+      if (prewarmTimerRef.current !== null) {
+        window.clearTimeout(prewarmTimerRef.current);
+        prewarmTimerRef.current = null;
+      }
       if (streamRef.current) {
         addLog(`Parando câmera ativa (keepState: ${keepState})...`);
         const stopping = streamRef.current;
@@ -287,8 +344,11 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setFacingMode(activeMode);
         addLog(`startCamera acionado. Modo pretendido: ${activeMode}`);
 
-        // 2. Permissão nativa verificada/pedida em cada arranque.
-        await ensurePermissions();
+        // 2. Permissão nativa e lista de sensores em PARALELO (elimina waterfall).
+        await Promise.all([
+          ensurePermissions(),
+          devicesListRef.current.length === 0 ? refreshDevices().catch(() => {}) : Promise.resolve(),
+        ]);
 
         if (!navigator.mediaDevices?.getUserMedia) {
           throw new Error("Suporte a getUserMedia indisponível no dispositivo.");
@@ -310,23 +370,31 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
 
         // 4. Alternar frontal/traseira (Zerox: traseira não abria):
-        // facingMode "ideal" + fallback {video:true} devolvia a MESMA
-        // câmara (frontal) e o estado virava na mesma. Agora: exact
-        // primeiro, depois deviceId exacto dos sensores com label do
-        // lado pedido, e verificação do facingMode REAL da track —
-        // se vier o lado errado e houver alternativas, pára e tenta
-        // a seguinte. Estado final = lado real obtido.
-        await refreshDevices().catch(() => {});
+        // Usa o último deviceId funcional em primeiro lugar (abertura no 1.º
+        // getUserMedia), depois exact facingMode, depois deviceIds com label do
+        // lado pedido e verificação do facingMode REAL da track.
         const labelSide = (label: string): "environment" | "user" | null => {
           const l = label.toLowerCase();
           if (/back|rear|environment|traseira|facing back/.test(l)) return "environment";
           if (/front|user|frontal|selfie|facing front/.test(l)) return "user";
           return null;
         };
+        const rememberedId = preferredDeviceIdRef.current[activeMode];
         const sideDevices = devicesListRef.current.filter(
-          (d) => d.deviceId && labelSide(d.label) === activeMode,
+          (d) => d.deviceId && labelSide(d.label) === activeMode && d.deviceId !== rememberedId,
         );
         const constraintsToTry: MediaStreamConstraints[] = [
+          ...(rememberedId
+            ? [
+                {
+                  video: {
+                    deviceId: { exact: rememberedId },
+                    width: { ideal: 1280 },
+                    height: { ideal: 720 },
+                  },
+                },
+              ]
+            : []),
           { video: { facingMode: { exact: activeMode }, width: { ideal: 1280 }, height: { ideal: 720 } } },
           ...sideDevices.map((d) => ({
             video: { deviceId: { exact: d.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -398,13 +466,26 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             );
         }
 
+        const activeTrack = newStream.getVideoTracks()[0];
+        const activeSettings = activeTrack?.getSettings?.();
+        const connectedMode = actualMode ?? activeMode;
+        if (activeSettings?.deviceId) {
+          preferredDeviceIdRef.current[connectedMode] = activeSettings.deviceId;
+        }
+
+        permissionGrantedRef.current = true;
         setStreamAndRef(newStream);
         setStreamOn(true);
         setCameraError(null);
         noteCameraSuccess();
 
-        // Atualiza a lista de dispositivos em segundo plano
-        refreshDevices().catch(() => {});
+        // Só re-enumera dispositivos se algum sensor ainda não tiver rótulo
+        if (
+          devicesListRef.current.length === 0 ||
+          devicesListRef.current.some((d) => !d.label)
+        ) {
+          refreshDevices().catch(() => {});
+        }
       };
 
       startPromiseRef.current = runStart();
@@ -445,6 +526,34 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     },
     [addLog, refreshDevices, ensurePermissions, noteCameraFailure, noteCameraSuccess],
+  );
+
+  // Abertura preditiva no toque (pointerdown) do botão Scanner: só liga o
+  // sensor se a permissão já estiver concedida (sem popup surpresa). Se o
+  // utilizador cancelar o gesto e não entrar no Scanner, desliga após 1.5s.
+  const prewarmCamera = useCallback(
+    (preferredFacing?: "environment" | "user") => {
+      if (prewarmTimerRef.current !== null) {
+        window.clearTimeout(prewarmTimerRef.current);
+        prewarmTimerRef.current = null;
+      }
+      if (streamRef.current?.active || startPromiseRef.current) return;
+      if (permissionGrantedRef.current === true) {
+        void startCamera(preferredFacing ?? facingModeRef.current, { silent: true });
+        prewarmTimerRef.current = window.setTimeout(() => {
+          prewarmTimerRef.current = null;
+          if (
+            typeof window !== "undefined" &&
+            !window.location.pathname.startsWith("/scanner")
+          ) {
+            stopCamera();
+          }
+        }, 1500);
+      } else {
+        void prepareCamera();
+      }
+    },
+    [startCamera, stopCamera, prepareCamera],
   );
 
   const toggleCamera = useCallback(async () => {
@@ -512,27 +621,44 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [streamOn, startCamera, addLog]);
 
-  return (
-    <CameraContext.Provider
-      value={{
-        stream,
-        startCamera,
-        startCameraWithId,
-        stopCamera,
-        streamOn,
-        facingMode,
-        toggleCamera,
-        logs,
-        devicesList,
-        clearLogs,
-        refreshDevices,
-        isSwitching,
-        cameraError,
-      }}
-    >
-      {children}
-    </CameraContext.Provider>
+  const contextValue = useMemo<CameraContextType>(
+    () => ({
+      stream,
+      startCamera,
+      prepareCamera,
+      prewarmCamera,
+      startCameraWithId,
+      stopCamera,
+      streamOn,
+      facingMode,
+      toggleCamera,
+      logs,
+      devicesList,
+      clearLogs,
+      refreshDevices,
+      isSwitching,
+      cameraError,
+    }),
+    [
+      stream,
+      startCamera,
+      prepareCamera,
+      prewarmCamera,
+      startCameraWithId,
+      stopCamera,
+      streamOn,
+      facingMode,
+      toggleCamera,
+      logs,
+      devicesList,
+      clearLogs,
+      refreshDevices,
+      isSwitching,
+      cameraError,
+    ],
   );
+
+  return <CameraContext.Provider value={contextValue}>{children}</CameraContext.Provider>;
 };
 
 export const useCamera = () => {

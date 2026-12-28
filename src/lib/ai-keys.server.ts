@@ -32,28 +32,37 @@ function clean(val: string | undefined | null): string | null {
 }
 
 let cache: { keys: Record<string, string>; at: number } | null = null;
+let inflight: Promise<Record<string, string>> | null = null;
 const TTL_MS = 60 * 1000;
 
 async function loadDbKeys(): Promise<Record<string, string>> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.keys;
-  try {
-    const { data, error } = await (supabaseAdmin as any).rpc("get_ai_provider_keys");
-    if (error) throw error;
-    const keys: Record<string, string> = {};
-    for (const row of (data ?? []) as Array<{ key: string; value: string }>) {
-      const v = clean(row.value);
-      if (row.key && v) keys[row.key] = v;
+  if (inflight) return inflight;
+
+  inflight = (async () => {
+    try {
+      const { data, error } = await (supabaseAdmin as any).rpc("get_ai_provider_keys");
+      if (error) throw error;
+      const keys: Record<string, string> = {};
+      for (const row of (data ?? []) as Array<{ key: string; value: string }>) {
+        const v = clean(row.value);
+        if (row.key && v) keys[row.key] = v;
+      }
+      cache = { keys, at: Date.now() };
+      console.log("[AI Keys] chaves na BD:", Object.keys(keys).sort().join(",") || "(nenhuma)");
+      return keys;
+    } catch (err: any) {
+      // NUNCA silencioso: sem isto a rotação caía só para GEMINI_API_KEY
+      // antiga do ambiente e parecia que as chaves novas não existiam.
+      console.error("[AI Keys] RPC get_ai_provider_keys falhou:", err?.message || err);
+      cache = { keys: {}, at: Date.now() - TTL_MS + 5000 };
+      return {};
+    } finally {
+      inflight = null;
     }
-    cache = { keys, at: Date.now() };
-    console.log("[AI Keys] chaves na BD:", Object.keys(keys).sort().join(",") || "(nenhuma)");
-    return keys;
-  } catch (err: any) {
-    // NUNCA silencioso: sem isto a rotação caía só para GEMINI_API_KEY
-    // antiga do ambiente e parecia que as chaves novas não existiam.
-    console.error("[AI Keys] RPC get_ai_provider_keys falhou:", err?.message || err);
-    cache = { keys: {}, at: Date.now() - TTL_MS + 5000 };
-    return {};
-  }
+  })();
+
+  return inflight;
 }
 
 export async function getAiKey(name: AiKeyName): Promise<string | null> {

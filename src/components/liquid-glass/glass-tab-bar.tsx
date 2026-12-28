@@ -83,6 +83,9 @@ export function GlassTabBar<T extends string>({
 
   const hostRef = useRef<HTMLDivElement>(null)
   const pillRef = useRef<HTMLSpanElement>(null)
+  const hostWidthRef = useRef(0)
+  const dragRectRef = useRef<{ left: number; width: number } | null>(null)
+  const pointerHandledAtRef = useRef(0)
   const lens = useRef<LensState>({ x: index, v: 0, lift: 0, target: index, raf: 0, last: 0 })
   const drag = useRef<{ id: number; startX: number; moved: boolean } | null>(null)
   const indexRef = useRef(index)
@@ -109,19 +112,32 @@ export function GlassTabBar<T extends string>({
   const itemsRef = useRef(items)
   itemsRef.current = items
 
-  /** Paint the lens at fractional tab position `x` (0 = first tab's centre). */
-  const paint = useCallback((x: number, velocity: number, lift: number) => {
+  const syncPillWidth = useCallback(() => {
     const host = hostRef.current
     const pill = pillRef.current
     if (!host || !pill) return
+    const hostWidth = host.offsetWidth
+    if (hostWidth <= 0) return
+    hostWidthRef.current = hostWidth
+    const count = Math.max(1, countRef.current)
+    const column = (hostWidth - 2 * ROW_IN) / count
+    const width = column + 2 * PILL_OVER
+    pill.style.width = `${width.toFixed(1)}px`
+  }, [])
+
+  /** Paint the lens at fractional tab position `x` (0 = first tab's centre). GPU-only: never reads offsetWidth or writes width. */
+  const paint = useCallback((x: number, velocity: number, lift: number) => {
+    const pill = pillRef.current
+    if (!pill) return
+    const hostWidth = hostWidthRef.current
+    if (hostWidth <= 0) return
     const count = countRef.current
-    const column = (host.offsetWidth - 2 * ROW_IN) / Math.max(1, count)
+    const column = (hostWidth - 2 * ROW_IN) / Math.max(1, count)
     const width = column + 2 * PILL_OVER
     const centre = ROW_IN + column * (x + 0.5)
     const stretch = Math.min(0.22, Math.abs(velocity) * 0.05)
     const sx = 1 + stretch + lift * 0.04
     const sy = 1 - stretch * 0.45 + lift * 0.1
-    pill.style.width = `${width.toFixed(1)}px`
     pill.style.transform =
       `translate3d(${(centre - width / 2).toFixed(2)}px,0,0) scale(${sx.toFixed(3)},${sy.toFixed(3)})`
     pill.style.opacity = count ? '1' : '0'
@@ -180,23 +196,28 @@ export function GlassTabBar<T extends string>({
   useLayoutEffect(() => {
     const host = hostRef.current
     if (!host) return
+    syncPillWidth()
     paint(lens.current.x, 0, lens.current.lift)
-    const ro = new ResizeObserver(() => paint(lens.current.x, 0, lens.current.lift))
+    const ro = new ResizeObserver(() => {
+      syncPillWidth()
+      paint(lens.current.x, 0, lens.current.lift)
+    })
     ro.observe(host)
     return () => {
       ro.disconnect()
       stop()
     }
-  }, [paint, stop])
+  }, [syncPillWidth, paint, stop, items.length])
 
   const tabAt = (clientX: number) => {
     const host = hostRef.current
     if (!host) return indexRef.current
-    const rect = host.getBoundingClientRect()
+    const hostWidth = hostWidthRef.current || host.offsetWidth
+    const rect = dragRectRef.current ?? host.getBoundingClientRect()
     // Undo any wrapper scale (the app's scroll scrub) via the rect ratio.
-    const scale = rect.width / Math.max(1, host.offsetWidth)
+    const scale = rect.width / Math.max(1, hostWidth)
     const x = (clientX - rect.left) / (scale || 1)
-    const column = (host.offsetWidth - 2 * ROW_IN) / Math.max(1, countRef.current)
+    const column = (hostWidth - 2 * ROW_IN) / Math.max(1, countRef.current)
     return Math.max(0, Math.min(countRef.current - 1, (x - ROW_IN) / column - 0.5))
   }
 
@@ -204,8 +225,14 @@ export function GlassTabBar<T extends string>({
     if (event.pointerType === 'mouse' && event.button !== 0) return
     const tabEl = (event.target as HTMLElement).closest<HTMLElement>("[role='tab']")
     if (!tabEl || tabEl.getAttribute('aria-disabled') === 'true') return
+    const host = hostRef.current
+    if (host) {
+      const r = host.getBoundingClientRect()
+      dragRectRef.current = { left: r.left, width: r.width }
+      if (!hostWidthRef.current) syncPillWidth()
+    }
     drag.current = { id: event.pointerId, startX: event.clientX, moved: false }
-    hostRef.current?.setPointerCapture?.(event.pointerId)
+    host?.setPointerCapture?.(event.pointerId)
     // The lens comes to the pressed tab at once and lifts under the finger.
     springTo(tabAt(event.clientX), 1)
   }
@@ -219,13 +246,15 @@ export function GlassTabBar<T extends string>({
     const d = drag.current
     if (!d || d.id !== event.pointerId) return
     drag.current = null
+    const at = Math.round(tabAt(event.clientX))
+    dragRectRef.current = null
     if (cancelled) {
       springTo(indexRef.current)
       return
     }
-    const at = Math.round(tabAt(event.clientX))
     const item = itemsRef.current[at]
     if (item && !item.disabled) {
+      pointerHandledAtRef.current = Date.now()
       springTo(at)
       chooseRef.current(item.value)
     } else {
@@ -286,6 +315,7 @@ export function GlassTabBar<T extends string>({
                 disabled={item.disabled}
                 tabIndex={selected ? 0 : -1}
                 onClick={() => {
+                  if (Date.now() - pointerHandledAtRef.current < 300) return
                   springTo(i)
                   choose(item.value)
                 }}

@@ -22,35 +22,60 @@ const PUBLIC_SETTING_KEYS = [
   "campaign_free_ai_days",
 ] as const;
 
+const SETTINGS_TTL_MS = 60 * 1000;
+const SETTINGS_ERROR_TTL_MS = 5 * 1000;
+let settingsCache: { data: AppSettings; expiresAt: number } | null = null;
+let settingsInflight: Promise<AppSettings> | null = null;
+
 export async function getAppSettings(): Promise<AppSettings> {
-  try {
-    const { data, error } = await (supabaseAdmin as any)
-      .from("app_settings")
-      .select("key, value")
-      .in("key", [...PUBLIC_SETTING_KEYS]);
+  const now = Date.now();
+  if (settingsCache && now < settingsCache.expiresAt) {
+    return settingsCache.data;
+  }
+  if (settingsInflight) {
+    return settingsInflight;
+  }
 
-    if (error) {
-      console.error("[Settings] Erro ao consultar app_settings:", error);
-      return {};
-    }
+  settingsInflight = (async () => {
+    try {
+      const { data, error } = await (supabaseAdmin as any)
+        .from("app_settings")
+        .select("key, value")
+        .in("key", [...PUBLIC_SETTING_KEYS]);
 
-    const settings: AppSettings = {};
-    if (data && Array.isArray(data)) {
-      for (const row of data) {
-        if (row.key && (PUBLIC_SETTING_KEYS as readonly string[]).includes(row.key)) {
-          settings[row.key] = row.value ? String(row.value).trim() : "";
+      if (error) {
+        console.error("[Settings] Erro ao consultar app_settings:", error);
+        const fallback = settingsCache?.data ?? {};
+        settingsCache = { data: fallback, expiresAt: Date.now() + SETTINGS_ERROR_TTL_MS };
+        return fallback;
+      }
+
+      const settings: AppSettings = {};
+      if (data && Array.isArray(data)) {
+        for (const row of data) {
+          if (row.key && (PUBLIC_SETTING_KEYS as readonly string[]).includes(row.key)) {
+            settings[row.key] = row.value ? String(row.value).trim() : "";
+          }
         }
       }
+      settingsCache = { data: settings, expiresAt: Date.now() + SETTINGS_TTL_MS };
+      return settings;
+    } catch (err) {
+      console.error("[Settings] Exceção ao consultar app_settings:", err);
+      const fallback = settingsCache?.data ?? {};
+      settingsCache = { data: fallback, expiresAt: Date.now() + SETTINGS_ERROR_TTL_MS };
+      return fallback;
+    } finally {
+      settingsInflight = null;
     }
-    return settings;
-  } catch (err) {
-    console.error("[Settings] Exceção ao consultar app_settings:", err);
-    return {};
-  }
+  })();
+
+  return settingsInflight;
 }
 
 export function invalidateSettingsCache() {
-  // Mantido para compatibilidade
+  settingsCache = null;
+  settingsInflight = null;
 }
 
 export async function getSetting(key: string, envName?: string): Promise<string | undefined> {

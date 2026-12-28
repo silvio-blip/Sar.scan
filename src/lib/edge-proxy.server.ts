@@ -593,22 +593,25 @@ export async function getUserStatus(userId: string) {
         `[Daily Reset Backend] Resetando scans_credits para ${dailyLimit} do usuário free: ${userId}`,
       );
 
-      // Salva marcação em scan_usage de hoje para evitar repetir este loop no mesmo dia
-      await (admin as any)
-        .from("scan_usage")
-        .insert({ user_id: userId, data: today, count: 0, bonus: 0 });
-
+      // Salva marcação em scan_usage de hoje e repõe créditos em paralelo
+      const resetOps: Promise<any>[] = [
+        (admin as any)
+          .from("scan_usage")
+          .insert({ user_id: userId, data: today, count: 0, bonus: 0 }),
+      ];
       if (finalSub.scans_credits < dailyLimit) {
-        await (admin as any)
-          .from("subscriptions")
-          .update({ scans_credits: dailyLimit })
-          .eq("user_id", userId);
-
+        resetOps.push(
+          (admin as any)
+            .from("subscriptions")
+            .update({ scans_credits: dailyLimit })
+            .eq("user_id", userId),
+        );
         finalSub = {
           ...finalSub,
           scans_credits: dailyLimit,
         };
       }
+      await Promise.all(resetOps);
     }
   }
 
@@ -619,17 +622,18 @@ export async function checkEligibility(userId: string) {
   const admin = getAdminSafe();
   if (!admin) throw new Error("Erro de conexão com o banco");
 
-  const status = await getUserStatus(userId);
-  if (status?.isAdmin) return { type: "admin" as const, val: -1 };
-
-  // Buscar bônus creditado pelo administrador para hoje
   const today = new Date().toISOString().split("T")[0];
-  const { data: usage } = await (admin as any)
-    .from("scan_usage")
-    .select("bonus")
-    .eq("user_id", userId)
-    .eq("data", today)
-    .maybeSingle();
+  const [status, { data: usage }] = await Promise.all([
+    getUserStatus(userId),
+    (admin as any)
+      .from("scan_usage")
+      .select("bonus")
+      .eq("user_id", userId)
+      .eq("data", today)
+      .maybeSingle(),
+  ]);
+
+  if (status?.isAdmin) return { type: "admin" as const, val: -1 };
 
   const scans_credits = status?.scans_credits ?? 0;
   const bonus = usage?.bonus ?? 0;
@@ -666,41 +670,52 @@ export async function deductScan(
   const bonus = eligibility.bonus ?? 0;
   const scans_credits = eligibility.scans_credits ?? eligibility.val;
 
-  if (bonus > 0) {
-    // Se possuir créditos bônus enviados pelo admin hoje, deduzir primeiramente do bônus
-    await (admin as any)
-      .from("scan_usage")
-      .update({ bonus: bonus - 1 })
-      .eq("user_id", userId)
-      .eq("data", today);
-  } else {
-    // Se não, deduzir do saldo base de créditos de scans
-    await (admin as any)
-      .from("subscriptions")
-      .update({ scans_credits: Math.max(0, scans_credits - 1) })
-      .eq("user_id", userId);
-  }
-
-  // Também incrementar o scan_usage count para auditoria/estatística e garantir integridade do bônus
   try {
-    const { data: usage } = await (admin as any)
+    const usageQuery = (admin as any)
       .from("scan_usage")
       .select("count, bonus")
       .eq("user_id", userId)
       .eq("data", today)
       .maybeSingle();
 
-    const currentCount = usage?.count ?? 0;
-    const currentBonus = usage?.bonus ?? (bonus > 0 ? bonus - 1 : 0);
+    if (bonus > 0) {
+      // Lê scan_usage uma única vez e decrementa o bônus + incrementa count num único upsert
+      const { data: usage } = await usageQuery;
+      const currentCount = usage?.count ?? 0;
+      const currentBonus = usage?.bonus ?? bonus;
+      await (admin as any)
+        .from("scan_usage")
+        .upsert(
+          {
+            user_id: userId,
+            data: today,
+            count: currentCount + 1,
+            bonus: Math.max(0, currentBonus - 1),
+          },
+          { onConflict: "user_id,data" },
+        );
+    } else {
+      // Deduz créditos base e lê scan_usage em paralelo
+      const [, { data: usage }] = await Promise.all([
+        (admin as any)
+          .from("subscriptions")
+          .update({ scans_credits: Math.max(0, scans_credits - 1) })
+          .eq("user_id", userId),
+        usageQuery,
+      ]);
 
-    await (admin as any)
-      .from("scan_usage")
-      .upsert(
-        { user_id: userId, data: today, count: currentCount + 1, bonus: currentBonus },
-        { onConflict: "user_id,data" },
-      );
+      const currentCount = usage?.count ?? 0;
+      const currentBonus = usage?.bonus ?? 0;
+
+      await (admin as any)
+        .from("scan_usage")
+        .upsert(
+          { user_id: userId, data: today, count: currentCount + 1, bonus: currentBonus },
+          { onConflict: "user_id,data" },
+        );
+    }
   } catch (err) {
-    console.warn("[Backend deductScan] Falha ao incrementar scan_usage para estatística:", err);
+    console.warn("[Backend deductScan] Falha ao atualizar scan_usage/créditos:", err);
   }
 }
 

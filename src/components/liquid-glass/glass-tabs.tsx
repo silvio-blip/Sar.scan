@@ -62,14 +62,14 @@ export function GlassTabs<T extends string>({
   const highlight =
     highlightClassName ??
     (liquid
-      ? 'bg-white/88 backdrop-blur-lg shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_-6px_12px_-8px_rgb(0_0_0/0.14),0_2px_10px_rgb(0_0_0/0.10)] dark:bg-white/22'
+      ? 'bg-white/90 backdrop-blur-sm shadow-[inset_0_1px_0_rgb(255_255_255/0.95),inset_0_-6px_12px_-8px_rgb(0_0_0/0.14),0_2px_10px_rgb(0_0_0/0.10)] dark:bg-white/22'
       : 'bg-white/95 shadow-[inset_0_1px_0_rgb(255_255_255/0.9),0_1px_4px_rgb(0_0_0/0.12)] dark:bg-neutral-700')
   const corners = /(^|\s)!?rounded-/.test(className) ? '' : vertical ? stacked[size] : 'rounded-full'
   const track = /(^|\s)!?bg-/.test(className)
     ? ''
     : liquid
-      ? 'bg-white/58 backdrop-blur-md shadow-[inset_0_1px_0_rgb(255_255_255/0.8),inset_0_1px_4px_rgb(0_0_0/0.06)] dark:bg-white/[0.10]'
-      : 'bg-black/[0.05] backdrop-blur-sm dark:bg-white/[0.08]'
+      ? 'bg-white/68 backdrop-blur-sm shadow-[inset_0_1px_0_rgb(255_255_255/0.8),inset_0_1px_4px_rgb(0_0_0/0.06)] dark:bg-white/[0.10]'
+      : 'bg-black/[0.05] dark:bg-white/[0.08]'
   const selectedIndex = options.findIndex((o) => o.value === value)
 
   const select = (index: number, focus = false) => {

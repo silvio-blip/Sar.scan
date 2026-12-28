@@ -900,7 +900,7 @@ export function PremiumPage() {
                   }
                 }}
                 style={{ animationDelay: `${120 + planIdx * 80}ms` }}
-                className={`glass-card pressable relative w-full cursor-pointer overflow-hidden p-6 text-left transition-all duration-200 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards] ${
+                className={`glass-card pressable relative w-full cursor-pointer overflow-hidden p-6 text-left transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards] ${
                   isCurrentActivePlan || active
                     ? "shadow-[0_22px_48px_rgba(0,0,0,0.16)] scale-[1.01]"
                     : ""
@@ -951,7 +951,7 @@ export function PremiumPage() {
                       <Check className="size-4" strokeWidth={3} />
                     </div>
                   ) : (
-                    <div className="size-7 shrink-0 rounded-full border-2 border-black/15 bg-white/60 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-all duration-200" />
+                    <div className="size-7 shrink-0 rounded-full border-2 border-black/15 bg-white/60 shadow-[0_6px_18px_rgba(0,0,0,0.06)] transition-[background-color,border-color] duration-200" />
                   )}
                 </div>
 

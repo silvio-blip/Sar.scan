@@ -7,7 +7,7 @@ import {
   Navigate,
   useRouter,
 } from "@tanstack/react-router";
-import { memo, startTransition, useEffect, useMemo, useRef, useState, Suspense } from "react";
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
@@ -19,6 +19,8 @@ import { RoutePageSkeleton } from "@/components/page-skeleton";
 import { GlassTabBar } from "@/components/liquid-glass/glass-tab-bar";
 import { App } from "@capacitor/app";
 import { useTranslation } from "@/lib/strings";
+import { useCamera } from "@/lib/CameraContext";
+import { WORLD_FOOD_DATABASE } from "@/data/foodDatabase";
 
 export const Route = createFileRoute("/_app")({ component: AppLayout });
 
@@ -34,15 +36,14 @@ function usePrefetchPopularFoods(enabled: boolean) {
           const { data: cached } = await supabase
             .from("foods_basic")
             .select("nome, cal, carb, prot, gord, foto_url")
-            .limit(100);
-          if (cached && cached.length >= 50)
+            .order("nome")
+            .limit(1000);
+          if (cached && cached.length > 0)
             return cached.map((c) => ({ ...c, porcao: "1 porção" }));
-          const { invokeEdge } = await import("@/lib/edge-proxy.functions");
-          const data: any = await invokeEdge({ name: "search-food-ai", body: { mode: "popular" } });
-          return data?.alimentos ?? [];
+          return WORLD_FOOD_DATABASE;
         },
       });
-    }, 1500);
+    }, 900);
     return () => clearTimeout(timer);
   }, [enabled, qc]);
 }
@@ -91,18 +92,24 @@ const PageArea = memo(function PageArea({ pathname, loading }: { pathname: strin
 function AppLayout() {
   const { user, profile, loading } = useAuth();
   const { t } = useTranslation();
+  const { prepareCamera, prewarmCamera } = useCamera();
+  const qc = useQueryClient();
   const loc = useLocation();
   const router = useRouter();
   const navigate = useNavigate();
 
   // Scanner ao centro, ícone normal como os outros; a ordem visual é também a do swipe.
-  const tabs = [
-    { to: "/buscar", label: t("nav.search"), Icon: Search },
-    { to: "/comunidade", label: t("nav.community"), Icon: Users },
-    { to: "/scanner", label: t("nav.scanner"), Icon: Camera },
-    { to: "/perfil", label: t("nav.profile"), Icon: User },
-    { to: "/chat", label: t("nav.chat"), Icon: Sparkles },
-  ] as const;
+  const tabs = useMemo(
+    () =>
+      [
+        { to: "/buscar", label: t("nav.search"), Icon: Search },
+        { to: "/comunidade", label: t("nav.community"), Icon: Users },
+        { to: "/scanner", label: t("nav.scanner"), Icon: Camera },
+        { to: "/perfil", label: t("nav.profile"), Icon: User },
+        { to: "/chat", label: t("nav.chat"), Icon: Sparkles },
+      ] as const,
+    [t],
+  );
 
   const mainRef = useRef<HTMLElement>(null);
   const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
@@ -451,17 +458,27 @@ function AppLayout() {
 
   usePrefetchPopularFoods(!!user && !!profile?.onboarding_done);
 
-  // Prefetch em idle de TODAS as abas (uma a uma, sem competir com o
-  // render/scroll): clicar numa aba já tem o chunk parseado = troca
-  // instantânea. Save-data/ligação lenta: não pré-carrega nada.
+  // Prefetch preditivo em idle de TODAS as abas, calibração da mão,
+  // módulos da câmara e dados do scanner: clicar numa aba ou no scan
+  // já tem chunks + permissões + dados prontos = troca instantânea.
   useEffect(() => {
-    if (!user) return;
+    if (!user?.id) return;
     const conn = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
     if (conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? "")) return;
     let cancelled = false;
-    const routes = ["/buscar", "/scanner", "/chat", "/diario", "/perfil", "/comunidade", "/premium"] as const;
+    const routes = [
+      "/scanner",
+      "/buscar",
+      "/chat",
+      "/perfil",
+      "/diario",
+      "/perfil/calibracao-mao",
+      "/perfil/editar",
+      "/comunidade",
+      "/premium",
+    ] as const;
     const ric = (window as any).requestIdleCallback as ((cb: () => void, o?: object) => number) | undefined;
-    const idle = (fn: () => void) => (ric ? ric(fn, { timeout: 2500 }) : window.setTimeout(fn, 600));
+    const idle = (fn: () => void) => (ric ? ric(fn, { timeout: 2200 }) : window.setTimeout(fn, 500));
     let i = 0;
     const next = () => {
       if (cancelled || i >= routes.length) return;
@@ -471,16 +488,77 @@ function AppLayout() {
       else idle(next);
     };
     const start = idle(next);
-    // Aquecer o vidro do popup (parse/compile WebGL) em idle: o 1.º modal
-    // abre sem pagar esse custo no clique.
-    const warm = idle(() => { import("@/components/liquid-glass/glass-popup"); import("@/components/liquid-glass/glass-slide-to-confirm").catch(() => {}); import("@/components/liquid-glass/glass-button").catch(() => {}); import("@/components/glass-grow-modal").catch(() => {}); });
+    // Aquecer câmara (permissão + sensores, sem popup), calibração da mão,
+    // vidro do popup e markdown do chat em idle.
+    const warm = idle(() => {
+      void prepareCamera();
+      import("@/components/liquid-glass/glass-popup").catch(() => {});
+      import("@/components/liquid-glass/glass-slide-to-confirm").catch(() => {});
+      import("@/components/liquid-glass/glass-button").catch(() => {});
+      import("@/components/glass-grow-modal").catch(() => {});
+      import("@/lib/hand-calibration").catch(() => {});
+      import("@/components/chat-markdown").catch(() => {});
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const uid = user.id;
+      void Promise.allSettled([
+        qc.prefetchQuery({
+          queryKey: ["scan_usage", uid],
+          staleTime: 30_000,
+          queryFn: async () => {
+            const { data } = await supabase
+              .from("scan_usage")
+              .select("count, bonus")
+              .eq("user_id", uid)
+              .eq("data", todayStr)
+              .maybeSingle();
+            return data ?? { count: 0, bonus: 0 };
+          },
+        }),
+        qc.prefetchQuery({
+          queryKey: ["water", uid, todayStr],
+          staleTime: 30_000,
+          queryFn: async () => {
+            const { data } = await supabase
+              .from("water_intake")
+              .select("ml")
+              .eq("user_id", uid)
+              .eq("data", todayStr);
+            return (data ?? []).reduce((s, r) => s + r.ml, 0);
+          },
+        }),
+        qc.prefetchQuery({
+          queryKey: ["consumption", uid, todayStr],
+          staleTime: 30_000,
+          queryFn: async () => {
+            const { data } = await supabase
+              .from("food_entries")
+              .select("calorias")
+              .eq("user_id", uid)
+              .gte("created_at", todayStr);
+            return (data ?? []).reduce((s, r) => s + r.calorias, 0);
+          },
+        }),
+        qc.prefetchQuery({
+          queryKey: ["foods_sugestoes"],
+          staleTime: 1000 * 60 * 60,
+          queryFn: async () => {
+            const { data } = await supabase
+              .from("foods_basic")
+              .select("nome, cal, carb, prot, gord, foto_url")
+              .order("nome")
+              .limit(2);
+            return data ?? [];
+          },
+        }),
+      ]);
+    });
     return () => {
       cancelled = true;
       if (ric) { (window as any).cancelIdleCallback?.(start); (window as any).cancelIdleCallback?.(warm); }
       else { window.clearTimeout(start); window.clearTimeout(warm); }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router, !!user]);
+  }, [router, qc, prepareCamera, user?.id]);
 
   // Aba otimista: a bolha move-se no clique, sem esperar pelo chunk/loader.
   const [optimisticTab, setOptimisticTab] = useState<string | null>(null);
@@ -491,13 +569,20 @@ function AppLayout() {
   // Muda já no clique (optimisticTab), sincronizado com a lente.
   // Zerox: Mensagens à esquerda (onde estava o Mapa) e Mapa ao centro
   // (onde estava Mensagens): Mensagens/Amigos/Mapa/Corridas/Voltar.
-  const communityTabs = [
-    { value: "mensagens", label: "Mensagens", Icon: MessageCircle },
-    { value: "amigos", label: "Busca", Icon: UserPlus },
-    { value: "mapa", label: "Mapa", Icon: MapIcon },
-    { value: "corridas", label: "Corridas", Icon: Footprints },
-    { value: "voltar", label: "Voltar", Icon: House },
-  ] as const;
+  const communityTabs = useMemo(
+    () =>
+      [
+        { value: "mensagens", label: "Mensagens", Icon: MessageCircle },
+        { value: "amigos", label: "Busca", Icon: UserPlus },
+        { value: "mapa", label: "Mapa", Icon: MapIcon },
+        { value: "corridas", label: "Corridas", Icon: Footprints },
+        { value: "voltar", label: "Voltar", Icon: House },
+      ] as const,
+    [],
+  );
+  // Só anima entrada ao trocar entre barra da app e da Comunidade;
+  // mudar de aba dentro da mesma barra só atualiza strokeWidth sem
+  // remontar motion.span em todos os botões.
   const tabItems = useMemo(
     () =>
       isCommunity
@@ -507,13 +592,13 @@ function AppLayout() {
             icon: (
               <motion.span
                 key={`comunidade-${value}`}
-                initial={{ scale: 0.55, rotate: -14, opacity: 0, y: 5 }}
-                animate={{ scale: 1, rotate: 0, opacity: 1, y: 0 }}
-                transition={{ type: "spring", stiffness: 420, damping: 24, mass: 0.6, delay: i * 0.035 }}
+                initial={{ scale: 0.72, rotate: -10, opacity: 0.2 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 520, damping: 28, mass: 0.5, delay: i * 0.02 }}
                 className="flex items-center justify-center"
               >
                 <Icon
-                  className="size-[20px] transition-[stroke-width] duration-200"
+                  className="size-[20px] transition-[stroke-width] duration-150"
                   strokeWidth={value === communitySection ? 1.7 : 1.35}
                 />
               </motion.span>
@@ -525,20 +610,75 @@ function AppLayout() {
             icon: (
               <motion.span
                 key={`app-${to}`}
-                initial={{ scale: 0.55, rotate: 14, opacity: 0, y: 5 }}
-                animate={{ scale: 1, rotate: 0, opacity: 1, y: 0 }}
-                transition={{ type: "spring", stiffness: 420, damping: 24, mass: 0.6, delay: i * 0.035 }}
+                initial={{ scale: 0.72, rotate: 10, opacity: 0.2 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 520, damping: 28, mass: 0.5, delay: i * 0.02 }}
                 className="flex items-center justify-center"
               >
                 <Icon
-                  className="size-[20px] transition-[stroke-width] duration-200"
+                  className="size-[20px] transition-[stroke-width] duration-150"
                   strokeWidth={to === activeTab ? 1.7 : 1.35}
                 />
               </motion.span>
             ),
           })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, activeTab, isCommunity, communitySection],
+    [tabs, communityTabs, activeTab, isCommunity, communitySection],
+  );
+
+  const tabIndexOf = (tabEl: Element | null): number => {
+    if (!tabEl || !tabEl.parentElement) return -1;
+    let idx = 0;
+    let el = tabEl.parentElement.firstElementChild;
+    while (el) {
+      if (el.getAttribute("role") === "tab") {
+        if (el === tabEl) return idx;
+        idx++;
+      }
+      el = el.nextElementSibling;
+    }
+    return -1;
+  };
+
+  const handleTabChange = useCallback(
+    (to: string) => {
+      // Click residual do toque na casinha (barra já transformada):
+      // nunca deixar esse toque abrir /chat nem outra aba.
+      if (Date.now() < suppressNavUntilRef.current && to !== "/scanner") return;
+      if (isCommunity) {
+        if (to === "voltar") {
+          suppressNavUntilRef.current = Date.now() + 400;
+          setOptimisticTab("/scanner");
+          startTransition(() => { navigate({ to: "/scanner" }); });
+        } else if (to !== communitySection) {
+          startTransition(() => {
+            navigate({
+              to: "/comunidade",
+              search: { seccao: to as "mapa" | "amigos" | "mensagens" | "corridas" },
+              replace: true,
+            });
+          });
+        }
+      } else if (to === "/comunidade") {
+        // 2 cliques rápidos para entrar (Zerox); 1 clique avisa.
+        const now = Date.now();
+        const gate = communityGateRef.current;
+        if (now - gate.lastCallAt < 200) return;
+        gate.lastCallAt = now;
+        if (gate.firstAt && now - gate.firstAt < 900) {
+          gate.firstAt = 0;
+          suppressNavUntilRef.current = now + 400;
+          setOptimisticTab(to);
+          startTransition(() => { navigate({ to: "/comunidade" }); });
+        } else {
+          gate.firstAt = now;
+          toast.info("Clica mais uma vez para entrar na Comunidade.");
+        }
+      } else if (to !== loc.pathname) {
+        setOptimisticTab(to);
+        startTransition(() => { navigate({ to: to as (typeof tabs)[number]["to"] }); });
+      }
+    },
+    [isCommunity, communitySection, loc.pathname, navigate],
   );
 
   if (!loading && !user) return <Navigate to="/login" replace />;
@@ -626,31 +766,30 @@ function AppLayout() {
             navHeldRef.current = true;
             // Preload já no toque (antes do clique soltar): ganha ~100ms.
             const tabEl = (e.target as HTMLElement).closest?.("[role='tab']");
-            const wrap = navWrapRef.current;
-            if (tabEl && wrap) {
-              const idx = [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement);
-              // Casinha (Voltar, 5.º) = SCANNER sempre. NÃO navegar já:
-              // navegar no pointerdown re-renderiza a barra com as abas da
-              // app e o click deste mesmo toque cai no 5.º botão, que já
-              // é /chat — era assim que ia para a Sar IA no telemóvel.
+            if (tabEl) {
+              const idx = tabIndexOf(tabEl);
+              // Casinha (Voltar, 5.º) = SCANNER sempre.
               if (isCommunity && idx === 4) {
                 e.preventDefault(); e.stopPropagation();
                 casinhaDownRef.current = true;
+                prewarmCamera("environment");
                 return;
               }
               const to = isCommunity ? undefined : tabs[idx]?.to;
+              if (to === "/scanner") {
+                prewarmCamera("environment");
+              } else if (to === "/chat") {
+                import("@/components/chat-markdown").catch(() => {});
+              }
               if (to && to !== loc.pathname) router.preloadRoute({ to }).catch(() => {});
             }
           }}
           onPointerUpCapture={(e) => {
             const tabEl = (e.target as HTMLElement).closest?.("[role='tab']");
-            const wrap = navWrapRef.current;
-            const idx = tabEl && wrap ? [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement) : -1;
+            const idx = tabIndexOf(tabEl);
             if (casinhaDownRef.current || (isCommunity && idx === 4)) {
               casinhaDownRef.current = false;
               e.preventDefault(); e.stopPropagation();
-              // Suprime o click/value-change deste toque (barra já com
-              // abas da app: 5.º = /chat) — só o scanner passa.
               suppressNavUntilRef.current = Date.now() + 400;
               setOptimisticTab("/scanner");
               navigate({ to: "/scanner" });
@@ -663,8 +802,7 @@ function AppLayout() {
             }
             if (!isCommunity) return;
             const tabEl = (e.target as HTMLElement).closest?.("[role='tab']");
-            const wrap = navWrapRef.current;
-            if (tabEl && wrap && [...wrap.querySelectorAll("[role='tab']")].indexOf(tabEl as HTMLElement) === 4) {
+            if (tabIndexOf(tabEl) === 4) {
               e.preventDefault(); e.stopPropagation();
               suppressNavUntilRef.current = Date.now() + 400;
               setOptimisticTab("/scanner");
@@ -686,34 +824,7 @@ function AppLayout() {
             solid
             lens="liquid"
             value={isCommunity ? communitySection : activeTab}
-            onValueChange={(to) => {
-              // Click residual do toque na casinha (barra já transformada):
-              // nunca deixar esse toque abrir /chat nem outra aba.
-              if (Date.now() < suppressNavUntilRef.current && to !== "/scanner") return;
-              if (isCommunity) {
-                if (to === "voltar") { suppressNavUntilRef.current = Date.now() + 400; setOptimisticTab("/scanner"); startTransition(() => { navigate({ to: "/scanner" }); }); }
-                else if (to !== communitySection) startTransition(() => { navigate({ to: "/comunidade", search: { seccao: to as "mapa" | "amigos" | "mensagens" | "corridas" }, replace: true }); });
-              } else if (to === "/comunidade") {
-                // 2 cliques rápidos para entrar (Zerox); 1 clique avisa.
-                // Um toque chama onValueChange 2x (pointerup + click):
-                // deduplicar chamadas a <200 ms para contar 1 toque só.
-                const now = Date.now();
-                const gate = communityGateRef.current;
-                if (now - gate.lastCallAt < 200) return;
-                gate.lastCallAt = now;
-                if (gate.firstAt && now - gate.firstAt < 900) {
-                  gate.firstAt = 0;
-                  // Click residual deste toque cairia na barra já
-                  // transformada (2.º = Amigos): suprimir 400 ms.
-                  suppressNavUntilRef.current = now + 400;
-                  setOptimisticTab(to);
-                  startTransition(() => { navigate({ to: "/comunidade" }); });
-                } else {
-                  gate.firstAt = now;
-                  toast.info("Clica mais uma vez para entrar na Comunidade.");
-                }
-              } else if (to !== loc.pathname) { setOptimisticTab(to); startTransition(() => { navigate({ to: to as (typeof tabs)[number]["to"] }); }); }
-            }}
+            onValueChange={handleTabChange}
             items={tabItems}
           />
         </div>

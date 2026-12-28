@@ -411,6 +411,13 @@ function cachePrivacy(profile: CommunityProfile): void {
   });
 }
 
+export function setCachedProfilePrivacy(userId: string, privacy: ProfilePrivacy): void {
+  const prev = privacyCache.get(userId);
+  if (prev) {
+    privacyCache.set(userId, { ...prev, profilePrivacy: privacy });
+  }
+}
+
 async function getPrivacyState(myId: string): Promise<PrivacyState> {
   const cached = privacyCache.get(myId);
   if (cached) return cached;

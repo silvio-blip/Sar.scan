@@ -42,6 +42,7 @@ import { optimizeImageForUpload } from "@/lib/image-optimizer";
 import { safeFetchJson } from "@/lib/safe-fetch";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { useTranslation } from "@/lib/strings";
+import { useCamera } from "@/lib/CameraContext";
 
 export interface CalibrationErrorInfo {
   titulo: string;
@@ -59,6 +60,12 @@ export function CalibracaoMaoPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { t } = useTranslation();
+  const { prepareCamera } = useCamera();
+
+  // Pré-aquece módulo/permissão/sensores da câmara ao abrir a calibração
+  useEffect(() => {
+    void prepareCamera();
+  }, [prepareCamera]);
 
   const [savedCalibration, setSavedCalibration] = useState<HandCalibrationData | null>(() =>
     getSavedHandCalibration(),
@@ -108,6 +115,8 @@ export function CalibracaoMaoPage() {
 
   const startCamera = async () => {
     try {
+      // Liberta eventual stream do Scanner para nunca disputar o sensor
+      (window as unknown as { __sarStopCamera?: () => void }).__sarStopCamera?.();
       if (cameraStream) {
         cameraStream.getTracks().forEach((track) => track.stop());
       }
@@ -168,22 +177,24 @@ export function CalibracaoMaoPage() {
       });
       setCapturedImage(optimized);
       stopCamera();
-      processCalibrationImage(optimized);
+      processCalibrationImage(optimized, true);
     } catch {
       toast.error("Erro ao carregar a imagem da galeria.");
     }
   };
 
-  const processCalibrationImage = async (base64Image: string) => {
+  const processCalibrationImage = async (base64Image: string, skipOptimize = false) => {
     setStep("analyzing");
     setAnalyzing(true);
 
     try {
-      const optimizedImage = await optimizeImageForUpload(base64Image, {
-        maxWidth: 1280,
-        maxHeight: 1280,
-        quality: 0.82,
-      });
+      const optimizedImage = skipOptimize
+        ? base64Image
+        : await optimizeImageForUpload(base64Image, {
+            maxWidth: 1280,
+            maxHeight: 1280,
+            quality: 0.82,
+          });
 
       let data: any = null;
       try {

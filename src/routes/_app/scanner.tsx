@@ -234,6 +234,7 @@ export function ScannerPage() {
   const { data: usage, isLoading: usageLoading } = useQuery({
     queryKey: ["scan_usage", user?.id],
     enabled: !!user,
+    staleTime: 30_000,
     queryFn: async () => {
       const { data } = await supabase
         .from("scan_usage")
@@ -248,6 +249,7 @@ export function ScannerPage() {
   const { data: water, isLoading: waterLoading } = useQuery({
     queryKey: ["water", user?.id, today()],
     enabled: !!user,
+    staleTime: 30_000,
     queryFn: async () => {
       const { data } = await supabase
         .from("water_intake")
@@ -261,6 +263,7 @@ export function ScannerPage() {
   const { data: consumption, isLoading: consumptionLoading } = useQuery({
     queryKey: ["consumption", user?.id, today()],
     enabled: !!user,
+    staleTime: 30_000,
     queryFn: async () => {
       const { data } = await supabase
         .from("food_entries")
@@ -995,7 +998,7 @@ export function ScannerPage() {
             {!streamOn && (
               <div
                 onClick={() => startCamera("environment", { force: true })}
-                className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 z-10 cursor-pointer active:bg-zinc-950 transition-all duration-200 group"
+                className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 z-10 cursor-pointer active:bg-zinc-950 transition-colors duration-200 group"
                 title="Clique para tentar ativar a câmera"
               >
                 <Camera className="size-10 text-white mb-3 animate-pulse group-hover:scale-110 transition-transform" />

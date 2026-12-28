@@ -462,6 +462,8 @@ export function ChatPage() {
     html.style.overscrollBehavior = "none";
     body.style.overscrollBehavior = "none";
     if (window.scrollY !== 0) window.scrollTo(0, 0);
+    // Pré-carrega o parser Markdown para a 1.ª resposta da IA aparecer já formatada
+    import("@/components/chat-markdown").catch(() => {});
     return () => {
       html.style.overflow = prev.htmlOverflow;
       body.style.overflow = prev.bodyOverflow;
@@ -933,7 +935,7 @@ export function ChatPage() {
                           }
                         }}
                         style={{ animationDelay: `${120 + idx * 70}ms` }}
-                        className="glass-card pressable group cursor-pointer p-4 text-left flex items-start gap-3 transition-all duration-200 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards]"
+                        className="glass-card pressable group cursor-pointer p-4 text-left flex items-start gap-3 transition-[transform,opacity] duration-200 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-3 [animation-fill-mode:backwards]"
                       >
                         <div className="size-9 rounded-full bg-white/65 shadow-[0_6px_18px_rgba(0,0,0,0.06)] text-black flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
                           <Icon className="size-4" />

@@ -3,7 +3,7 @@ import { useAuth } from "@/lib/auth-context";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Flame,
@@ -72,6 +72,23 @@ export function PerfilPage() {
     },
   });
 
+
+  const languageOptions = useMemo(
+    () =>
+      SUPPORTED_LANGUAGES.map((item) => {
+        const langId = item.id || item.code;
+        return {
+          value: langId,
+          label: (
+            <span className="flex items-center gap-1 uppercase" title={item.label}>
+              <span>{item.flag}</span>
+              <span>{(langId || "").toUpperCase()}</span>
+            </span>
+          ),
+        };
+      }),
+    [],
+  );
 
   const novas = rewards?.filter((r) => !r.lida).length ?? 0;
   const initials = (profile?.nome || profile?.email || "U").slice(0, 2).toUpperCase();
@@ -191,18 +208,7 @@ export function PerfilPage() {
             className="max-w-full shrink-0"
             value={lang}
             onValueChange={(value) => setLanguage(value)}
-            options={SUPPORTED_LANGUAGES.map((item) => {
-              const langId = item.id || item.code;
-              return {
-                value: langId,
-                label: (
-                  <span className="flex items-center gap-1 uppercase" title={item.label}>
-                    <span>{item.flag}</span>
-                    <span>{(langId || "").toUpperCase()}</span>
-                  </span>
-                ),
-              };
-            })}
+            options={languageOptions}
           />
         </div>
 

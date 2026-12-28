@@ -223,11 +223,36 @@ export function createApiApp() {
       const userId = user.id;
 
       let eligibility: any = null;
+      let userProfileContext = "";
       if (userId) {
-        try {
-          eligibility = await checkEligibility(userId);
-        } catch (eligErr: any) {
+        const [eligRes, profileRes] = await Promise.allSettled([
+          checkEligibility(userId),
+          supabaseAdmin
+            .from("profiles")
+            .select("objetivo, peso, altura")
+            .eq("id", userId)
+            .maybeSingle(),
+        ]);
+
+        if (eligRes.status === "rejected") {
+          const eligErr: any = eligRes.reason;
           return res.status(402).json({ error: eligErr?.message || "Créditos insuficientes." });
+        }
+        eligibility = eligRes.value;
+
+        if (profileRes.status === "fulfilled" && profileRes.value?.data) {
+          const profile = profileRes.value.data;
+          userProfileContext = `
+Dados e Perfil do Utilizador:
+- Objetivo principal: ${profile.objetivo || "manter"} (opções: perder gordura, manter, ganhar massa)
+- Peso atual: ${profile.peso || "não informado"} kg
+- Altura: ${profile.altura || "não informado"} cm
+`;
+        } else if (profileRes.status === "rejected") {
+          console.warn(
+            "[Server] Falha ao buscar perfil para análise nutricional personalizada:",
+            profileRes.reason,
+          );
         }
       }
 
@@ -235,30 +260,6 @@ export function createApiApp() {
       const base64Data = parts.length > 1 ? parts[1] : parts[0];
       const mimeTypeMatch = parts.length > 1 ? parts[0].match(/:(.*?);/) : null;
       const mimeType = mimeTypeMatch ? mimeTypeMatch[1] : "image/jpeg";
-
-      let userProfileContext = "";
-      if (userId) {
-        try {
-          const { data: profile } = await supabaseAdmin
-            .from("profiles")
-            .select("objetivo, peso, altura")
-            .eq("id", userId)
-            .maybeSingle();
-          if (profile) {
-            userProfileContext = `
-Dados e Perfil do Utilizador:
-- Objetivo principal: ${profile.objetivo || "manter"} (opções: perder gordura, manter, ganhar massa)
-- Peso atual: ${profile.peso || "não informado"} kg
-- Altura: ${profile.altura || "não informado"} cm
-`;
-          }
-        } catch (e) {
-          console.warn(
-            "[Server] Falha ao buscar perfil para análise nutricional personalizada:",
-            e,
-          );
-        }
-      }
 
       let handCalibrationInstruction = "";
       if (handCalibration && Number(handCalibration.comprimento_cm) > 0) {
@@ -582,13 +583,39 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         return res.status(400).json({ error: "conversationId inválido." });
       const admin = supabaseAdmin as any;
       if (!admin) return res.status(500).json({ error: "Supabase Admin não disponível." });
-      const { data: fr } = await admin.from("friendships").select("id")
-        .eq("status", "accepted")
-        .or(`and(requester_id.eq.${user.id},addressee_id.eq.${targetUserId}),and(requester_id.eq.${targetUserId},addressee_id.eq.${user.id})`)
-        .maybeSingle();
+      const [
+        { data: fr },
+        { data: mine },
+        { data: members },
+        { data: inCall },
+        { data: prof },
+        { data: sender },
+        { data: senderCp },
+        { data: msgRow },
+      ] = await Promise.all([
+        admin.from("friendships").select("id")
+          .eq("status", "accepted")
+          .or(`and(requester_id.eq.${user.id},addressee_id.eq.${targetUserId}),and(requester_id.eq.${targetUserId},addressee_id.eq.${user.id})`)
+          .maybeSingle(),
+        admin.from("run_participants").select("run_id").eq("user_id", user.id),
+        conversationId
+          ? admin.from("conversation_members").select("user_id").eq("conversation_id", conversationId).in("user_id", [user.id, targetUserId])
+          : Promise.resolve({ data: null }),
+        kind === "call"
+          ? admin.from("active_calls").select("id").eq("status", "connected").or(`caller_id.eq.${targetUserId},receiver_id.eq.${targetUserId}`).neq("caller_id", user.id).neq("receiver_id", user.id).limit(1)
+          : Promise.resolve({ data: null }),
+        admin.from("profiles").select("fcm_token,nome").eq("id", targetUserId).maybeSingle(),
+        admin.from("profiles").select("nome,avatar_url").eq("id", user.id).maybeSingle(),
+        admin.from("community_profiles").select("display_name,avatar_url").eq("user_id", user.id).maybeSingle(),
+        kind === "message" && conversationId && seq
+          ? admin.from("community_messages").select("body").eq("conversation_id", conversationId).eq("seq", Number(seq)).eq("sender_id", user.id).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
       let allowed = !!fr;
+      if (!allowed && conversationId) {
+        allowed = (members ?? []).length >= 2;
+      }
       if (!allowed) {
-        const { data: mine } = await admin.from("run_participants").select("run_id").eq("user_id", user.id);
         const runIds = (mine ?? []).map((r: any) => r.run_id);
         if (runIds.length) {
           const { data: theirs } = await admin.from("run_participants").select("run_id")
@@ -596,26 +623,11 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
           allowed = !!theirs;
         }
       }
-      if (!allowed && conversationId) {
-        const { data: members } = await admin.from("conversation_members")
-          .select("user_id").eq("conversation_id", conversationId)
-          .in("user_id", [user.id, targetUserId]);
-        allowed = (members ?? []).length >= 2;
-      }
       if (!allowed) return res.status(403).json({ error: "Só amigos ou participantes da mesma corrida." });
       // Destinatário já em chamada (connected com outra pessoa): a
       // notificação continua a aparecer normalmente, mas quem liga
       // sabe já que está "em outra chamada" (busy na resposta).
-      let busy = false;
-      if (kind === "call") {
-        const { data: inCall } = await admin.from("active_calls").select("id")
-          .eq("status", "connected")
-          .or(`caller_id.eq.${targetUserId},receiver_id.eq.${targetUserId}`)
-          .neq("caller_id", user.id).neq("receiver_id", user.id)
-          .limit(1);
-        busy = !!(inCall && inCall.length);
-      }
-      const { data: prof } = await admin.from("profiles").select("fcm_token,nome").eq("id", targetUserId).maybeSingle();
+      const busy = !!(kind === "call" && inCall && inCall.length);
       const type = kind === "call" ? "call" : kind === "run" ? "flame" : "bell";
       // Mensagem: título = quem enviou, corpo genérico (E2E: conteúdo nunca sai).
       let pushTitle = String(title || "Sar Scan Comunidade").slice(0, 80);
@@ -623,10 +635,6 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       // Nome real de quem liga/envia (perfil) — notificação nativa:
       // "X está a ligar-te" / mensagem com nome do remetente. Conteúdo
       // da mensagem NUNCA vai no push (E2E, só desencripta no aparelho).
-      const [{ data: sender }, { data: senderCp }] = await Promise.all([
-        admin.from("profiles").select("nome,avatar_url").eq("id", user.id).maybeSingle(),
-        admin.from("community_profiles").select("display_name,avatar_url").eq("user_id", user.id).maybeSingle(),
-      ]);
       const senderName = String(senderCp?.display_name || sender?.nome || "Sar Scan").slice(0, 60);
       // Foto de perfil EXATA de quem liga/envia (Zerox): vai no push
       // para a notificação nativa mostrar o avatar real.
@@ -636,13 +644,9 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         pushTitle = senderName;
         // Texto exato (Zerox): confirmar na BD (cópia temporária) que a
         // mensagem é mesmo deste remetente/conversa antes de a pôr no push.
-        pushBody = String(body || "").slice(0, 500) || "Enviou-te uma mensagem na Comunidade.";
-        if (conversationId && seq) {
-          const { data: msgRow } = await admin.from("community_messages")
-            .select("body").eq("conversation_id", conversationId)
-            .eq("seq", Number(seq)).eq("sender_id", user.id).maybeSingle();
-          if (msgRow?.body) pushBody = String(msgRow.body).slice(0, 500);
-        }
+        pushBody = msgRow?.body
+          ? String(msgRow.body).slice(0, 500)
+          : String(body || "").slice(0, 500) || "Enviou-te uma mensagem na Comunidade.";
       } else if (kind === "call") {
         pushTitle = `${senderName} está a ligar-te`;
         pushBody = video ? "Chamada de vídeo Sar Scan" : "Chamada de voz Sar Scan";
@@ -712,10 +716,10 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         .eq("water_reminder_active", true)
         .not("fcm_token", "is", null);
       if (error) return res.json({ success: false, message: error.message });
-      let sentCount = 0;
+      const now = new Date();
+      const dueRows: Array<{ id: string; fcm_token: string; slotKey: string }> = [];
       for (const row of rows ?? []) {
         const tz = row.water_reminder_timezone || "Europe/Lisbon";
-        const now = new Date();
         const parts = new Intl.DateTimeFormat("en-GB", {
           timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false,
           year: "numeric", month: "2-digit", day: "2-digit",
@@ -733,16 +737,33 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         if (!slot) continue;
         const slotKey = `${today} ${slot}`;
         if (row.last_water_push_slot === slotKey) continue;
-        const sent = await sendFcmPush({
-          token: row.fcm_token,
-          title: "Hora de beber água!",
-          body: "Mantenha o corpo hidratado para acelerar o metabolismo.",
-          type: "water",
-          url: "/perfil",
-        });
-        if (sent.success) {
-          sentCount += 1;
-          await admin.from("profiles").update({ last_water_push_slot: slotKey }).eq("id", row.id);
+        dueRows.push({ id: row.id, fcm_token: row.fcm_token, slotKey });
+      }
+      let sentCount = 0;
+      const BATCH_SIZE = 10;
+      for (let i = 0; i < dueRows.length; i += BATCH_SIZE) {
+        const batch = dueRows.slice(i, i + BATCH_SIZE);
+        const results = await Promise.allSettled(
+          batch.map(async (item) => {
+            const sent = await sendFcmPush({
+              token: item.fcm_token,
+              title: "Hora de beber água!",
+              body: "Mantenha o corpo hidratado para acelerar o metabolismo.",
+              type: "water",
+              url: "/perfil",
+            });
+            if (sent.success) {
+              await admin
+                .from("profiles")
+                .update({ last_water_push_slot: item.slotKey })
+                .eq("id", item.id);
+              return true;
+            }
+            return false;
+          }),
+        );
+        for (const r of results) {
+          if (r.status === "fulfilled" && r.value) sentCount += 1;
         }
       }
       res.json({ success: true, sent: sentCount });
