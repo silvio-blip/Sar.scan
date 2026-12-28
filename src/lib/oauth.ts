@@ -226,6 +226,54 @@ export async function renderGoogleDesktopButton(
   });
 }
 
+/** Mobile browser: botão oficial GIS com FedCM button flow
+ *  (use_fedcm_for_button) — clicar abre o seletor de contas bottom
+ *  sheet do browser DENTRO da página (Chrome Android 128+), igual
+ *  ao exemplo Figma, sem redirect. Ao contrário do One Tap
+ *  prompt(), o button flow não sofre cooldown/supressão nem a
+ *  definição "third-party sign-in" — é determinístico no clique.
+ *  O botão oficial fica invisível sobre a pill NOSSA (sem
+ *  foto/nome/email visíveis). Sem FedCM, GIS abre popup janela,
+ *  nunca redireciona a página. */
+export async function renderGoogleMobileButton(
+  container: HTMLElement,
+  onError: (msg: string) => void,
+): Promise<void> {
+  await loadGis();
+  const gis = window.google?.accounts?.id;
+  if (!gis || !GOOGLE_CLIENT_ID) throw new Error("gis-unavailable");
+  const nonce = crypto.randomUUID().replace(/-/g, "");
+  const hashedNonce = await sha256Hex(nonce);
+  gis.initialize({
+    client_id: GOOGLE_CLIENT_ID,
+    nonce: hashedNonce,
+    auto_select: false,
+    cancel_on_tap_outside: true,
+    ux_mode: "popup",
+    use_fedcm_for_button: true,
+    itp_support: true,
+    callback: async (res: { credential?: string }) => {
+      try {
+        if (!res.credential) throw new Error("Não foi possível entrar com o Google. Tenta outra vez.");
+        await exchangeGoogleToken(res.credential, nonce);
+      } catch (e: any) {
+        onError(e?.message || "Não foi possível entrar com o Google. Tenta outra vez.");
+      }
+    },
+  });
+  container.innerHTML = "";
+  gis.renderButton(container, {
+    type: "standard",
+    theme: "outline",
+    size: "large",
+    shape: "pill",
+    text: "continue_with",
+    logo_alignment: "left",
+    locale: "pt",
+    width: Math.min(400, Math.max(240, container.clientWidth || 320)),
+  });
+}
+
 /** Fallback seguro PC só se o popup GIS nem carregar: OAuth Supabase
  *  com seletor de conta, volta para /login e a sessão é trocada pelo
  *  código PKCE já tratado no AuthProvider. Nunca é o caminho normal. */

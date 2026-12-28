@@ -5,6 +5,7 @@ import {
   isDesktopBrowser,
   preloadGoogleSignIn,
   renderGoogleDesktopButton,
+  renderGoogleMobileButton,
   signInGoogleDesktopFallback,
   signInGoogleWebPrompt,
   signInWithProvider,
@@ -52,6 +53,8 @@ export function GoogleSignInButton({ iconOnly = false, label, onError, lastUsedL
   const [busy, setBusy] = useState(false);
   const [desktopReady, setDesktopReady] = useState(false);
   const desktopRef = useRef<HTMLDivElement>(null);
+  const [mobileReady, setMobileReady] = useState(false);
+  const mobileRef = useRef<HTMLDivElement>(null);
   // Mobile: NUNCA botão oficial renderButton nem OAuth redirect —
   // ambos abrem accounts.google.com fora do site (Zerox proibiu).
   // Só prompt() FedCM/One Tap dentro da página; se suprimido,
@@ -72,6 +75,21 @@ export function GoogleSignInButton({ iconOnly = false, label, onError, lastUsedL
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [desktop]);
 
+
+  // Mobile browser: botão oficial FedCM invisível sobre a pill —
+  // clique abre bottom sheet de contas dentro da página, sem
+  // cooldown do One Tap e sem redirect. Se render falhar, fica a
+  // pill nossa com prompt() in-page.
+  const mobileWeb = web && !iconOnly && !desktop;
+  useEffect(() => {
+    if (!mobileWeb || !mobileRef.current) return;
+    let alive = true;
+    renderGoogleMobileButton(mobileRef.current, onError)
+      .then(() => { if (alive) setMobileReady(true); })
+      .catch(() => { if (alive) setMobileReady(false); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mobileWeb]);
 
   // GIS carregado antes do clique, para o prompt() FedCM sair ainda
   // dentro do gesto. Falha aqui não mostra erro: o clique tenta de
@@ -104,6 +122,29 @@ export function GoogleSignInButton({ iconOnly = false, label, onError, lastUsedL
             {busy ? <Loader2 className="size-5 animate-spin" /> : (<><GoogleIcon />{label}</>)}
           </button>
         )}
+      </div>
+    );
+  }
+
+  if (mobileWeb) {
+    // Mesmo nó DOM sempre (iframe GIS não pode remontar): pill nossa
+    // visível por baixo, botão oficial FedCM invisível por cima.
+    return (
+      <div className="relative flex h-[52px] w-full items-center justify-center">
+        {lastBadge}
+        <button type="button" aria-label={label} disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try { await signInGoogleWebPrompt(); }
+            catch (e: any) { onError(String(e?.message || "") || "Não foi possível abrir o seletor de contas do Google nesta página. Tenta outra vez."); }
+            finally { setBusy(false); }
+          }}
+          className="absolute inset-0 flex items-center justify-center gap-2.5 rounded-2xl bg-white text-[15px] font-semibold text-black transition active:scale-[0.98] disabled:opacity-60">
+          {busy ? <Loader2 className="size-5 animate-spin" /> : (<><GoogleIcon />{label}</>)}
+        </button>
+        <div ref={mobileRef} className={mobileReady
+          ? "absolute inset-0 flex items-center justify-center opacity-0 [&_iframe]:!h-[52px] [&_iframe]:!w-full"
+          : "pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 [&_iframe]:!h-[52px] [&_iframe]:!w-full"} />
       </div>
     );
   }
