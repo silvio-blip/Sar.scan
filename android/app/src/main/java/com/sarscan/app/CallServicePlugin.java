@@ -26,10 +26,58 @@ public class CallServicePlugin extends Plugin {
         } catch (Exception ignored) {}
       }
     };
-    IntentFilter f = new IntentFilter("com.sarscan.app.NATIVE_ACTION");
-    if (android.os.Build.VERSION.SDK_INT >= 33)
-      getContext().registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED);
-    else getContext().registerReceiver(receiver, f);
+    try {
+      IntentFilter f = new IntentFilter("com.sarscan.app.NATIVE_ACTION");
+      if (android.os.Build.VERSION.SDK_INT >= 33)
+        getContext().registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED);
+      else getContext().registerReceiver(receiver, f);
+    } catch (Throwable ignored) {}
+  }
+  /** Verifica por reflexão se o FirebaseApp foi inicializado neste APK
+   * (evita crash nativo ao chamar PushNotifications.register() quando
+   * android/app/google-services.json não esteve presente no build). */
+  @PluginMethod public void isFirebaseReady(PluginCall call) {
+    boolean ready = false;
+    try {
+      Class<?> cls = Class.forName("com.google.firebase.FirebaseApp");
+      Object apps = cls.getMethod("getApps", Context.class).invoke(null, getContext());
+      if (apps instanceof java.util.List) {
+        ready = !((java.util.List<?>) apps).isEmpty();
+      }
+    } catch (Throwable ignored) {
+      ready = false;
+    }
+    JSObject ret = new JSObject();
+    ret.put("ready", ready);
+    call.resolve(ret);
+  }
+  /** Verifica diretamente no SO se Manifest.permission.CAMERA está concedida,
+   * sem depender do estado combinado do @capacitor/camera. */
+  @PluginMethod public void hasCameraPermission(PluginCall call) {
+    boolean granted = androidx.core.content.ContextCompat.checkSelfPermission(
+      getContext(), Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    JSObject ret = new JSObject();
+    ret.put("granted", granted);
+    call.resolve(ret);
+  }
+  /** Pede APENAS a permissão nativa de câmara (sem pedir microfone). */
+  @PluginMethod public void requestCameraOnly(PluginCall call) {
+    boolean granted = androidx.core.content.ContextCompat.checkSelfPermission(
+      getContext(), Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    if (granted) {
+      JSObject ret = new JSObject();
+      ret.put("granted", true);
+      call.resolve(ret);
+      return;
+    }
+    requestPermissionForAliases(new String[]{"camera"}, call, "cameraOnlyPerms");
+  }
+  @PermissionCallback private void cameraOnlyPerms(PluginCall call) {
+    boolean granted = androidx.core.content.ContextCompat.checkSelfPermission(
+      getContext(), Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    JSObject ret = new JSObject();
+    ret.put("granted", granted);
+    call.resolve(ret);
   }
   /** Pedir SÓ microfone (+câmara se vídeo) ANTES do getUserMedia:
    * no WebView do Capacitor ele falha de imediato sem a permissão
@@ -143,10 +191,13 @@ public class CallServicePlugin extends Plugin {
     activity.runOnUiThread(() -> {
       new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
         if (!done.get()) {
-          if (activePrompt != null) { try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {} }
+          if (activePrompt != null) {
+            try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {}
+            activePrompt = null;
+          }
           finish.accept(false, "timeout-nativo");
         }
-      }, 45000);
+      }, 35000);
       try {
         android.app.KeyguardManager km = (android.app.KeyguardManager)
           getContext().getSystemService(Context.KEYGUARD_SERVICE);
@@ -162,18 +213,24 @@ public class CallServicePlugin extends Plugin {
           }
           finish.accept(false, "canAuthenticate=" + can); return;
         }
-        if (activePrompt != null) { try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {} }
+        if (activePrompt != null) {
+          try { activePrompt.cancelAuthentication(); } catch (Throwable ignored) {}
+          activePrompt = null;
+        }
         androidx.biometric.BiometricPrompt prompt = new androidx.biometric.BiometricPrompt(
           (androidx.fragment.app.FragmentActivity) activity,
           androidx.core.content.ContextCompat.getMainExecutor(activity),
           new androidx.biometric.BiometricPrompt.AuthenticationCallback() {
             @Override public void onAuthenticationSucceeded(
                 @androidx.annotation.NonNull androidx.biometric.BiometricPrompt.AuthenticationResult result) {
+              activePrompt = null;
               finish.accept(true, "ok");
             }
             @Override public void onAuthenticationError(int code, @androidx.annotation.NonNull CharSequence msg) {
-              android.util.Log.w("SarScan", "BiometricPrompt erro " + code + ": " + msg);
-              finish.accept(false, "prompt-erro=" + code + ": " + msg);
+              activePrompt = null;
+              String text = msg == null ? "" : msg.toString();
+              android.util.Log.w("SarScan", "BiometricPrompt erro " + code + ": " + text);
+              finish.accept(false, "prompt-erro=" + code + ": " + text);
             }
           });
         androidx.biometric.BiometricPrompt.PromptInfo.Builder builder =

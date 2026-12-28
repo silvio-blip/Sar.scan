@@ -371,9 +371,9 @@ function EditarPerfil() {
           aria-label="Perfil público"
           disabled={publicProfile === null}
           onClick={() => setPublicProfile((v) => !v)}
-          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors disabled:opacity-40 ${publicProfile ? "bg-[#22c55e]" : "bg-black/15"}`}
+          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] disabled:opacity-40 ${publicProfile ? "bg-[#22c55e]" : "bg-black/22"}`}
         >
-          <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform duration-200 ease-out ${publicProfile ? "translate-x-6" : "translate-x-0"}`} />
+          <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200 ease-out ${publicProfile ? "translate-x-6" : "translate-x-0"}`} />
         </button>
       </div>
 
@@ -389,20 +389,30 @@ function EditarPerfil() {
                   ? "Ativo: sempre que a aplicação abrir, pede a tua digital, rosto ou palavra-passe antes de entrar."
                   : "Ao abrir a aplicação, pede a tua digital, rosto ou palavra-passe do telemóvel antes de entrar."}
           </p>
+          {biometric.busy && (
+            <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-neutral-700">
+              <Loader2 className="size-3.5 animate-spin" />
+              A abrir pedido de digital ou palavra-passe…
+            </p>
+          )}
           {biometric.msg && (
-            <p className="mt-1.5 text-sm leading-snug text-black/65">{biometric.msg}</p>
+            <p role="alert" className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium leading-snug text-amber-900 ring-1 ring-amber-200">
+              {biometric.msg}
+            </p>
           )}
         </div>
         <button
           type="button"
           role="switch"
           aria-checked={biometric.on}
+          aria-busy={biometric.busy}
           aria-label="Desbloquear com biometria"
-          disabled={biometric.busy}
           onClick={() => void biometric.toggle()}
-          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors active:opacity-80 ${biometric.busy ? "opacity-40" : ""} ${biometric.on ? "bg-[#22c55e]" : "bg-black/15"}`}
+          className={`relative h-8 w-14 shrink-0 cursor-pointer touch-manipulation rounded-full transition-colors after:absolute after:-inset-2 after:content-[''] active:opacity-80 ${biometric.on ? "bg-[#22c55e]" : "bg-black/22"}`}
         >
-          <span className={`pointer-events-none absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform duration-200 ease-out ${biometric.on ? "translate-x-6" : "translate-x-0"}`} />
+          <span className={`pointer-events-none absolute left-1 top-1 flex size-6 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200 ease-out ${biometric.on ? "translate-x-6" : "translate-x-0"}`}>
+            {biometric.busy && <Loader2 className="size-3.5 animate-spin text-neutral-600" />}
+          </span>
         </button>
       </div>
 

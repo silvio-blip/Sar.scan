@@ -108,6 +108,15 @@ async function registerWebPush(): Promise<boolean> {
 export async function registerPush(userId: string): Promise<boolean> {
   if (!isNativeApp()) return registerWebPush();
   try {
+    // Evita crash nativo (IllegalStateException: Default FirebaseApp is not initialized)
+    // se o APK foi compilado sem android/app/google-services.json.
+    const { nativeCallPlugin } = await import("@/lib/native-call");
+    const fbCheck = await nativeCallPlugin()?.isFirebaseReady?.().catch(() => null);
+    if (fbCheck && fbCheck.ready === false) {
+      console.warn("[Push] Firebase não inicializado neste APK (falta google-services.json). FCM ignorado para evitar fecho da app.");
+      return false;
+    }
+
     let perm = await PushNotifications.checkPermissions();
     if (perm.receive !== "granted") perm = await PushNotifications.requestPermissions();
     if (perm.receive !== "granted") return false;

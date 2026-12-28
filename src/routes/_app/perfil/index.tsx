@@ -224,8 +224,15 @@ export function PerfilPage() {
             <RowIcon Icon={Fingerprint} />
             <div className="flex-1 min-w-0 font-medium text-base text-black">
               Desbloquear com biometria
+              {biometric.busy && (
+                <p className="mt-1 text-xs font-medium text-neutral-700">
+                  A abrir pedido de digital ou palavra-passe…
+                </p>
+              )}
               {biometric.msg && (
-                <p className="text-sm font-normal leading-snug text-black/55">{biometric.msg}</p>
+                <p role="alert" className="mt-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium leading-snug text-amber-900 ring-1 ring-amber-200">
+                  {biometric.msg}
+                </p>
               )}
             </div>
             <Switch

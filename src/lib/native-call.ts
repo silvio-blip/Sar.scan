@@ -29,6 +29,9 @@ type Plugin = {
   cancelMessage?: (o: object) => Promise<unknown>;
   setSession?: (o: object) => Promise<unknown>;
   requestCallPermissions?: (o: object) => Promise<{ mic?: boolean; camera?: boolean }>;
+  isFirebaseReady?: () => Promise<{ ready?: boolean }>;
+  hasCameraPermission?: () => Promise<{ granted?: boolean }>;
+  requestCameraOnly?: () => Promise<{ granted?: boolean }>;
   consumePendingActions?: () => Promise<{ actions?: string }>;
   addListener?: (event: string, cb: (d: { action?: NativeAction }) => void) => Promise<unknown>;
 };

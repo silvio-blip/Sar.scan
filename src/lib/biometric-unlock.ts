@@ -30,10 +30,12 @@ export async function confirmBiometricUnlock(): Promise<boolean> {
 /** Razão exata (código nativo) -> mensagem visível com o que fazer. */
 export function biometricReasonMessage(reason: string): string {
   if (reason === "web") return "Só na aplicação instalada: abre a app do telemóvel para ativar.";
+  if (reason === "plugin-nao-implementado")
+    return "Esta versão instalada da app não tem o módulo nativo da digital. Atualiza a app (recompila com o código mais recente) e tenta outra vez.";
   if (reason.startsWith("plugin-"))
     return "A parte nativa da digital não está registada nesta instalação. Recompila e instala a app outra vez com o script atual.";
   if (reason === "timeout" || reason === "timeout-nativo")
-    return "O pedido da digital não respondeu em 40 segundos. Toca outra vez; se repetir, recompila e instala a app.";
+    return "O pedido da digital não respondeu a tempo. Toca outra vez; se repetir, recompila e instala a app.";
   if (reason.startsWith("canAuthenticate=")) {
     const code = reason.split("=")[1];
     // 11 = sem digital/rosto registado; 12 = sem hardware; 1 = indisponível
@@ -63,6 +65,7 @@ export function biometricReasonMessage(reason: string): string {
 // desliga a proteção de outra pessoa sem a digital/PIN dela.
 import { useCallback, useEffect, useState } from "react";
 import { isNativeApp as isNativeAppSync } from "./native-app";
+import { toast } from "./toast";
 
 export function useBiometricUnlockToggle() {
   // Deteção nativa SÍNCRONA e direta (native-app.ts): antes vinha de um
@@ -112,20 +115,40 @@ export function useBiometricUnlockToggle() {
   }, [native]);
 
   const toggle = useCallback(async () => {
-    if (busy) return;
-    if (!native) { setMsg(biometricReasonMessage("web")); return; }
+    if (busy) {
+      toast.info("Já estamos a aguardar a confirmação da digital ou palavra-passe.");
+      return;
+    }
+    if (!native) {
+      const text = biometricReasonMessage("web");
+      setMsg(text);
+      toast.info(text);
+      return;
+    }
     setBusy(true);
     setMsg(null);
     try {
       const { confirmWithDeviceCredentialDetailed } = await import("./device-sync");
       const r = await confirmWithDeviceCredentialDetailed("Desbloquear Sar Scan");
-      if (r.ok !== true) { setMsg(biometricReasonMessage(r.reason)); return; }
+      if (r.ok !== true) {
+        const text = biometricReasonMessage(r.reason);
+        setMsg(text);
+        if (r.reason.startsWith("prompt-erro=10:") || r.reason.startsWith("prompt-erro=13:")) {
+          toast.info(text);
+        } else {
+          toast.error(text);
+        }
+        return;
+      }
       const next = !biometricUnlockEnabled();
       setBiometricUnlock(next);
       setOn(next);
       setAvailable(true);
+      toast.success(next ? "Desbloqueio com biometria ativado." : "Desbloqueio com biometria desativado.");
     } catch (e) {
-      setMsg(biometricReasonMessage(`excecao:${e instanceof Error ? e.message : String(e)}`));
+      const text = biometricReasonMessage(`excecao:${e instanceof Error ? e.message : String(e)}`);
+      setMsg(text);
+      toast.error(text);
     } finally {
       setBusy(false);
     }

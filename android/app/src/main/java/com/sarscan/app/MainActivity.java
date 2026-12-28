@@ -1,10 +1,17 @@
 package com.sarscan.app;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.view.View;
+import android.webkit.PermissionRequest;
 import androidx.core.app.RemoteInput;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
@@ -15,6 +22,44 @@ public class MainActivity extends BridgeActivity {
         // Sem overscroll nativo do WebView: o elástico é só o nosso.
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
+            // Garante que getUserMedia() no WebView (Samsung/Android) recebe
+            // permissão imediata quando CAMERA/RECORD_AUDIO já estão concedidas no SO.
+            try {
+                getBridge().getWebView().setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
+                    @Override
+                    public void onPermissionRequest(final PermissionRequest request) {
+                        if (request == null) return;
+                        try {
+                            String[] resources = request.getResources();
+                            if (resources != null) {
+                                List<String> granted = new ArrayList<>();
+                                for (String res : resources) {
+                                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                                        if (ContextCompat.checkSelfPermission(
+                                                MainActivity.this, Manifest.permission.CAMERA)
+                                                == PackageManager.PERMISSION_GRANTED) {
+                                            granted.add(res);
+                                        }
+                                    } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                                        if (ContextCompat.checkSelfPermission(
+                                                MainActivity.this, Manifest.permission.RECORD_AUDIO)
+                                                == PackageManager.PERMISSION_GRANTED) {
+                                            granted.add(res);
+                                        }
+                                    } else {
+                                        granted.add(res);
+                                    }
+                                }
+                                if (!granted.isEmpty()) {
+                                    request.grant(granted.toArray(new String[0]));
+                                    return;
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                        super.onPermissionRequest(request);
+                    }
+                });
+            } catch (Throwable ignored) {}
         }
         handleNativeIntent(getIntent());
     }

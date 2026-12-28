@@ -150,6 +150,30 @@ export const CameraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           // Não bloquear abertura da câmara à espera das notificações
           void initAppNotifications().catch(() => {});
         }
+        // Verifica diretamente Manifest.permission.CAMERA no Android para não
+        // depender de permissões de galeria/fotos do @capacitor/camera.
+        const { nativeCallPlugin } = await import("@/lib/native-call");
+        const nativePlugin = nativeCallPlugin();
+        const directCheck = await nativePlugin?.hasCameraPermission?.().catch(() => null);
+        if (directCheck?.granted) {
+          permissionGrantedRef.current = true;
+          noteCameraSuccess();
+          setCameraError(null);
+          return true;
+        }
+        if (shouldPrompt && nativePlugin?.requestCameraOnly) {
+          addLog("[CameraContext] Solicitando permissão nativa de câmera...");
+          const req = await nativePlugin.requestCameraOnly().catch(() => null);
+          if (typeof req?.granted === "boolean") {
+            permissionGrantedRef.current = req.granted;
+            addLog(`[CameraContext] Permissão nativa de câmera (OS): ${req.granted}`);
+            if (req.granted) {
+              noteCameraSuccess();
+              setCameraError(null);
+            }
+            return req.granted;
+          }
+        }
         const { Camera } = await import("@capacitor/camera");
         let check = await Camera.checkPermissions();
         if (shouldPrompt && check?.camera !== "granted") {

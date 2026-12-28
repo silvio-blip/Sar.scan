@@ -442,17 +442,22 @@ export async function confirmWithDeviceCredentialDetailed(
   }
   if (!n.authenticate) return { ok: false, reason: "plugin-sem-authenticate" };
   try {
-    // Teto de 40s (alinhado ao nativo de 45s): evita cortar o prompt
-    // enquanto o utilizador ainda digita o PIN ou toca no sensor.
+    // Teto de 30s (alinhado ao nativo de 35s): evita cortar o prompt
+    // enquanto o utilizador ainda digita o PIN, mas não deixa o botão preso.
     const r = await Promise.race([
       n.authenticate({ title }),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 40_000)),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 30_000)),
     ]);
-    if (r.ok) return { ok: true, reason: "ok" };
-    return { ok: false, reason: r.reason ?? "recusado" };
+    if (r?.ok === true) return { ok: true, reason: "ok" };
+    return { ok: false, reason: r?.reason ?? "recusado" };
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    return { ok: false, reason: m === "timeout" ? "timeout" : `excecao:${m}` };
+    const low = m.toLowerCase();
+    if (m === "timeout") return { ok: false, reason: "timeout" };
+    if (low.includes("not implemented") || low.includes("unimplemented") || low.includes("does not exist")) {
+      return { ok: false, reason: "plugin-nao-implementado" };
+    }
+    return { ok: false, reason: `excecao:${m}` };
   }
 }
 export async function confirmWithDeviceCredential(title = "Sincronizar dispositivos"): Promise<boolean | null> {
