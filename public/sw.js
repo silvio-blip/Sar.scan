@@ -1,10 +1,13 @@
 // Sar scan PWA: rede primeiro (nunca servir app velha), cache só de apoio.
-// v7: apaga caches v6 (podiam ter HTML guardado como JS/CSS pelo rewrite
+// v8: apaga caches antigos (podiam ter HTML guardado como JS/CSS pelo rewrite
 // SPA, o que derrubava o arranque com erro de chunk + reload).
-const CACHE = "sar-scan-v7-offline";
+const CACHE = "sar-scan-v8-offline";
 const TILE_CACHE = "sar-map-tiles-v1";
-self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/manifest.webmanifest","/assets/icon-192.png","/assets/icon-512.png","/assets/sar-logo.svg"]).catch(() => {}))); });
-self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== TILE_CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+// SEM skipWaiting/clients.claim: o SW novo espera a app fechar e só
+// assume na abertura seguinte. Tomar controlo a meio do arranque era
+// o que fazia o código antigo recarregar a página do login ("crash").
+self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/manifest.webmanifest","/assets/icon-192.png","/assets/icon-512.png","/assets/icon-maskable-512.png","/assets/apple-touch-icon.png"]).catch(() => {}))); });
+self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== TILE_CACHE).map((k) => caches.delete(k))))); });
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET") return;

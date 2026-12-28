@@ -96,6 +96,18 @@ function LoginPage() {
   };
 
 
+  // Sessão ainda a resolver: só planeta/preto, sem botões/título a
+  // piscar e depois saltar para o scanner (parecia crash no login).
+  if (authLoading) {
+    return (
+      <div className="relative h-dvh w-full overflow-hidden bg-black" aria-hidden="true">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[64dvh]">
+          <PlanetBackground />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <AuthElastic pullRefresh={false}>
       {/* Planeta na metade superior, a desvanecer para o preto do meio */}
