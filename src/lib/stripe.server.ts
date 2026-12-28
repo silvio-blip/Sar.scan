@@ -40,7 +40,13 @@ async function loadKeys() {
       "Stripe não configurada: falta stripe_secret_key na BD privada Supabase (private.ai_provider_keys).",
     );
   }
-  return { secret, webhookSecret, publishableKey };
+  // Linha placeholder na BD (TROCAR_PELA_CHAVE_PUBLICA_STRIPE) NÃO é
+  // chave: só pk_live_/pk_test_ conta. Placeholder = falta, e o
+  // checkout mostra o erro claro em vez de tentar arrancar inválido.
+  const validPublishableKey = /^pk_(live|test)_/.test(publishableKey.trim())
+    ? publishableKey.trim()
+    : "";
+  return { secret, webhookSecret, publishableKey: validPublishableKey };
 }
 
 export async function getStripe(forceRefresh = false) {
