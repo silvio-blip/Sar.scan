@@ -340,6 +340,13 @@ export function ScannerPage() {
     },
   });
 
+  // Widget Android de água: falta beber + próxima hora, sempre fresco.
+  useEffect(() => {
+    if (water === undefined) return;
+    void import("@/lib/water-reminders").then((m) =>
+      m.updateWaterWidget(water, profile?.meta_agua ?? 2000)).catch(() => {});
+  }, [water, profile?.meta_agua]);
+
   const { data: consumption, isLoading: consumptionLoading } = useQuery({
     queryKey: ["consumption", user?.id, today()],
     enabled: !!user,

@@ -31,6 +31,7 @@ type Plugin = {
   cancelMessage?: (o: object) => Promise<unknown>;
   setSession?: (o: object) => Promise<unknown>;
   setWaterLocalScheduled?: (o: object) => Promise<unknown>;
+  setWaterWidget?: (o: object) => Promise<unknown>;
   ensureFullScreenIntent?: () => Promise<{ granted?: boolean }>;
   requestCallPermissions?: (o: object) => Promise<{ mic?: boolean; camera?: boolean }>;
   isFirebaseReady?: () => Promise<{ ready?: boolean }>;

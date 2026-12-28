@@ -85,7 +85,32 @@ async function setNativeFlag(scheduled: boolean, times: string[]) {
   try {
     const { nativeCallPlugin } = await import("./native-call");
     await nativeCallPlugin()?.setWaterLocalScheduled?.({ scheduled, times: times.join(",") });
+    // Widget: próxima hora de lembrete (hoje ou amanhã 1ª).
+    const now = new Date();
+    const hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const next = scheduled ? (times.find((t) => t > hm) ?? times[0] ?? "") : "";
+    let remainingMl = -1; let goalMl = 0;
+    try {
+      const saved = JSON.parse(localStorage.getItem("sar_water_widget") || "null");
+      if (saved) { remainingMl = saved.remainingMl ?? -1; goalMl = saved.goalMl ?? 0; }
+    } catch { /* sem dados ainda */ }
+    await nativeCallPlugin()?.setWaterWidget?.({ remainingMl, goalMl, nextTime: next });
   } catch { /* APK antigo sem o método: FCM pode duplicar 1x, sem crash */ }
+}
+
+/** Widget Android: quanto falta beber hoje (Scanner grava ao atualizar). */
+export async function updateWaterWidget(drunkMl: number, goalMl: number) {
+  const remainingMl = Math.max(0, goalMl - drunkMl);
+  try { localStorage.setItem("sar_water_widget", JSON.stringify({ remainingMl, goalMl })); } catch { /* ignore */ }
+  if (!isNativeApp()) return;
+  try {
+    const cfg = localWaterConfig();
+    const now = new Date();
+    const hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const next = cfg.active ? (cfg.times.find((t) => t > hm) ?? cfg.times[0] ?? "") : "";
+    const { nativeCallPlugin } = await import("./native-call");
+    await nativeCallPlugin()?.setWaterWidget?.({ remainingMl, goalMl, nextTime: next });
+  } catch { /* widget é extra, nunca derruba a app */ }
 }
 
 /** Agenda (ou cancela) os lembretes locais diários no telemóvel.

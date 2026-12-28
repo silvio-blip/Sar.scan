@@ -200,6 +200,17 @@ public class CallServicePlugin extends Plugin {
       .apply();
     call.resolve();
   }
+  @PluginMethod public void setWaterWidget(PluginCall call) {
+    Integer remaining = call.getInt("remainingMl", -1);
+    Integer goal = call.getInt("goalMl", 0);
+    getContext().getSharedPreferences("sar_widget", Context.MODE_PRIVATE).edit()
+      .putInt("remaining_ml", remaining == null ? -1 : remaining)
+      .putInt("goal_ml", goal == null ? 0 : goal)
+      .putString("next_time", call.getString("nextTime", ""))
+      .apply();
+    SarWaterWidgetProvider.refreshAll(getContext());
+    call.resolve();
+  }
   @PluginMethod public void consumePendingActions(PluginCall call) {
     JSObject ret = new JSObject();
     ret.put("actions", NativeActionQueue.consume(getContext()));

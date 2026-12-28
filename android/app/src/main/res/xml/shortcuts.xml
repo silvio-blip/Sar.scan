@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="chatbot" android:enabled="true"
+        android:icon="@drawable/ic_shortcut_chat"
+        android:shortcutShortLabel="@string/shortcut_chatbot"
+        android:shortcutLongLabel="@string/shortcut_chatbot_long">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.sarscan.new"
+            android:targetClass="com.sarscan.app.MainActivity">
+            <extra android:name="sar_action" android:value="open_url" />
+            <extra android:name="url" android:value="/chat" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut android:shortcutId="mensagens" android:enabled="true"
+        android:icon="@drawable/ic_shortcut_messages"
+        android:shortcutShortLabel="@string/shortcut_messages"
+        android:shortcutLongLabel="@string/shortcut_messages_long">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.sarscan.new"
+            android:targetClass="com.sarscan.app.MainActivity">
+            <extra android:name="sar_action" android:value="open_url" />
+            <extra android:name="url" android:value="/comunidade?seccao=mensagens" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut android:shortcutId="scanner" android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scanner"
+        android:shortcutShortLabel="@string/shortcut_scanner"
+        android:shortcutLongLabel="@string/shortcut_scanner_long">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.sarscan.new"
+            android:targetClass="com.sarscan.app.MainActivity">
+            <extra android:name="sar_action" android:value="open_url" />
+            <extra android:name="url" android:value="/scanner" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="agua" android:enabled="true"
+        android:icon="@drawable/ic_shortcut_water"
+        android:shortcutShortLabel="@string/shortcut_water"
+        android:shortcutLongLabel="@string/shortcut_water_long">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.sarscan.new"
+            android:targetClass="com.sarscan.app.MainActivity">
+            <extra android:name="sar_action" android:value="open_url" />
+            <extra android:name="url" android:value="/scanner" />
+        </intent>
+    </shortcut>
+</shortcuts>

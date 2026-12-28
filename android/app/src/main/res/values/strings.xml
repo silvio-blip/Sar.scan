@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Sar scan</string>
-    <string name="title_activity_main">Sar scan</string>
+    <string name="app_name">Sarscan</string>
+    <string name="title_activity_main">Sarscan</string>
     <string name="profile_title">Perfil</string>
     <string name="edit_profile">Editar Perfil</string>
     <string name="admin_panel">Painel de Administração</string>
@@ -19,4 +19,13 @@
     <string name="search_food">Buscar Alimento</string>
     <string name="scanner_title">Scanner Nutricional</string>
     <string name="ai_nutritionist">Nutricionista IA</string>
+    <string name="shortcut_chatbot">Chatbot IA</string>
+    <string name="shortcut_chatbot_long">Abrir Chatbot IA</string>
+    <string name="shortcut_messages">Mensagens</string>
+    <string name="shortcut_messages_long">Mensagens dos amigos</string>
+    <string name="shortcut_scanner">Scanner</string>
+    <string name="shortcut_scanner_long">Abrir Scanner</string>
+    <string name="shortcut_water">Água</string>
+    <string name="shortcut_water_long">Água e próximo lembrete</string>
+    <string name="widget_water_label">Água</string>
 </resources>
