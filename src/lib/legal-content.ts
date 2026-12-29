@@ -7,7 +7,7 @@
  */
 export type LegalSection = { title: string; text: string };
 
-export const LEGAL_UPDATED = "28 de dezembro de 2026";
+export const LEGAL_UPDATED = "29 de dezembro de 2026";
 
 export const TERMS_SECTIONS: LegalSection[] = [
   {
@@ -28,7 +28,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
   },
   {
     title: "5. Scans, planos e pagamentos",
-    text: "Scans são créditos internos de utilização da análise por IA, sem valor monetário, não convertíveis em dinheiro e não transferíveis entre contas, salvo as regras expressas de apostas/recompensas. Packs pagos são pagamento único: benefícios do pack de nível são vitalícios, sem renovação nem cobrança automática, e só podes comprar um nível maior que o atual; o Pack Avulso de scans pode ser comprado quantas vezes quiseres. o pagamento é processado por prestadores externos (ex.: Stripe/Google Play) e nunca guardamos dados completos de cartão. Reembolsos seguem a lei aplicável e as regras da loja onde compraste.",
+    text: "Scans são créditos internos de utilização da análise por IA, sem valor monetário, não convertíveis em dinheiro e não transferíveis entre contas, salvo as regras expressas de apostas/recompensas. Packs pagos são pagamento único: benefícios do pack de nível são vitalícios, sem renovação nem cobrança automática, e só podes comprar um nível maior que o atual; o Pack Avulso de scans pode ser comprado quantas vezes quiseres. Na app Android instalada, packs digitais são comprados exclusivamente através do Google Play Billing, sem direcionamento para pagamento web/Stripe dentro da app; no navegador, o pagamento é processado pela Stripe e nunca guardamos dados completos de cartão. Reembolsos seguem a lei aplicável e as regras da loja onde compraste.",
   },
   {
     title: "6. Fragmentos por quilómetro",
@@ -64,14 +64,14 @@ export const TERMS_SECTIONS: LegalSection[] = [
   },
   {
     title: "14. Alterações, lei aplicável e contacto",
-    text: "Podemos atualizar estes Termos; alterações relevantes são comunicadas na app e a data de atualização é indicada nesta página. Continuar a usar o serviço após a entrada em vigor significa aceitação. Aplica-se a lei portuguesa. Para questões sobre estes Termos, usa o canal de suporte na app. Consumidores podem recorrer às entidades de resolução alternativa de litígios e à plataforma europeia de resolução de litígios em linha.",
+    text: "Podemos atualizar estes Termos; alterações relevantes são comunicadas na app e a data de atualização é indicada nesta página. Continuar a usar o serviço após a entrada em vigor significa aceitação. Aplica-se a lei portuguesa. Para questões sobre estes Termos, contacta o responsável em silviok5000@gmail.com ou pelo canal de suporte na app. Consumidores podem recorrer às entidades de resolução alternativa de litígios e à plataforma europeia de resolução de litígios em linha.",
   },
 ];
 
 export const PRIVACY_SECTIONS: LegalSection[] = [
   {
     title: "1. Responsável e âmbito",
-    text: "O responsável pelo tratamento dos teus dados pessoais é o operador do Sar Scan em Portugal (empresário em nome individual). Esta política explica, nos termos do RGPD e da lei portuguesa de proteção de dados, que dados tratamos, porquê, com que fundamento, durante quanto tempo e quais os teus direitos. Contacto para privacidade: canal de suporte na app. Não temos encarregado de proteção de dados designado por não ser legalmente exigido à nossa escala; os pedidos são tratados diretamente pelo responsável.",
+    text: "O responsável pelo tratamento dos teus dados pessoais é o operador do Sar Scan em Portugal (empresário em nome individual). Esta política explica, nos termos do RGPD e da lei portuguesa de proteção de dados, que dados tratamos, porquê, com que fundamento, durante quanto tempo e quais os teus direitos. Contacto do responsável para privacidade e exercício de direitos: silviok5000@gmail.com (também podes usar o canal de suporte na app). Não temos encarregado de proteção de dados designado por não ser legalmente exigido à nossa escala; os pedidos são tratados diretamente pelo responsável.",
   },
   {
     title: "2. Dados que tratamos",
@@ -102,12 +102,16 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
     text: "Guardamos corridas criadas/participadas, convites, distâncias, tempos, rankings, apostas em scans (valores retidos, pote, vencedor), saldo de scans/fragmentos, limite diário de fragmentos e recompensas por reivindicar, para executar estas funcionalidades, prevenir fraude e resolver disputas. Estes registos são visíveis para os participantes envolvidos (ex.: foto/nome de quem criou/convidou e ranking final). Scans e fragmentos não têm valor monetário.",
   },
   {
+    title: "8A. Permissões do dispositivo",
+    text: "Câmara: fotografar alimentos para análise por IA e, se escolheres, foto de perfil/conteúdo. Fotografias/galeria: apenas imagens que selecionares para scan, perfil ou mensagens; essas imagens podem ser transmitidas ao prestador de IA ou aos destinatários que escolheres. Microfone: apenas durante chamadas de voz iniciadas/aceites por ti; não gravamos chamadas. Localização precisa/aproximada: apenas em primeiro plano e durante mapa, corrida ou atividade que inicies, conforme a visibilidade escolhida; não recolhemos localização em segundo plano. Notificações: mensagens, chamadas, convites e lembretes. Alarme exato e ecrã inteiro: apenas para chamada recebida e, se ativares esse modo, lembrete de água à hora escolhida, incluindo com ecrã bloqueado. Bluetooth/áudio: encaminhar chamada para auriculares. Podes recusar ou revogar permissões nas definições do sistema; a funcionalidade correspondente deixa de funcionar.",
+  },
+  {
     title: "9. Com quem partilhamos dados",
-    text: "Não vendemos dados pessoais. Usamos subcontratantes apenas para operar o serviço: alojamento/base de dados e autenticação (Supabase), alojamento web (Vercel), notificações (Google Firebase), login Google, prestadores de IA para análise de fotos/texto, mapas (OpenFreeMap/MapLibre — os pedidos de tiles podem revelar o teu IP e a zona do mapa ao prestador) e pagamentos (Stripe/Google Play, quando aplicável). Cada um trata dados apenas segundo as nossas instruções ou como responsável independente nos seus termos. Alguns prestadores podem tratar dados fora do EEE, com salvaguardas adequadas (ex.: cláusulas contratuais-tipo). Outros utilizadores veem apenas o que a tua visibilidade permitir (secções 5 e 8).",
+    text: "Não vendemos dados pessoais. Usamos subcontratantes apenas para operar o serviço: alojamento/base de dados e autenticação (Supabase), alojamento web (Vercel), notificações (Google Firebase), login Google, prestadores de IA para análise de fotos/texto, sinalização/transporte de chamadas de voz, mapas (OpenFreeMap/MapLibre — os pedidos de tiles podem revelar o teu IP e a zona do mapa ao prestador) e pagamentos (Stripe/Google Play, quando aplicável). Cada um trata dados apenas segundo as nossas instruções ou como responsável independente nos seus termos. Alguns prestadores podem tratar dados fora do EEE, com salvaguardas adequadas (ex.: cláusulas contratuais-tipo). Outros utilizadores veem apenas o que a tua visibilidade permitir (secções 5 e 8).",
   },
   {
     title: "10. Conservação",
-    text: "Conta e registos nutricionais: enquanto a conta existir. Mensagens na base de dados: temporárias, limite de 500 por utilizador com apagamento em ciclo (secção 6); histórico local: até apagares no aparelho. Presença/localização ao vivo: apenas durante a atividade, com expiração automática. Sinais de chamada e convites: temporários, com expiração. Denúncias e registos de segurança/fraude: pelo tempo necessário para investigar e defender direitos. Dados de faturação: prazos legais (em regra 10 anos em Portugal). Ao eliminares a conta, apagamos ou anonimizamos os dados associados, salvo o que a lei obrigar a conservar.",
+    text: "Conta e registos nutricionais: enquanto a conta existir. Mensagens na base de dados: temporárias, limite de 500 por utilizador com apagamento em ciclo (secção 6); histórico local: até apagares no aparelho. Presença/localização ao vivo: apenas durante a atividade, com expiração automática. Sinais de chamada e convites: temporários, com expiração. Denúncias e registos de segurança/fraude: pelo tempo necessário para investigar e defender direitos. Dados de faturação: prazos legais (em regra 10 anos em Portugal). Ao pedires eliminação da conta, concluímos apagamento/anonimização em regra até 30 dias, salvo registos de faturação/pagamento, segurança, fraude e denúncias que a lei ou defesa de direitos exija conservar pelo prazo aplicável; cópias de segurança são eliminadas no ciclo normal de rotação.",
   },
   {
     title: "11. Segurança",
@@ -115,7 +119,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   },
   {
     title: "12. Os teus direitos",
-    text: "Tens direito de acesso, retificação, apagamento, limitação, oposição, portabilidade e de retirar consentimentos, bem como de não ficar sujeito a decisões exclusivamente automatizadas com efeitos significativos. Podes editar perfil e visibilidade na app, bloquear/denunciar utilizadores e eliminar a conta em Perfil. Para exercer direitos, usa o canal de suporte na app; respondemos em regra no prazo de 1 mês. Tens ainda o direito de reclamar junto da Comissão Nacional de Proteção de Dados (CNPD).",
+    text: "Tens direito de acesso, retificação, apagamento, limitação, oposição, portabilidade e de retirar consentimentos, bem como de não ficar sujeito a decisões exclusivamente automatizadas com efeitos significativos. Podes editar perfil e visibilidade na app, bloquear/denunciar utilizadores e eliminar a conta em Perfil. Para exercer direitos, escreve para silviok5000@gmail.com ou usa o canal de suporte na app; também podes pedir eliminação sem iniciar sessão em https://sar-scan.vercel.app/excluir-conta; respondemos em regra no prazo de 1 mês. Tens ainda o direito de reclamar junto da Comissão Nacional de Proteção de Dados (CNPD).",
   },
   {
     title: "13. Menores e dados de saúde",

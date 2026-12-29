@@ -16,6 +16,7 @@ import { Route as RelatorioRouteImport } from './routes/relatorio'
 import { Route as PoliticaRouteImport } from './routes/politica'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as ExcluirContaRouteImport } from './routes/excluir-conta'
 import { Route as DireitosPrivacidadeRouteImport } from './routes/direitos-privacidade'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AppRouteImport } from './routes/_app'
@@ -28,6 +29,7 @@ import { Route as AppComunidadeRouteImport } from './routes/_app/comunidade'
 import { Route as AppChatRouteImport } from './routes/_app/chat'
 import { Route as AppBuscarRouteImport } from './routes/_app/buscar'
 import { Route as AppPerfilIndexRouteImport } from './routes/_app/perfil/index'
+import { Route as AppPerfilWidgetsRouteImport } from './routes/_app/perfil/widgets'
 import { Route as AppPerfilRecompensasRouteImport } from './routes/_app/perfil/recompensas'
 import { Route as AppPerfilObjetivoRouteImport } from './routes/_app/perfil/objetivo'
 import { Route as AppPerfilMetasRouteImport } from './routes/_app/perfil/metas'
@@ -71,6 +73,11 @@ const LoginRoute = LoginRouteImport.update({
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
   id: '/forgot-password',
   path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExcluirContaRoute = ExcluirContaRouteImport.update({
+  id: '/excluir-conta',
+  path: '/excluir-conta',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DireitosPrivacidadeRoute = DireitosPrivacidadeRouteImport.update({
@@ -132,6 +139,11 @@ const AppPerfilIndexRoute = AppPerfilIndexRouteImport.update({
   path: '/perfil/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPerfilWidgetsRoute = AppPerfilWidgetsRouteImport.update({
+  id: '/perfil/widgets',
+  path: '/perfil/widgets',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppPerfilRecompensasRoute = AppPerfilRecompensasRouteImport.update({
   id: '/perfil/recompensas',
   path: '/perfil/recompensas',
@@ -182,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/direitos-privacidade': typeof DireitosPrivacidadeRoute
+  '/excluir-conta': typeof ExcluirContaRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/politica': typeof PoliticaRoute
@@ -205,12 +218,14 @@ export interface FileRoutesByFullPath {
   '/perfil/metas': typeof AppPerfilMetasRoute
   '/perfil/objetivo': typeof AppPerfilObjetivoRoute
   '/perfil/recompensas': typeof AppPerfilRecompensasRoute
+  '/perfil/widgets': typeof AppPerfilWidgetsRoute
   '/perfil/': typeof AppPerfilIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/direitos-privacidade': typeof DireitosPrivacidadeRoute
+  '/excluir-conta': typeof ExcluirContaRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/politica': typeof PoliticaRoute
@@ -234,6 +249,7 @@ export interface FileRoutesByTo {
   '/perfil/metas': typeof AppPerfilMetasRoute
   '/perfil/objetivo': typeof AppPerfilObjetivoRoute
   '/perfil/recompensas': typeof AppPerfilRecompensasRoute
+  '/perfil/widgets': typeof AppPerfilWidgetsRoute
   '/perfil': typeof AppPerfilIndexRoute
 }
 export interface FileRoutesById {
@@ -242,6 +258,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/admin': typeof AdminRoute
   '/direitos-privacidade': typeof DireitosPrivacidadeRoute
+  '/excluir-conta': typeof ExcluirContaRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/politica': typeof PoliticaRoute
@@ -265,6 +282,7 @@ export interface FileRoutesById {
   '/_app/perfil/metas': typeof AppPerfilMetasRoute
   '/_app/perfil/objetivo': typeof AppPerfilObjetivoRoute
   '/_app/perfil/recompensas': typeof AppPerfilRecompensasRoute
+  '/_app/perfil/widgets': typeof AppPerfilWidgetsRoute
   '/_app/perfil/': typeof AppPerfilIndexRoute
 }
 export interface FileRouteTypes {
@@ -273,6 +291,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/direitos-privacidade'
+    | '/excluir-conta'
     | '/forgot-password'
     | '/login'
     | '/politica'
@@ -296,12 +315,14 @@ export interface FileRouteTypes {
     | '/perfil/metas'
     | '/perfil/objetivo'
     | '/perfil/recompensas'
+    | '/perfil/widgets'
     | '/perfil/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/admin'
     | '/direitos-privacidade'
+    | '/excluir-conta'
     | '/forgot-password'
     | '/login'
     | '/politica'
@@ -325,6 +346,7 @@ export interface FileRouteTypes {
     | '/perfil/metas'
     | '/perfil/objetivo'
     | '/perfil/recompensas'
+    | '/perfil/widgets'
     | '/perfil'
   id:
     | '__root__'
@@ -332,6 +354,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/admin'
     | '/direitos-privacidade'
+    | '/excluir-conta'
     | '/forgot-password'
     | '/login'
     | '/politica'
@@ -355,6 +378,7 @@ export interface FileRouteTypes {
     | '/_app/perfil/metas'
     | '/_app/perfil/objetivo'
     | '/_app/perfil/recompensas'
+    | '/_app/perfil/widgets'
     | '/_app/perfil/'
   fileRoutesById: FileRoutesById
 }
@@ -363,6 +387,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AdminRoute: typeof AdminRoute
   DireitosPrivacidadeRoute: typeof DireitosPrivacidadeRoute
+  ExcluirContaRoute: typeof ExcluirContaRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginRoute: typeof LoginRoute
   PoliticaRoute: typeof PoliticaRoute
@@ -421,6 +446,13 @@ declare module '@tanstack/react-router' {
       path: '/forgot-password'
       fullPath: '/forgot-password'
       preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/excluir-conta': {
+      id: '/excluir-conta'
+      path: '/excluir-conta'
+      fullPath: '/excluir-conta'
+      preLoaderRoute: typeof ExcluirContaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/direitos-privacidade': {
@@ -507,6 +539,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPerfilIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/perfil/widgets': {
+      id: '/_app/perfil/widgets'
+      path: '/perfil/widgets'
+      fullPath: '/perfil/widgets'
+      preLoaderRoute: typeof AppPerfilWidgetsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/perfil/recompensas': {
       id: '/_app/perfil/recompensas'
       path: '/perfil/recompensas'
@@ -590,6 +629,7 @@ interface AppRouteChildren {
   AppPerfilMetasRoute: typeof AppPerfilMetasRoute
   AppPerfilObjetivoRoute: typeof AppPerfilObjetivoRoute
   AppPerfilRecompensasRoute: typeof AppPerfilRecompensasRoute
+  AppPerfilWidgetsRoute: typeof AppPerfilWidgetsRoute
   AppPerfilIndexRoute: typeof AppPerfilIndexRoute
 }
 
@@ -610,6 +650,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPerfilMetasRoute: AppPerfilMetasRoute,
   AppPerfilObjetivoRoute: AppPerfilObjetivoRoute,
   AppPerfilRecompensasRoute: AppPerfilRecompensasRoute,
+  AppPerfilWidgetsRoute: AppPerfilWidgetsRoute,
   AppPerfilIndexRoute: AppPerfilIndexRoute,
 }
 
@@ -620,6 +661,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AdminRoute: AdminRoute,
   DireitosPrivacidadeRoute: DireitosPrivacidadeRoute,
+  ExcluirContaRoute: ExcluirContaRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   LoginRoute: LoginRoute,
   PoliticaRoute: PoliticaRoute,
