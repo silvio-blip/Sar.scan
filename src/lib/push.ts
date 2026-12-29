@@ -22,6 +22,12 @@ export const PUSH_ICONS: Record<string, string> = {
   scan: "/assets/push/scan.svg",
   flame: "/assets/push/flame.svg",
   bell: "/assets/push/bell.svg",
+  message: "/assets/push/message.svg",
+  photo: "/assets/push/photo.svg",
+  sticker: "/assets/push/sticker.svg",
+  location: "/assets/push/location.svg",
+  friend: "/assets/push/friend.svg",
+  group: "/assets/push/group.svg",
 };
 
 export function pushIcon(type?: string): string {
@@ -153,7 +159,7 @@ export async function registerPush(userId: string): Promise<boolean> {
             detail: {
               title: n.title ?? "Sar Scan",
               body: n.body ?? "",
-              type: n.data?.kind === "message" ? "message" : n.data?.type,
+              type: n.data?.type || (n.data?.kind === "message" ? "message" : undefined),
               url: n.data?.url,
             },
           }),

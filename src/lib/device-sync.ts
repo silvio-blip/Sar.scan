@@ -23,17 +23,29 @@ import type { DataConnection } from "peerjs";
 import {
   listLocalConversations,
   listLocalMessages,
+  listLocalStickers,
   saveLocalMessage,
+  saveLocalSticker,
   upsertLocalConversation,
   type LocalConversationMeta,
   type LocalMessage,
+  type LocalStickerRecord,
 } from "./community-local";
 
+export type SyncedCustomSticker = {
+  id: string;
+  name: string;
+  src: string;
+  createdAt: number;
+};
+
 export type SyncBundle = {
-  v: 1;
+  v: 1 | 2;
   userId: string;
   conversations: LocalConversationMeta[];
   messages: LocalMessage[];
+  customStickers?: SyncedCustomSticker[];
+  stickerMedia?: LocalStickerRecord[];
 };
 
 export type SyncState =
@@ -87,16 +99,50 @@ async function sharedKey(
   return { key, sas: String(n).padStart(6, "0") };
 }
 
+const CUSTOM_STICKERS_STORAGE_KEY = "sar_custom_emojis_v1";
+
+function readSyncedStickers(): SyncedCustomSticker[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_STICKERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as SyncedCustomSticker[]).slice(0, 48) : [];
+  } catch {
+    return [];
+  }
+}
+
+function mergeSyncedStickers(incoming: SyncedCustomSticker[] | undefined): void {
+  if (!incoming || incoming.length === 0) return;
+  try {
+    const current = readSyncedStickers();
+    const byId = new Map<string, SyncedCustomSticker>();
+    for (const s of [...current, ...incoming]) {
+      if (!s || typeof s.id !== "string" || typeof s.src !== "string") continue;
+      if (!byId.has(s.id)) byId.set(s.id, s);
+    }
+    const merged = [...byId.values()]
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .slice(0, 48);
+    localStorage.setItem(CUSTOM_STICKERS_STORAGE_KEY, JSON.stringify(merged));
+    window.dispatchEvent(new Event("sar:stickers-updated"));
+  } catch {
+    /* ignore */
+  }
+}
+
 export async function buildBundle(userId: string): Promise<SyncBundle> {
   const conversations = await listLocalConversations();
   const messages: LocalMessage[] = [];
   for (const c of conversations) {
     messages.push(...(await listLocalMessages(c.conversationId)));
   }
-  return { v: 1, userId, conversations, messages };
+  const customStickers = readSyncedStickers();
+  const stickerMedia = await listLocalStickers();
+  return { v: 2, userId, conversations, messages, customStickers, stickerMedia };
 }
 
-/** Funde o pacote recebido: dedupe por conversa+seq, apagadas ganham. */
+/** Funde o pacote recebido: dedupe por conversa+seq, apagadas ganham, e funde figurinhas. */
 export async function mergeBundle(
   bundle: SyncBundle,
 ): Promise<{ messages: number; conversations: number }> {
@@ -107,6 +153,14 @@ export async function mergeBundle(
   for (const m of bundle.messages) {
     await saveLocalMessage(m);
     count++;
+  }
+  mergeSyncedStickers(bundle.customStickers);
+  if (Array.isArray(bundle.stickerMedia)) {
+    for (const s of bundle.stickerMedia) {
+      if (s?.id && s?.src) {
+        await saveLocalSticker({ id: s.id, name: s.name || "Figurinha", src: s.src });
+      }
+    }
   }
   return { messages: count, conversations: bundle.conversations.length };
 }

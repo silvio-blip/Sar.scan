@@ -73,23 +73,41 @@ self.addEventListener("fetch", (e) => {
 
 // Push (FCM web / Web Push): acorda mesmo com a app fechada, ícone SVG
 // personalizado por tipo, vibração tipo chamada nos urgentes.
-const PUSH_ICONS = { water: "/assets/push/water.svg", call: "/assets/push/call.svg", scan: "/assets/push/scan.svg", flame: "/assets/push/flame.svg", bell: "/assets/push/bell.svg" };
+const PUSH_ICONS = {
+  water: "/assets/push/water.svg",
+  call: "/assets/push/call.svg",
+  scan: "/assets/push/scan.svg",
+  flame: "/assets/push/flame.svg",
+  bell: "/assets/push/bell.svg",
+  message: "/assets/push/message.svg",
+  photo: "/assets/push/photo.svg",
+  sticker: "/assets/push/sticker.svg",
+  location: "/assets/push/location.svg",
+  friend: "/assets/push/friend.svg",
+  group: "/assets/push/group.svg",
+};
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { notification: { title: "Sar Scan", body: e.data ? e.data.text() : "" } }; }
   const n = d.notification || d;
   const data = d.data || {};
-  const type = data.type || n.type || "bell";
+  const type = data.type || n.type || (data.kind === "message" ? "message" : "bell");
+  const specificIcon = PUSH_ICONS[type] || PUSH_ICONS.bell;
   const urgent = type === "call" || type === "water";
   // App aberta e visível + mensagem: só som soft no cliente, sem notificação.
   if (data.kind === "message") {
     e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       const visible = list.find((c) => c.visibilityState === "visible");
       if (visible) { visible.postMessage({ type: "sar:push-foreground", kind: "message" }); return; }
+      const msgTag = data.conversationId ? `msg-${data.conversationId}` : "message";
       return self.registration.showNotification(n.title || "Nova mensagem", {
         body: n.body || "Enviou-te uma mensagem na Comunidade.",
-        icon: data.callerAvatar || n.icon || PUSH_ICONS.bell, badge: PUSH_ICONS.bell, tag: "message", renotify: true,
-        vibrate: [160, 80, 160], data: { url: data.url || "/comunidade" },
+        icon: data.callerAvatar || n.icon || specificIcon,
+        badge: specificIcon,
+        tag: msgTag,
+        renotify: true,
+        vibrate: [160, 80, 160],
+        data: { url: data.url || "/comunidade" },
       });
     }));
     return;
@@ -99,18 +117,23 @@ self.addEventListener("push", (e) => {
       const visible = list.find((c) => c.visibilityState === "visible");
       if (visible) { visible.postMessage({ type: "sar:push-foreground", kind: data.kind }); return; }
       return self.registration.showNotification(n.title || "Sar Scan", {
-        body: n.body || "", icon: data.callerAvatar || PUSH_ICONS.call, badge: PUSH_ICONS.call,
-        tag: "call", renotify: true, requireInteraction: data.kind === "call",
-        vibrate: [220, 100, 220, 100, 320], data: { url: data.url || "/comunidade" },
+        body: n.body || "",
+        icon: data.callerAvatar || PUSH_ICONS.call,
+        badge: PUSH_ICONS.call,
+        tag: "call",
+        renotify: true,
+        requireInteraction: data.kind === "call",
+        vibrate: [220, 100, 220, 100, 320],
+        data: { url: data.url || "/comunidade" },
       });
     }));
     return;
   }
   e.waitUntil(self.registration.showNotification(n.title || "Sar Scan", {
     body: n.body || "",
-    icon: PUSH_ICONS[type] || PUSH_ICONS.bell,
-    badge: PUSH_ICONS[type] || PUSH_ICONS.bell,
-    image: PUSH_ICONS[type] || PUSH_ICONS.bell,
+    icon: data.callerAvatar || specificIcon,
+    badge: specificIcon,
+    image: specificIcon,
     tag: data.tag || type,
     renotify: true,
     requireInteraction: urgent,

@@ -7,7 +7,7 @@
  */
 export type LegalSection = { title: string; text: string };
 
-export const LEGAL_UPDATED = "27 de dezembro de 2026";
+export const LEGAL_UPDATED = "28 de dezembro de 2026";
 
 export const TERMS_SECTIONS: LegalSection[] = [
   {

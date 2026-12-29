@@ -405,7 +405,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // quem ligou, atendida/perdida/recusada, duração e hora. Guardado
   // local neste dispositivo (cada lado guarda o seu ao terminar).
   const saveCallLog = useCallback(
-    async (receiverId: string, duration: number, type: "missed" | "rejected" | "ended") => {
+    async (
+      receiverId: string,
+      duration: number,
+      type: "missed" | "rejected" | "ended",
+      overrideCallerId?: string,
+    ) => {
       if (!user || !receiverId) return;
       try {
         const [{ getOrCreateDirectConversation }, { saveLocalMessage }] = await Promise.all([
@@ -414,7 +419,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ]);
         const conversationId = String(await getOrCreateDirectConversation(user.id, receiverId));
         if (!conversationId) return;
-        const callerId = callerIdRef.current || user.id;
+        const callerId = overrideCallerId || callerIdRef.current || user.id;
         const outcome = duration > 0 ? "atendida" : type === "rejected" ? "recusada" : "perdida";
         const log = {
           callerId,
@@ -426,13 +431,16 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
         await saveLocalMessage({
           conversationId,
-          seq: -Math.floor(Date.now() / 1000),
+          seq: -Date.now(),
           senderId: callerId,
           text: `__SAR_CALL_LOG__${JSON.stringify(log)}`,
           createdAt: log.at,
           mine: callerId === user.id,
           deleted: false,
         });
+        window.dispatchEvent(
+          new CustomEvent("sar:call-log-saved", { detail: { conversationId } }),
+        );
       } catch { /* registo é best-effort, nunca bloqueia o fim da chamada */ }
     },
     [user],
@@ -441,7 +449,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const handleCallEnd = useCallback(
     (otherId: string, skipSignal = false, signalType?: "REJECTED" | "ENDED" | "BUSY", incomingCallId?: string | null) => {
       // Normalize otherId in case it's a PeerJS ID with random suffix
-      const normalizedId = otherId.includes("_") ? otherId.split("_")[0] : otherId;
+      const rawNormalized = otherId.includes("_") ? otherId.split("_")[0] : otherId;
+      const normalizedId =
+        rawNormalized || activeTargetIdRef.current || otherUserRef.current?.id || callerIdRef.current || "";
+      const savedCallerId = callerIdRef.current || undefined;
 
       // Ignora sinal atrasado de uma chamada anterior se já há uma nova chamada ativa.
       if (incomingCallId && activeCallIdRef.current && incomingCallId !== activeCallIdRef.current) {
@@ -530,7 +541,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setRemoteStream(null);
         setCallDuration(0);
         if (user?.id && normalizedId) {
-          saveCallLog(normalizedId, finalDuration, finalType);
+          saveCallLog(normalizedId, finalDuration, finalType, savedCallerId);
         }
         return;
       }
@@ -550,7 +561,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setStatus({ type: finalStatus });
 
       if (user?.id && normalizedId) {
-        saveCallLog(normalizedId, finalDuration, finalType);
+        saveCallLog(normalizedId, finalDuration, finalType, savedCallerId);
       }
     },
     [resetCall, saveCallLog, stopVibration, user?.id, sendCallSignal],
@@ -879,7 +890,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       resetCall();
       return;
     }
-    handleCallEnd(otherUserRef.current?.id || callerIdRef.current || "");
+    handleCallEnd(otherUserRef.current?.id || activeTargetIdRef.current || callerIdRef.current || "");
   }, [handleCallEnd, resetCall]);
 
   const showNotification = useCallback(async (callerId: string) => {
@@ -1350,7 +1361,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (status.type === "calling") {
       const timeout = setTimeout(() => {
-        handleCallEnd(otherUser?.id || "");
+        handleCallEnd(otherUser?.id || activeTargetIdRef.current || "");
         toast.info("O utilizador não atendeu");
       }, 45000);
       return () => clearTimeout(timeout);

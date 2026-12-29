@@ -116,6 +116,7 @@ export function createApiApp() {
       "http://127.0.0.1:3000",
       "https://localhost",
       "capacitor://localhost",
+      "https://sar-scan.vercel.app",
       process.env.PUBLIC_APP_URL,
       ...(process.env.CORS_ALLOWED_ORIGINS || "").split(","),
     ]
@@ -150,8 +151,7 @@ export function createApiApp() {
 
   app.use(
     express.json({
-      // Imagens em base64 precisam de margem, mas 50mb era abuso fácil.
-      limit: "4mb",
+      limit: "12mb",
       verify: (req: any, _res, buf) => {
         req.rawBody = buf;
       },
@@ -639,10 +639,341 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
     res.json({ success: true });
   });
 
+  // Relay efémero para figurinhas, GIFs e fotos: passa pelo servidor / Storage
+  // apenas durante a entrega e é apagado mal os destinatários confirmam
+  // (ou ao expirar), sem entulhar a base de dados.
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  type TransientStickerEntry = {
+    id: string;
+    conversationId: string;
+    senderId: string;
+    name: string;
+    kind: "sticker" | "photo";
+    src: string;
+    storagePath?: string;
+    allowedMembers: Set<string>;
+    pendingRecipients: Set<string>;
+    hasExplicitRecipients: boolean;
+    expiresAt: number;
+  };
+  const transientStickerRelay = new Map<string, TransientStickerEntry>();
+  const STICKER_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
+  const STORAGE_PATH_RE = /^[0-9a-f-]{36}\/chat-media\/[a-zA-Z0-9_.-]{4,96}$/i;
+  const STICKER_DATA_RE = /^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/;
+  const STICKER_TTL_MS = 24 * 60 * 60 * 1000;
+  const MAX_RELAY_STICKERS = 1000;
+  const pruneStickerRelay = () => {
+    const now = Date.now();
+    for (const [k, v] of transientStickerRelay.entries()) {
+      if (v.expiresAt <= now) transientStickerRelay.delete(k);
+    }
+    while (transientStickerRelay.size > MAX_RELAY_STICKERS) {
+      const oldest = transientStickerRelay.keys().next().value;
+      if (!oldest) break;
+      transientStickerRelay.delete(oldest);
+    }
+  };
+
+  app.post("/api/community/stickers", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
+    try {
+      const { id, conversationId, name, src, kind, storagePath } = req.body || {};
+      const mediaKind: "sticker" | "photo" = kind === "photo" ? "photo" : "sticker";
+      const maxLen = mediaKind === "photo" ? 4_500_000 : 3_000_000;
+      if (typeof id !== "string" || !STICKER_ID_RE.test(id)) {
+        return res.status(400).json({ error: "ID de mídia inválido." });
+      }
+      if (typeof conversationId !== "string" || !UUID_RE.test(conversationId)) {
+        return res.status(400).json({ error: "conversationId inválido." });
+      }
+      const validStoragePath =
+        typeof storagePath === "string" && STORAGE_PATH_RE.test(storagePath) ? storagePath : undefined;
+      if (!validStoragePath && (typeof src !== "string" || src.length > maxLen || !STICKER_DATA_RE.test(src))) {
+        return res.status(400).json({
+          error:
+            mediaKind === "photo"
+              ? "Foto inválida ou demasiado grande."
+              : "Imagem da figurinha inválida ou demasiado grande.",
+        });
+      }
+      const db = (hasServiceRoleKey()
+        ? supabaseAdmin
+        : createSupabaseUserClient(user.accessToken)) as any;
+      let memberIds: string[] = [];
+      let verifiedMember = false;
+      const { data: memberRows, error: memErr } = await db
+        .from("conversation_members")
+        .select("user_id")
+        .eq("conversation_id", conversationId);
+      if (!memErr && Array.isArray(memberRows)) {
+        memberIds = memberRows.map((r: { user_id: string }) => String(r.user_id));
+        verifiedMember = memberIds.includes(user.id);
+      }
+      if (!verifiedMember) {
+        try {
+          const { data: rpcAllowed } = await db.rpc("is_conversation_member", {
+            p_conversation_id: conversationId,
+            p_user_id: user.id,
+          });
+          if (rpcAllowed === true) verifiedMember = true;
+        } catch {
+          /* ignora se RPC indisponível */
+        }
+      }
+      if (!verifiedMember) {
+        try {
+          const { data: convRow } = await db
+            .from("conversations")
+            .select("id,created_by")
+            .eq("id", conversationId)
+            .maybeSingle();
+          if (convRow?.id) verifiedMember = true;
+        } catch {
+          /* ignora */
+        }
+      }
+      if (!verifiedMember) {
+        if (memErr) {
+          console.warn("[Stickers] erro ao validar membros:", memErr.message);
+        }
+        return res.status(403).json({ error: "Sem permissão nesta conversa." });
+      }
+      if (!memberIds.includes(user.id)) memberIds.push(user.id);
+      const pending = new Set(memberIds.filter((uid) => uid !== user.id));
+
+      // Se recebeu data URL sem storagePath, tenta subir para o bucket efémero
+      // scan-photos para que funcione entre instâncias serverless também.
+      let resolvedStoragePath = validStoragePath;
+      if (!resolvedStoragePath && typeof src === "string" && STICKER_DATA_RE.test(src)) {
+        try {
+          const commaIdx = src.indexOf(",");
+          const header = src.slice(0, commaIdx);
+          const b64 = src.slice(commaIdx + 1);
+          const mime = header.match(/^data:(image\/[a-z0-9+.-]+);base64$/i)?.[1] || "image/webp";
+          const ext = mime === "image/gif" ? "gif" : mime === "image/png" ? "png" : mime === "image/jpeg" ? "jpg" : "webp";
+          const candidatePath = `${user.id}/chat-media/${id}.${ext}`;
+          const buf = Buffer.from(b64, "base64");
+          const { error: upErr } = await db.storage
+            .from("scan-photos")
+            .upload(candidatePath, buf, { contentType: mime, upsert: true, cacheControl: "3600" });
+          if (!upErr) resolvedStoragePath = candidatePath;
+        } catch {
+          /* fallback para memória se bucket falhar */
+        }
+      }
+
+      pruneStickerRelay();
+      transientStickerRelay.set(id, {
+        id,
+        conversationId,
+        senderId: user.id,
+        name: typeof name === "string" ? name.trim().slice(0, 40) || "Mídia" : "Mídia",
+        kind: mediaKind,
+        src: typeof src === "string" ? src : "",
+        storagePath: resolvedStoragePath,
+        allowedMembers: new Set(memberIds),
+        pendingRecipients: pending,
+        hasExplicitRecipients: pending.size > 0,
+        expiresAt: Date.now() + STICKER_TTL_MS,
+      });
+      res.json({ ok: true, id, storagePath: resolvedStoragePath });
+    } catch (err: any) {
+      console.warn("[Stickers] erro inesperado:", err?.message || err);
+      res.status(500).json({ error: "Falha no relay da mídia." });
+    }
+  });
+
+  app.get("/api/community/stickers/:id", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
+    const id = req.params.id;
+    if (!id || !STICKER_ID_RE.test(id)) {
+      return res.status(400).json({ error: "ID inválido." });
+    }
+    pruneStickerRelay();
+    const entry = transientStickerRelay.get(id);
+    const querySp =
+      typeof req.query.sp === "string" && STORAGE_PATH_RE.test(req.query.sp)
+        ? req.query.sp
+        : undefined;
+    if (!entry && !querySp) {
+      return res.status(404).json({ error: "Mídia já entregue ou expirada." });
+    }
+
+    const db = (hasServiceRoleKey()
+      ? supabaseAdmin
+      : createSupabaseUserClient(user.accessToken)) as any;
+
+    if (entry) {
+      let allowed = entry.allowedMembers.has(user.id) || entry.senderId === user.id;
+      if (!allowed) {
+        try {
+          const { data: rpcAllowed } = await db.rpc("is_conversation_member", {
+            p_conversation_id: entry.conversationId,
+            p_user_id: user.id,
+          });
+          if (rpcAllowed === true) {
+            allowed = true;
+            entry.allowedMembers.add(user.id);
+          }
+        } catch {
+          /* ignora */
+        }
+      }
+      if (!allowed) {
+        return res.status(403).json({ error: "Sem permissão." });
+      }
+    }
+
+    let srcOut = entry?.src || "";
+    const targetSp = entry?.storagePath || querySp;
+    if (!srcOut && targetSp) {
+      try {
+        const { data: blob, error: dlErr } = await db.storage.from("scan-photos").download(targetSp);
+        if (!dlErr && blob) {
+          const ab = await blob.arrayBuffer();
+          const mime =
+            blob.type ||
+            (targetSp.endsWith(".gif")
+              ? "image/gif"
+              : targetSp.endsWith(".png")
+                ? "image/png"
+                : targetSp.endsWith(".jpg")
+                  ? "image/jpeg"
+                  : "image/webp");
+          srcOut = `data:${mime};base64,${Buffer.from(ab).toString("base64")}`;
+        }
+      } catch {
+        /* fallback null */
+      }
+    }
+
+    if (!srcOut) {
+      return res.status(404).json({ error: "Mídia já entregue ou expirada." });
+    }
+
+    const payload = {
+      id,
+      name: entry?.name || "Mídia",
+      kind: entry?.kind || "sticker",
+      src: srcOut,
+    };
+
+    if (req.query.ack !== "0" && entry && entry.senderId !== user.id) {
+      let fullyDelivered = false;
+      if (entry.hasExplicitRecipients) {
+        entry.pendingRecipients.delete(user.id);
+        if (entry.pendingRecipients.size === 0) {
+          transientStickerRelay.delete(id);
+          fullyDelivered = true;
+        }
+      } else {
+        transientStickerRelay.delete(id);
+        fullyDelivered = true;
+      }
+      if (fullyDelivered && entry.storagePath && hasServiceRoleKey()) {
+        void (supabaseAdmin as any).storage
+          .from("scan-photos")
+          .remove([entry.storagePath])
+          .catch(() => undefined);
+      }
+    }
+    res.json(payload);
+  });
+
+  // Confirma entrega de mídia no destinatário e limpa do servidor/Storage
+  app.post("/api/community/media-ack", async (req, res) => {
+    const user = await authOr401(req, res);
+    if (!user) return;
+    try {
+      const { ids, paths, conversationId, isGroup } = req.body || {};
+      const idList = Array.isArray(ids)
+        ? ids.filter((x: unknown): x is string => typeof x === "string" && STICKER_ID_RE.test(x)).slice(0, 24)
+        : [];
+      const pathList = Array.isArray(paths)
+        ? paths.filter((x: unknown): x is string => typeof x === "string" && STORAGE_PATH_RE.test(x)).slice(0, 24)
+        : [];
+
+      const db = (hasServiceRoleKey()
+        ? supabaseAdmin
+        : createSupabaseUserClient(user.accessToken)) as any;
+
+      if (typeof conversationId === "string" && UUID_RE.test(conversationId)) {
+        try {
+          const { data: rpcAllowed } = await db.rpc("is_conversation_member", {
+            p_conversation_id: conversationId,
+            p_user_id: user.id,
+          });
+          if (rpcAllowed === false) {
+            return res.status(403).json({ error: "Sem permissão nesta conversa." });
+          }
+        } catch {
+          /* ignora se RPC indisponível */
+        }
+      }
+
+      const pathsToRemove = new Set<string>();
+      for (const id of idList) {
+        const entry = transientStickerRelay.get(id);
+        if (entry && entry.senderId !== user.id) {
+          if (entry.hasExplicitRecipients) {
+            entry.pendingRecipients.delete(user.id);
+            if (entry.pendingRecipients.size === 0) {
+              transientStickerRelay.delete(id);
+              if (entry.storagePath) pathsToRemove.add(entry.storagePath);
+            }
+          } else {
+            transientStickerRelay.delete(id);
+            if (entry.storagePath) pathsToRemove.add(entry.storagePath);
+          }
+        }
+        try {
+          const userDb = createSupabaseUserClient(user.accessToken) as any;
+          const { data: deletedPath } = await userDb.rpc("ack_transient_chat_media", { p_id: id });
+          if (typeof deletedPath === "string" && STORAGE_PATH_RE.test(deletedPath)) {
+            pathsToRemove.add(deletedPath);
+          }
+        } catch {
+          /* ignora se RPC ainda não existir na BD */
+        }
+      }
+
+      if (!isGroup) {
+        for (const sp of pathList) {
+          const ownerPrefix = sp.split("/")[0];
+          if (hasServiceRoleKey() || ownerPrefix === user.id) {
+            pathsToRemove.add(sp);
+          }
+        }
+      }
+
+      const removed: string[] = [];
+      if (pathsToRemove.size > 0) {
+        const arr = [...pathsToRemove];
+        if (hasServiceRoleKey()) {
+          const { error: rmErr } = await (supabaseAdmin as any).storage
+            .from("scan-photos")
+            .remove(arr);
+          if (!rmErr) removed.push(...arr);
+        } else {
+          const ownPaths = arr.filter((p) => p.split("/")[0] === user.id);
+          if (ownPaths.length > 0) {
+            const { error: rmErr } = await db.storage.from("scan-photos").remove(ownPaths);
+            if (!rmErr) removed.push(...ownPaths);
+          }
+        }
+      }
+
+      res.json({ ok: true, removed });
+    } catch {
+      res.status(500).json({ error: "Falha ao limpar mídia entregue." });
+    }
+  });
+
   // Push Comunidade: chamada/convite corrida/mensagem acorda o telemóvel
   // (FCM prioridade alta, canal urgente). Só entre amigos aceites ou
   // participantes da mesma corrida — nunca spam para estranhos.
-  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   app.post("/api/community/notify", async (req, res) => {
     const user = await authOr401(req, res);
     if (!user) return;
@@ -712,8 +1043,38 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       // notificação continua a aparecer normalmente, mas quem liga
       // sabe já que está "em outra chamada" (busy na resposta).
       const busy = !!(kind === "call" && inCall && inCall.length);
-      const type = kind === "call" ? "call" : kind === "run" ? "flame" : "bell";
-      // Mensagem: título = quem enviou, corpo genérico (E2E: conteúdo nunca sai).
+      const stripFormattingServer = (raw: string): string => {
+        if (!raw) return "";
+        return raw
+          .replace(/```(?:\w+)?\n?([\s\S]*?)```/g, (_, inner: string) => inner.trim() || "[código]")
+          .replace(/\|\|([^|\n]+?)\|\|/g, "••••••")
+          .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1")
+          .replace(/`([^`\n]+)`/g, "$1")
+          .replace(/__([^_\n]+?)__/g, "$1")
+          .replace(/==([^=\n]+?)==/g, "$1")
+          .replace(/\*([^*\n]+?)\*/g, "$1")
+          .replace(/~([^~\n]+?)~/g, "$1")
+          .replace(/(^|[\s([{"'])(_)([^_\n]+?)(_)(?=$|[\s.,!?;:)\]}"'])/g, "$1$3")
+          .split("\n")
+          .map((line) => line.replace(/^(?:>\s+|-\s+|#\s+)/, ""))
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim();
+      };
+
+      let type: PushType =
+        kind === "call" || kind === "call-ended"
+          ? "call"
+          : kind === "run"
+            ? "flame"
+            : kind === "friend_request"
+              ? "friend"
+              : kind === "group_invite"
+                ? "group"
+                : kind === "message"
+                  ? "message"
+                  : "bell";
+      // Mensagem: título = quem enviou, corpo limpo e tipo de ícone específico.
       let pushTitle = String(title || "Sar Scan Comunidade").slice(0, 80);
       let pushBody = String(body || "").slice(0, 180);
       // Nome real de quem liga/envia (perfil) — notificação nativa:
@@ -727,9 +1088,57 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
           : senderName;
         // Texto exato (Zerox): confirmar na BD (cópia temporária) que a
         // mensagem é mesmo deste remetente/conversa antes de a pôr no push.
-        pushBody = msgRow?.body
-          ? String(msgRow.body).replace(/^__SAR_REPLY__\{[^\n]*\}\n/, "").slice(0, 500)
-          : String(body || "").slice(0, 500) || "Enviou-te uma mensagem na Comunidade.";
+        const rawPushText = (msgRow?.body
+          ? String(msgRow.body).replace(/^__SAR_REPLY__\{[^\n]*\}\n/, "")
+          : String(body || "").replace(/^__SAR_REPLY__\{[^\n]*\}\n/, "")).trim();
+        if (rawPushText.startsWith("__SAR_CALL_LOG__") || rawPushText.startsWith("__SAR_REACT__")) {
+          return res.json({ success: true, skipped: true, busy });
+        }
+        if (rawPushText.startsWith("__SAR_EMOJI__")) {
+          type = "sticker";
+          try {
+            const st = JSON.parse(rawPushText.slice(13)) as { name?: string; sp?: string; src?: string };
+            const isGif = /\.gif($|\?)/i.test(String(st.sp || "")) || /^data:image\/gif/i.test(String(st.src || ""));
+            const labelName = String(st.name || "").trim().slice(0, 40);
+            pushBody = isGif
+              ? (labelName ? `GIF · ${labelName}` : "Figurinha GIF")
+              : (labelName && labelName !== "Figurinha" ? `Figurinha · ${labelName}` : "Figurinha");
+          } catch {
+            pushBody = "Figurinha";
+          }
+        } else if (rawPushText.startsWith("__SAR_MEDIA__")) {
+          type = "photo";
+          try {
+            const m = JSON.parse(rawPushText.slice(13)) as {
+              kind?: string;
+              items?: { isGif?: boolean }[];
+              viewOnce?: boolean;
+              caption?: string;
+            };
+            const cleanCap = m.caption ? stripFormattingServer(m.caption).slice(0, 120) : "";
+            if (m.viewOnce) {
+              pushBody = "Foto · Visualização única";
+            } else {
+              const items = Array.isArray(m.items) ? m.items : [];
+              const count = items.length || 1;
+              if (m.kind === "album" && count > 1) {
+                pushBody = cleanCap ? `${count} fotos · ${cleanCap}` : `Álbum (${count} fotos)`;
+              } else if (items[0]?.isGif) {
+                pushBody = cleanCap ? `GIF · ${cleanCap}` : "GIF";
+              } else {
+                pushBody = cleanCap ? `Foto · ${cleanCap}` : "Foto";
+              }
+            }
+          } catch {
+            pushBody = "Foto";
+          }
+        } else if (rawPushText.startsWith("SARLOC:")) {
+          type = "location";
+          pushBody = "Localização partilhada";
+        } else {
+          type = "message";
+          pushBody = stripFormattingServer(rawPushText).slice(0, 500) || "Enviou-te uma mensagem na Comunidade.";
+        }
       } else if (kind === "call") {
         pushTitle = `${senderName} está a ligar-te`;
         pushBody = video ? "Chamada de vídeo Sar Scan" : "Chamada de voz Sar Scan";
@@ -758,6 +1167,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
                 ? `/comunidade?seccao=mensagens`
                 : typeof url === "string" && url.startsWith("/") ? url : "/comunidade";
       // Web Push + FCM EM PARALELO (Zerox: sem demora).
+      const webIconPath = `/assets/push/${type}.svg`;
       const webPromise = (async () => {
         let ok = false;
         const { data: subs } = await admin.from("push_tokens").select("token")
@@ -765,7 +1175,7 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
         await Promise.allSettled((subs ?? []).map(async (row: any) => {
           try {
             const r = await sendWebPush(JSON.parse(row.token), {
-              notification: { title: pushTitle, body: pushBody, icon: callerAvatar || undefined },
+              notification: { title: pushTitle, body: pushBody, icon: callerAvatar || webIconPath, badge: webIconPath },
               data: { type, kind: String(kind || "community"), url: pushUrl, fromUserId: user.id, callId: safeCallId, callerName: senderName, callerAvatar, conversationId: String(conversationId || ""), seq: String(seq || ""), video: video ? "1" : "0", groupTitle: convRow?.kind === "group" ? String(convRow.title || "") : "" },
             });
             if (r.success) ok = true;

@@ -7,7 +7,18 @@
 import { JWT } from "google-auth-library";
 import { getServerSecret } from "./server-secrets.server.js";
 
-export type PushType = "water" | "call" | "scan" | "flame" | "bell";
+export type PushType =
+  | "water"
+  | "call"
+  | "scan"
+  | "flame"
+  | "bell"
+  | "message"
+  | "photo"
+  | "sticker"
+  | "location"
+  | "friend"
+  | "group";
 
 const ICONS: Record<PushType, string> = {
   water: "/assets/push/water.svg",
@@ -15,6 +26,12 @@ const ICONS: Record<PushType, string> = {
   scan: "/assets/push/scan.svg",
   flame: "/assets/push/flame.svg",
   bell: "/assets/push/bell.svg",
+  message: "/assets/push/message.svg",
+  photo: "/assets/push/photo.svg",
+  sticker: "/assets/push/sticker.svg",
+  location: "/assets/push/location.svg",
+  friend: "/assets/push/friend.svg",
+  group: "/assets/push/group.svg",
 };
 
 let cached: { client: JWT; projectId: string } | null = null;

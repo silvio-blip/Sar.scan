@@ -14,9 +14,13 @@ import org.json.JSONObject;
   @Permission(strings = {Manifest.permission.POST_NOTIFICATIONS}, alias = "notif"),
   @Permission(strings = {Manifest.permission.BLUETOOTH_CONNECT}, alias = "bt"),
   @Permission(strings = {Manifest.permission.ACCESS_FINE_LOCATION,
-    Manifest.permission.ACCESS_COARSE_LOCATION}, alias = "loc")})
+    Manifest.permission.ACCESS_COARSE_LOCATION}, alias = "loc"),
+  @Permission(strings = {Manifest.permission.READ_MEDIA_IMAGES}, alias = "photos33"),
+  @Permission(strings = {Manifest.permission.READ_EXTERNAL_STORAGE}, alias = "photosLegacy")})
 public class CallServicePlugin extends Plugin {
   private BroadcastReceiver receiver;
+  private final java.util.concurrent.ExecutorService galleryExecutor =
+    java.util.concurrent.Executors.newSingleThreadExecutor();
   @Override public void load() {
     receiver = new BroadcastReceiver() {
       @Override public void onReceive(Context c, Intent i) {
@@ -258,13 +262,88 @@ public class CallServicePlugin extends Plugin {
   @PluginMethod public void setWaterWidget(PluginCall call) {
     Integer remaining = call.getInt("remainingMl", -1);
     Integer goal = call.getInt("goalMl", 0);
+    int rem = remaining == null ? -1 : remaining;
+    int g = goal == null ? 0 : goal;
+    int drunk = (rem >= 0 && g >= rem) ? (g - rem) : 0;
     getContext().getSharedPreferences("sar_widget", Context.MODE_PRIVATE).edit()
-      .putInt("remaining_ml", remaining == null ? -1 : remaining)
-      .putInt("goal_ml", goal == null ? 0 : goal)
+      .putInt("remaining_ml", rem)
+      .putInt("goal_ml", g)
+      .putInt("water_drunk_ml", drunk)
       .putString("next_time", call.getString("nextTime", ""))
+      .putBoolean("synced_once", true)
       .apply();
-    SarWaterWidgetProvider.refreshAll(getContext());
+    SarWidgetHelper.refreshEveryWidget(getContext());
     call.resolve();
+  }
+  @PluginMethod public void setWidgetsData(PluginCall call) {
+    int waterDrunk = call.getInt("waterDrunkMl", 0);
+    int waterGoal = call.getInt("waterGoalMl", 2000);
+    if (waterGoal <= 0) waterGoal = 2000;
+    int remaining = Math.max(0, waterGoal - Math.max(0, waterDrunk));
+    int calConsumed = Math.max(0, call.getInt("calConsumed", 0));
+    int calGoal = call.getInt("calGoal", 2000);
+    if (calGoal <= 0) calGoal = 2000;
+    int protG = Math.max(0, call.getInt("protG", 0));
+    int carbsG = Math.max(0, call.getInt("carbsG", 0));
+    int gordG = Math.max(0, call.getInt("gordG", 0));
+    int mealsCount = Math.max(0, call.getInt("mealsCount", 0));
+    int unreadMsgs = Math.max(0, call.getInt("unreadMsgs", 0));
+    String nextTime = call.getString("waterNextTime", "");
+    String lastSender = call.getString("lastMsgSender", "");
+    String lastPreview = call.getString("lastMsgPreview", "");
+
+    getContext().getSharedPreferences("sar_widget", Context.MODE_PRIVATE).edit()
+      .putInt("water_drunk_ml", Math.max(0, waterDrunk))
+      .putInt("remaining_ml", remaining)
+      .putInt("goal_ml", waterGoal)
+      .putString("next_time", nextTime != null ? nextTime : "")
+      .putInt("cal_consumed", calConsumed)
+      .putInt("cal_goal", calGoal)
+      .putInt("prot_g", protG)
+      .putInt("carbs_g", carbsG)
+      .putInt("gord_g", gordG)
+      .putInt("meals_count", mealsCount)
+      .putInt("unread_msgs", unreadMsgs)
+      .putString("last_msg_sender", lastSender != null ? lastSender : "")
+      .putString("last_msg_preview", lastPreview != null ? lastPreview : "")
+      .putBoolean("synced_once", true)
+      .apply();
+    SarWidgetHelper.refreshEveryWidget(getContext());
+    call.resolve();
+  }
+  @PluginMethod public void consumePendingWidgetWater(PluginCall call) {
+    SharedPreferences prefs = getContext().getSharedPreferences("sar_widget", Context.MODE_PRIVATE);
+    int pending = Math.max(0, prefs.getInt("pending_water_add_ml", 0));
+    if (pending > 0) {
+      prefs.edit().putInt("pending_water_add_ml", 0).apply();
+    }
+    JSObject ret = new JSObject();
+    ret.put("pendingMl", pending);
+    call.resolve(ret);
+  }
+  @PluginMethod public void requestPinWidget(PluginCall call) {
+    String kind = call.getString("kind", "water");
+    boolean supported = false;
+    boolean requested = false;
+    if (android.os.Build.VERSION.SDK_INT >= 26) {
+      try {
+        android.appwidget.AppWidgetManager mgr = android.appwidget.AppWidgetManager.getInstance(getContext());
+        if (mgr != null && mgr.isRequestPinAppWidgetSupported()) {
+          supported = true;
+          Class<?> cls = SarWaterWidgetProvider.class;
+          if ("calories".equals(kind)) cls = SarCaloriesWidgetProvider.class;
+          else if ("summary".equals(kind)) cls = SarSummaryWidgetProvider.class;
+          else if ("actions".equals(kind)) cls = SarQuickActionsWidgetProvider.class;
+          else if ("community".equals(kind)) cls = SarCommunityWidgetProvider.class;
+          android.content.ComponentName provider = new android.content.ComponentName(getContext(), cls);
+          requested = mgr.requestPinAppWidget(provider, null, null);
+        }
+      } catch (Throwable ignored) {}
+    }
+    JSObject ret = new JSObject();
+    ret.put("supported", supported);
+    ret.put("requested", requested);
+    call.resolve(ret);
   }
   @PluginMethod public void consumePendingActions(PluginCall call) {
     boolean keepCallActions = Boolean.TRUE.equals(call.getBoolean("keepCallActions", false));
@@ -481,9 +560,248 @@ public class CallServicePlugin extends Plugin {
       }
     });
   }
+  private boolean hasMediaPermission() {
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+      boolean full = androidx.core.content.ContextCompat.checkSelfPermission(
+        getContext(), Manifest.permission.READ_MEDIA_IMAGES) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+      if (full) return true;
+      if (android.os.Build.VERSION.SDK_INT >= 34) {
+        return androidx.core.content.ContextCompat.checkSelfPermission(
+          getContext(), "android.permission.READ_MEDIA_VISUAL_USER_SELECTED") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+      }
+      return false;
+    }
+    return androidx.core.content.ContextCompat.checkSelfPermission(
+      getContext(), Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+  }
+  @PluginMethod public void hasGalleryPermission(PluginCall call) {
+    JSObject ret = new JSObject();
+    ret.put("granted", hasMediaPermission());
+    call.resolve(ret);
+  }
+  @PluginMethod public void requestGalleryPermission(PluginCall call) {
+    if (hasMediaPermission()) {
+      JSObject ret = new JSObject();
+      ret.put("granted", true);
+      call.resolve(ret);
+      return;
+    }
+    String alias = android.os.Build.VERSION.SDK_INT >= 33 ? "photos33" : "photosLegacy";
+    requestPermissionForAliases(new String[]{alias}, call, "galleryPerms");
+  }
+  @PermissionCallback private void galleryPerms(PluginCall call) {
+    JSObject ret = new JSObject();
+    ret.put("granted", hasMediaPermission());
+    call.resolve(ret);
+  }
+  private android.graphics.Bitmap decodeScaledGalleryBitmap(android.net.Uri uri, int targetMaxPx, int orientationDeg) throws Exception {
+    android.content.ContentResolver cr = getContext().getContentResolver();
+    android.graphics.Bitmap bmp = null;
+    if (android.os.Build.VERSION.SDK_INT >= 29 && targetMaxPx <= 240) {
+      try {
+        bmp = cr.loadThumbnail(uri, new android.util.Size(targetMaxPx, targetMaxPx), null);
+      } catch (Throwable ignored) {}
+    }
+    if (bmp == null) {
+      android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+      bounds.inJustDecodeBounds = true;
+      try (java.io.InputStream in = cr.openInputStream(uri)) {
+        if (in != null) android.graphics.BitmapFactory.decodeStream(in, null, bounds);
+      }
+      int w = bounds.outWidth;
+      int h = bounds.outHeight;
+      int inSampleSize = 1;
+      if (w > targetMaxPx || h > targetMaxPx) {
+        int halfW = w / 2;
+        int halfH = h / 2;
+        while ((halfW / inSampleSize) >= targetMaxPx && (halfH / inSampleSize) >= targetMaxPx) {
+          inSampleSize *= 2;
+        }
+      }
+      android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+      opts.inSampleSize = Math.max(1, inSampleSize);
+      opts.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+      try (java.io.InputStream in = cr.openInputStream(uri)) {
+        if (in != null) bmp = android.graphics.BitmapFactory.decodeStream(in, null, opts);
+      }
+    }
+    if (bmp == null) return null;
+    int bw = bmp.getWidth();
+    int bh = bmp.getHeight();
+    int maxSide = Math.max(bw, bh);
+    if (orientationDeg != 0 || maxSide > targetMaxPx) {
+      android.graphics.Matrix m = new android.graphics.Matrix();
+      if (maxSide > targetMaxPx && maxSide > 0) {
+        float scale = (float) targetMaxPx / (float) maxSide;
+        m.postScale(scale, scale);
+      }
+      if (orientationDeg != 0) m.postRotate(orientationDeg);
+      android.graphics.Bitmap transformed = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bw, bh, m, true);
+      if (transformed != bmp) {
+        bmp.recycle();
+        bmp = transformed;
+      }
+    }
+    return bmp;
+  }
+  private String bitmapToJpegDataUrl(android.graphics.Bitmap bmp, int quality) {
+    java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, baos);
+    byte[] bytes = baos.toByteArray();
+    return "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP);
+  }
+  @PluginMethod public void listGalleryPhotos(PluginCall call) {
+    if (!hasMediaPermission()) {
+      JSObject ret = new JSObject();
+      ret.put("granted", false);
+      ret.put("hasMore", false);
+      ret.put("photos", new JSArray());
+      call.resolve(ret);
+      return;
+    }
+    final int limit = Math.max(1, Math.min(call.getInt("limit", 48), 100));
+    final int offset = Math.max(0, call.getInt("offset", 0));
+    galleryExecutor.execute(() -> {
+      JSArray arr = new JSArray();
+      boolean hasMore = false;
+      String[] projection = new String[]{
+        android.provider.MediaStore.Images.Media._ID,
+        android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+        android.provider.MediaStore.Images.Media.DATE_ADDED,
+        android.provider.MediaStore.Images.ImageColumns.ORIENTATION
+      };
+      String sortOrder = android.provider.MediaStore.Images.Media.DATE_ADDED + " DESC";
+      try (android.database.Cursor cursor = getContext().getContentResolver().query(
+          android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+          projection,
+          null,
+          null,
+          sortOrder)) {
+        if (cursor != null) {
+          int idCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Images.Media._ID);
+          int nameCol = cursor.getColumnIndex(android.provider.MediaStore.Images.Media.DISPLAY_NAME);
+          int dateCol = cursor.getColumnIndex(android.provider.MediaStore.Images.Media.DATE_ADDED);
+          int oriCol = cursor.getColumnIndex(android.provider.MediaStore.Images.ImageColumns.ORIENTATION);
+          if (offset == 0 ? cursor.moveToFirst() : cursor.moveToPosition(offset)) {
+            int count = 0;
+            do {
+              if (count >= limit) {
+                hasMore = true;
+                break;
+              }
+              long id = cursor.getLong(idCol);
+              String name = nameCol >= 0 ? cursor.getString(nameCol) : ("foto_" + id);
+              long dateAdded = dateCol >= 0 ? cursor.getLong(dateCol) : 0L;
+              int orientation = oriCol >= 0 ? cursor.getInt(oriCol) : 0;
+              android.net.Uri contentUri = android.content.ContentUris.withAppendedId(
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+              try {
+                android.graphics.Bitmap thumb = decodeScaledGalleryBitmap(contentUri, 180, orientation);
+                if (thumb != null) {
+                  String dataUrl = bitmapToJpegDataUrl(thumb, 76);
+                  thumb.recycle();
+                  JSObject item = new JSObject();
+                  item.put("id", String.valueOf(id));
+                  item.put("name", name != null ? name : ("foto_" + id));
+                  item.put("dateAdded", dateAdded);
+                  item.put("thumbDataUrl", dataUrl);
+                  arr.put(item);
+                  count++;
+                }
+              } catch (Throwable ignored) {}
+            } while (cursor.moveToNext());
+          }
+        }
+      } catch (Throwable ignored) {}
+      JSObject ret = new JSObject();
+      ret.put("granted", true);
+      ret.put("hasMore", hasMore);
+      ret.put("photos", arr);
+      call.resolve(ret);
+    });
+  }
+  @PluginMethod public void readGalleryPhoto(PluginCall call) {
+    if (!hasMediaPermission()) {
+      call.reject("Permissão da galeria não concedida.");
+      return;
+    }
+    String rawId = call.getString("id", "");
+    long parsedId;
+    try {
+      parsedId = Long.parseLong(rawId);
+    } catch (Throwable e) {
+      call.reject("Identificador de foto inválido.");
+      return;
+    }
+    final long photoId = parsedId;
+    galleryExecutor.execute(() -> {
+      try {
+        android.net.Uri contentUri = android.content.ContentUris.withAppendedId(
+          android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoId);
+        int orientation = 0;
+        String name = "foto_" + photoId + ".jpg";
+        try (android.database.Cursor cursor = getContext().getContentResolver().query(
+            contentUri,
+            new String[]{
+              android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+              android.provider.MediaStore.Images.ImageColumns.ORIENTATION
+            },
+            null,
+            null,
+            null)) {
+          if (cursor != null && cursor.moveToFirst()) {
+            int nCol = cursor.getColumnIndex(android.provider.MediaStore.Images.Media.DISPLAY_NAME);
+            int oCol = cursor.getColumnIndex(android.provider.MediaStore.Images.ImageColumns.ORIENTATION);
+            if (nCol >= 0 && cursor.getString(nCol) != null) name = cursor.getString(nCol);
+            if (oCol >= 0) orientation = cursor.getInt(oCol);
+          }
+        } catch (Throwable ignored) {}
+        android.graphics.Bitmap bmp = decodeScaledGalleryBitmap(contentUri, 1280, orientation);
+        if (bmp == null) {
+          call.reject("Não foi possível ler esta imagem.");
+          return;
+        }
+        String dataUrl = bitmapToJpegDataUrl(bmp, 88);
+        bmp.recycle();
+        JSObject ret = new JSObject();
+        ret.put("id", String.valueOf(photoId));
+        ret.put("name", name);
+        ret.put("dataUrl", dataUrl);
+        call.resolve(ret);
+      } catch (Throwable e) {
+        call.reject(e.getMessage() != null ? e.getMessage() : "Erro ao abrir imagem.");
+      }
+    });
+  }
+  @PluginMethod public void setSecureScreen(PluginCall call) {
+    final boolean secure = Boolean.TRUE.equals(call.getBoolean("secure", false));
+    android.app.Activity activity = getActivity();
+    if (activity == null) {
+      JSObject ret = new JSObject();
+      ret.put("secure", false);
+      call.resolve(ret);
+      return;
+    }
+    activity.runOnUiThread(() -> {
+      try {
+        android.view.Window win = activity.getWindow();
+        if (win != null) {
+          if (secure) {
+            win.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+          } else {
+            win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+          }
+        }
+      } catch (Throwable ignored) {}
+      JSObject ret = new JSObject();
+      ret.put("secure", secure);
+      call.resolve(ret);
+    });
+  }
   @Override protected void handleOnDestroy() {
     stopForegroundRingtone();
     SarNfcService.payload = null;
+    galleryExecutor.shutdownNow();
     if (receiver != null) {
       try { getContext().unregisterReceiver(receiver); } catch (Exception ignored) {}
       receiver = null;

@@ -182,11 +182,21 @@ function AppLayoutInner() {
     ? communitySectionRaw
     : "mapa";
   const isChatRoute = loc.pathname.startsWith("/chat");
+  const [emojiDockOpen, setEmojiDockOpen] = useState(false);
+  useEffect(() => {
+    const onDock = (e: Event) => {
+      const detail = (e as CustomEvent<boolean>).detail;
+      setEmojiDockOpen(Boolean(detail));
+    };
+    window.addEventListener("sar:emoji-dock", onDock);
+    return () => window.removeEventListener("sar:emoji-dock", onDock);
+  }, []);
   // Elástico tecido em TODAS as páginas, inicial/scanner e chat incluídos
   // (Zerox): puxar por cima de cards ou fora, no topo e no fim.
 
   // Bottom navigation is hidden on chat page (which has its own back button)
-  const isNavVisible = !isChatRoute;
+  // or when the bottom-docked emoji/figurinhas keyboard takes over the dock.
+  const isNavVisible = !isChatRoute && !emojiDockOpen;
 
   // Ondulação da barra: o oval desliza com overshoot, a secção ativa sobe
   // e fica mais cheia, as vizinhas sobem um pouco (crista da onda). A ondulação (anel a expandir) só dispara quando
@@ -449,6 +459,34 @@ function AppLayoutInner() {
     // não só ao entrar no Perfil.
     void import("@/lib/water-reminders").then((m) => m.initWaterReminders(user.id)).catch(() => {});
   }, [user?.id]);
+
+  // Widgets do ecrã principal: envia totais de calorias/macros/água/comunidade e
+  // guarda toques "+250 ml" feitos diretamente no widget quando o utilizador retoma a app.
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    const syncAll = async () => {
+      try {
+        const mod = await import("@/lib/widgets-sync");
+        const added = await mod.flushPendingWidgetWater(user.id);
+        if (added > 0 && active) {
+          void qc.invalidateQueries({ queryKey: ["water"] });
+          void qc.invalidateQueries({ queryKey: ["water_history"] });
+          void qc.invalidateQueries({ queryKey: ["weekly_water"] });
+        }
+        await mod.syncWidgetsFromSupabase(user.id, { unreadMsgs: unreadMessagesCount });
+      } catch { /* sem impacto na UI */ }
+    };
+    void syncAll();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void syncAll();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [user?.id, unreadMessagesCount, qc]);
 
   // Mensagens E2E em qualquer página: desencripta neste dispositivo e,
   // com a app escondida/fechada em segundo plano, a notificação nativa

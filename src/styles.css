@@ -1034,6 +1034,22 @@ html[data-doc-hidden] .animate-spin { animation-play-state: paused !important; }
   }
 }
 
+.sar-view-once-lock,
+.sar-view-once-lock * {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+@media print {
+  body.sar-view-once-lock,
+  body.sar-view-once-lock * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+}
+
+
 
 
 

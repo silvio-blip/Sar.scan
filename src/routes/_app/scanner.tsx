@@ -361,6 +361,11 @@ export function ScannerPage() {
     },
   });
 
+  useEffect(() => {
+    if (!user?.id || consumption === undefined) return;
+    void import("@/lib/widgets-sync").then((m) => m.syncWidgetsFromSupabase(user.id)).catch(() => {});
+  }, [user?.id, consumption]);
+
   const { data: sugestoes, isLoading: sugestoesLoading } = useQuery({
     queryKey: ["foods_sugestoes"],
     staleTime: 1000 * 60 * 60,

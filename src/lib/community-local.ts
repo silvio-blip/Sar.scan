@@ -18,6 +18,7 @@ export type LocalMessage = {
   mine: boolean;
   deleted: boolean;
   deletedForEveryone?: boolean;
+  hiddenForMe?: boolean;
   /** Catch-up/sincronização: nunca notificar nem contar não-lida outra vez. */
   replay?: boolean;
 };
@@ -141,8 +142,16 @@ export async function saveLocalMessage(message: LocalMessage): Promise<LocalMess
   // apagado para todos nunca volta a aparecer.
   const toSave: LocalMessage =
     existing?.deleted && !message.deleted
-      ? { ...message, text: "", deleted: true, deletedForEveryone: existing.deletedForEveryone }
-      : message;
+      ? {
+          ...message,
+          text: "",
+          deleted: true,
+          deletedForEveryone: existing.deletedForEveryone,
+          hiddenForMe: existing.hiddenForMe,
+        }
+      : existing?.hiddenForMe
+        ? { ...message, text: "", deleted: true, hiddenForMe: true }
+        : message;
 
   if (!hasIndexedDb()) {
     memMessages.set(memMessageKey(toSave.conversationId, toSave.seq), toSave);
@@ -152,21 +161,44 @@ export async function saveLocalMessage(message: LocalMessage): Promise<LocalMess
   }
 
   // Meta da conversa para a lista de conversas (prévia/ordenação).
-  const meta = await getLocalConversation(toSave.conversationId);
-  if (!meta || (meta.lastSeq ?? -1) <= toSave.seq) {
-    await upsertLocalConversation({
-      conversationId: toSave.conversationId,
-      lastSeq: toSave.seq,
-      lastMessageAt: toSave.createdAt,
-      lastMessagePreview: toSave.deleted ? null
-        : toSave.text.startsWith("SARLOC:")
-          ? "📍 Localização partilhada"
-          : toSave.text.startsWith("__SAR_CALL_LOG__")
-          ? (() => { try { const l = JSON.parse(toSave.text.slice(16));
-              return `📞 Chamada ${l.outcome}${l.durationSec ? ` · ${Math.floor(l.durationSec/60)}:${String(l.durationSec%60).padStart(2,"0")}` : ""}`;
-            } catch { return "📞 Chamada"; } })()
-          : toSave.text.slice(0, 120),
-    });
+  if (!toSave.text.startsWith("__SAR_REACT__")) {
+    const meta = await getLocalConversation(toSave.conversationId);
+    if (!meta || (meta.lastSeq ?? -1) <= toSave.seq) {
+      await upsertLocalConversation({
+        conversationId: toSave.conversationId,
+        lastSeq: toSave.seq,
+        lastMessageAt: toSave.createdAt,
+        lastMessagePreview: toSave.deleted ? null
+          : toSave.text.startsWith("SARLOC:")
+            ? "📍 Localização partilhada"
+            : toSave.text.startsWith("__SAR_CALL_LOG__")
+            ? (() => { try { const l = JSON.parse(toSave.text.slice(16));
+                return `📞 Chamada ${l.outcome}${l.durationSec ? ` · ${Math.floor(l.durationSec/60)}:${String(l.durationSec%60).padStart(2,"0")}` : ""}`;
+              } catch { return "📞 Chamada"; } })()
+            : toSave.text.startsWith("__SAR_EMOJI__")
+              ? "😊 Figurinha"
+              : toSave.text.startsWith("__SAR_MEDIA__")
+                ? (() => {
+                    try {
+                      const m = JSON.parse(toSave.text.slice(13)) as {
+                        kind?: string;
+                        items?: unknown[];
+                        viewOnce?: boolean;
+                        caption?: string;
+                      };
+                      if (m.viewOnce) return "👁️ Foto · Visualização única";
+                      const count = Array.isArray(m.items) ? m.items.length : 1;
+                      if (m.kind === "album" && count > 1) {
+                        return m.caption ? `🖼️ ${count} fotos · ${m.caption.slice(0, 80)}` : `🖼️ Álbum (${count} fotos)`;
+                      }
+                      return m.caption ? `📷 ${m.caption.slice(0, 90)}` : "📷 Foto";
+                    } catch {
+                      return "📷 Foto";
+                    }
+                  })()
+                : toSave.text.slice(0, 120),
+      });
+    }
   }
   return toSave;
 }
@@ -185,7 +217,7 @@ export async function listLocalMessages(
       store.index("byConversation").getAll(conversationId),
     );
   }
-  return messages.sort((a, b) => a.seq - b.seq);
+  return messages.filter((m) => !m.hiddenForMe).sort((a, b) => a.seq - b.seq);
 }
 
 export async function markLocalDeleted(
@@ -194,12 +226,14 @@ export async function markLocalDeleted(
   opts?: { forEveryone?: boolean },
 ): Promise<void> {
   const existing = await getLocalMessage(conversationId, seq);
+  const hideForMe = opts?.forEveryone === false;
   const tombstone: LocalMessage = existing
     ? {
         ...existing,
         text: "",
         deleted: true,
         deletedForEveryone: opts?.forEveryone ?? existing.deletedForEveryone,
+        hiddenForMe: hideForMe ? true : existing.hiddenForMe,
       }
     : {
         // Tombstone antes da mensagem: placeholder para o texto, se ainda
@@ -212,6 +246,7 @@ export async function markLocalDeleted(
         mine: false,
         deleted: true,
         deletedForEveryone: opts?.forEveryone,
+        hiddenForMe: hideForMe ? true : undefined,
       };
 
   if (!hasIndexedDb()) {
@@ -407,12 +442,179 @@ export async function saveLocalSafeZones(zones: SafeZone[]): Promise<SafeZone[]>
   return zones;
 }
 
+// ---------- stickers / figurinhas locais (IndexedDB + cache em memória) ----------
+
+export type LocalStickerRecord = {
+  id: string;
+  name: string;
+  src: string;
+  updatedAt: string;
+};
+
+const STICKER_KEY_PREFIX = "sticker:";
+const stickerMemCache = new Map<string, LocalStickerRecord>();
+
+export function getCachedLocalStickerSync(id: string): string | null {
+  return stickerMemCache.get(id)?.src ?? null;
+}
+
+export async function getLocalSticker(id: string): Promise<LocalStickerRecord | null> {
+  if (!id) return null;
+  const cached = stickerMemCache.get(id);
+  if (cached) return cached;
+  const key = `${STICKER_KEY_PREFIX}${id}`;
+  let record: LocalStickerRecord | null = null;
+  if (!hasIndexedDb()) {
+    const raw = memMeta.get(key);
+    if (raw) {
+      try {
+        record = JSON.parse(raw) as LocalStickerRecord;
+      } catch {
+        record = null;
+      }
+    }
+  } else {
+    const store = await idbStore(STORE_META, "readonly");
+    const row = await idbRequest<{ key: string; value: string } | undefined>(store.get(key));
+    if (row?.value) {
+      try {
+        record = JSON.parse(row.value) as LocalStickerRecord;
+      } catch {
+        record = null;
+      }
+    }
+  }
+  if (record?.src) {
+    stickerMemCache.set(id, record);
+    return record;
+  }
+  return null;
+}
+
+export async function saveLocalSticker(sticker: {
+  id: string;
+  name: string;
+  src: string;
+}): Promise<LocalStickerRecord> {
+  const record: LocalStickerRecord = {
+    id: sticker.id,
+    name: sticker.name || "Figurinha",
+    src: sticker.src,
+    updatedAt: new Date().toISOString(),
+  };
+  stickerMemCache.set(record.id, record);
+  const key = `${STICKER_KEY_PREFIX}${record.id}`;
+  const raw = JSON.stringify(record);
+  if (!hasIndexedDb()) {
+    memMeta.set(key, raw);
+  } else {
+    const store = await idbStore(STORE_META, "readwrite");
+    await idbRequest(store.put({ key, value: raw }));
+  }
+  return record;
+}
+
+export async function listLocalStickers(): Promise<LocalStickerRecord[]> {
+  const items: LocalStickerRecord[] = [];
+  if (!hasIndexedDb()) {
+    for (const [k, v] of memMeta.entries()) {
+      if (!k.startsWith(STICKER_KEY_PREFIX)) continue;
+      try {
+        const rec = JSON.parse(v) as LocalStickerRecord;
+        if (rec?.id && rec?.src) items.push(rec);
+      } catch {
+        /* ignore */
+      }
+    }
+  } else {
+    const store = await idbStore(STORE_META, "readonly");
+    const rows = await idbRequest<Array<{ key: string; value: string }>>(store.getAll());
+    for (const row of rows) {
+      if (!row?.key?.startsWith(STICKER_KEY_PREFIX)) continue;
+      try {
+        const rec = JSON.parse(row.value) as LocalStickerRecord;
+        if (rec?.id && rec?.src) {
+          stickerMemCache.set(rec.id, rec);
+          items.push(rec);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function deleteLocalSticker(id: string): Promise<void> {
+  if (!id) return;
+  stickerMemCache.delete(id);
+  const key = `${STICKER_KEY_PREFIX}${id}`;
+  if (!hasIndexedDb()) {
+    memMeta.delete(key);
+  } else {
+    const store = await idbStore(STORE_META, "readwrite");
+    await idbRequest(store.delete(key));
+  }
+}
+
+const VIEW_ONCE_KEY_PREFIX = "view_once_opened:";
+const viewOnceMemCache = new Map<string, Set<number>>();
+
+export async function listViewOnceOpened(conversationId: string): Promise<Set<number>> {
+  if (!conversationId) return new Set();
+  const cached = viewOnceMemCache.get(conversationId);
+  if (cached) return new Set(cached);
+  const key = `${VIEW_ONCE_KEY_PREFIX}${conversationId}`;
+  let seqs: number[] = [];
+  try {
+    if (!hasIndexedDb()) {
+      const raw = memMeta.get(key);
+      if (raw) seqs = JSON.parse(raw) as number[];
+    } else {
+      const store = await idbStore(STORE_META, "readonly");
+      const row = await idbRequest<{ key: string; value: string } | undefined>(store.get(key));
+      if (row?.value) seqs = JSON.parse(row.value) as number[];
+    }
+  } catch {
+    seqs = [];
+  }
+  const set = new Set(Array.isArray(seqs) ? seqs.filter((n) => typeof n === "number") : []);
+  viewOnceMemCache.set(conversationId, set);
+  return new Set(set);
+}
+
+export async function markViewOnceOpened(
+  conversationId: string,
+  seq: number,
+  mediaIds: string[] = [],
+): Promise<Set<number>> {
+  const existing = await listViewOnceOpened(conversationId);
+  existing.add(seq);
+  viewOnceMemCache.set(conversationId, new Set(existing));
+  const key = `${VIEW_ONCE_KEY_PREFIX}${conversationId}`;
+  const raw = JSON.stringify([...existing]);
+  if (!hasIndexedDb()) {
+    memMeta.set(key, raw);
+  } else {
+    const store = await idbStore(STORE_META, "readwrite");
+    await idbRequest(store.put({ key, value: raw }));
+  }
+  for (const id of mediaIds) {
+    if (id) {
+      await deleteLocalSticker(id).catch(() => undefined);
+    }
+  }
+  return new Set(existing);
+}
+
 /** Apaga todo o estado local da Comunidade (ex.: logout / trocar de conta). */
 export async function clearCommunityLocal(): Promise<void> {
   memMessages.clear();
   memConversations.clear();
   memKeys.clear();
   memMeta.clear();
+  stickerMemCache.clear();
+  viewOnceMemCache.clear();
   safeZonesCache = null;
   try {
     if (typeof localStorage !== "undefined") {

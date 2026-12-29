@@ -9,7 +9,18 @@ import {
   type ReactNode,
 } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Send, X } from "lucide-react";
+import {
+  EyeOff,
+  Image as ImageIcon,
+  Images,
+  MapPin,
+  MessageCircle,
+  PhoneCall,
+  Send,
+  Smile,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -32,14 +43,87 @@ import {
 import { toPerson, type Person } from "./community-person";
 import { toast, triggerTopWave } from "./toast";
 import { useTranslation } from "./strings";
+import { stripMessageFormatting } from "@/components/message-formatting";
+
+type BannerMsgKind =
+  | "text"
+  | "photo"
+  | "album"
+  | "viewOnce"
+  | "sticker"
+  | "gif"
+  | "location"
+  | "call";
 
 type BannerMsg = {
   senderId: string;
   senderName: string;
   senderAvatar: string | null;
   text: string;
+  kind?: BannerMsgKind;
   seq: number;
 };
+
+function summarizeInboxMessage(
+  rawText: string,
+  t: (key: string) => string,
+): { text: string; kind: BannerMsgKind } {
+  const cleanText = rawText.replace(/^__SAR_REPLY__\{[^\n]*\}\n/, "").trim();
+  if (cleanText.startsWith("SARLOC:")) {
+    return { text: t("inboxBanner.sharedLocation"), kind: "location" };
+  }
+  if (cleanText.startsWith("__SAR_CALL_LOG__")) {
+    return { text: t("inboxBanner.callLog"), kind: "call" };
+  }
+  if (cleanText.startsWith("__SAR_EMOJI__")) {
+    try {
+      const st = JSON.parse(cleanText.slice(13)) as { name?: string; sp?: string; src?: string };
+      const isGif = /\.gif($|\?)/i.test(String(st.sp || "")) || /^data:image\/gif/i.test(String(st.src || ""));
+      const labelName = String(st.name || "").trim();
+      if (isGif) {
+        return {
+          text: labelName && labelName !== "Figurinha" ? `GIF · ${labelName}` : "Figurinha GIF",
+          kind: "gif",
+        };
+      }
+      return {
+        text: labelName && labelName !== "Figurinha" ? `Figurinha · ${labelName}` : "Figurinha",
+        kind: "sticker",
+      };
+    } catch {
+      return { text: "Figurinha", kind: "sticker" };
+    }
+  }
+  if (cleanText.startsWith("__SAR_MEDIA__")) {
+    try {
+      const m = JSON.parse(cleanText.slice(13)) as {
+        kind?: string;
+        items?: { isGif?: boolean }[];
+        viewOnce?: boolean;
+        caption?: string;
+      };
+      const cleanCap = m.caption ? stripMessageFormatting(m.caption) : "";
+      if (m.viewOnce) {
+        return { text: "Foto · Visualização única", kind: "viewOnce" };
+      }
+      const items = Array.isArray(m.items) ? m.items : [];
+      const count = items.length || 1;
+      if (m.kind === "album" && count > 1) {
+        return {
+          text: cleanCap ? `Álbum (${count} fotos) · ${cleanCap}` : `Álbum (${count} fotos)`,
+          kind: "album",
+        };
+      }
+      if (items[0]?.isGif) {
+        return { text: cleanCap ? `GIF · ${cleanCap}` : "GIF", kind: "gif" };
+      }
+      return { text: cleanCap ? `Foto · ${cleanCap}` : "Foto", kind: "photo" };
+    } catch {
+      return { text: "Foto", kind: "photo" };
+    }
+  }
+  return { text: stripMessageFormatting(cleanText), kind: "text" };
+}
 type InAppBanner = {
   id: string;
   conversationId: string;
@@ -404,12 +488,13 @@ export function CommunityInboxProvider({
           void refreshAll(true);
           return prev;
         }
+        const summary = summarizeInboxMessage(msg.text, t);
         const cur = prev[idx];
         const next: ConversationSummary = {
           ...cur,
           lastSeq: Math.max(cur.lastSeq, msg.seq),
           lastMessageAt: msg.createdAt,
-          lastMessagePreview: msg.deleted ? t("inboxBanner.deleted") : msg.text,
+          lastMessagePreview: msg.deleted ? t("inboxBanner.deleted") : summary.text,
           unread: msg.mine || isViewing ? 0 : msg.replay ? (cur.unread || 0) : (cur.unread || 0) + 1,
         };
         const list = [next, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
@@ -425,6 +510,7 @@ export function CommunityInboxProvider({
       });
 
       if (msg.mine || msg.replay || isViewing || !isRecent || msg.deleted) return;
+      if (msg.text.startsWith("__SAR_REACT__")) return;
       if (document.visibilityState !== "visible") return;
 
       void (async () => {
@@ -444,17 +530,13 @@ export function CommunityInboxProvider({
         }
         const conv = conversationsRef.current.find((c) => c.id === msg.conversationId);
         const isGroup = conv?.kind === "group";
-        const cleanText = msg.text.replace(/^__SAR_REPLY__\{[^\n]*\}\n/, "");
-        const text = cleanText.startsWith("SARLOC:")
-          ? t("inboxBanner.sharedLocation")
-          : cleanText.startsWith("__SAR_CALL_LOG__")
-            ? t("inboxBanner.callLog")
-            : cleanText;
+        const { text, kind } = summarizeInboxMessage(msg.text, t);
         const entry: BannerMsg = {
           senderId: msg.senderId,
           senderName,
           senderAvatar,
           text,
+          kind,
           seq: msg.seq,
         };
         const cur = bannerRef.current;
@@ -753,22 +835,41 @@ export function InAppMessageBanner({ userId }: { userId: string | undefined }) {
                 <span className="block truncate text-[14px] font-bold leading-tight text-white">
                   {banner.isGroup && banner.groupTitle ? banner.groupTitle : banner.senderName}
                 </span>
-                {banner.messages.map((m) => (
-                  <span key={m.seq} className="mt-1 flex items-center gap-1.5 text-[13px] leading-snug text-white/80">
-                    {banner.isGroup && (
-                      <span className="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/20 text-[8px] font-bold text-white">
-                        {m.senderAvatar ? (
-                          <img src={m.senderAvatar} alt="" className="h-full w-full object-cover" />
-                        ) : (
-                          m.senderName.slice(0, 1).toUpperCase()
-                        )}
+                {banner.messages.map((m) => {
+                  const KindIcon =
+                    m.kind === "photo"
+                      ? ImageIcon
+                      : m.kind === "album"
+                        ? Images
+                        : m.kind === "viewOnce"
+                          ? EyeOff
+                          : m.kind === "sticker"
+                            ? Smile
+                            : m.kind === "gif"
+                              ? Sparkles
+                              : m.kind === "location"
+                                ? MapPin
+                                : m.kind === "call"
+                                  ? PhoneCall
+                                  : MessageCircle;
+                  return (
+                    <span key={m.seq} className="mt-1 flex items-center gap-1.5 text-[13px] leading-snug text-white/80">
+                      {banner.isGroup && (
+                        <span className="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/20 text-[8px] font-bold text-white">
+                          {m.senderAvatar ? (
+                            <img src={m.senderAvatar} alt="" className="h-full w-full object-cover" />
+                          ) : (
+                            m.senderName.slice(0, 1).toUpperCase()
+                          )}
+                        </span>
+                      )}
+                      <KindIcon className="size-3.5 shrink-0 text-[#aeff00]" strokeWidth={2.1} />
+                      <span className="min-w-0 truncate">
+                        {banner.isGroup ? `${m.senderName}: ${m.text}` : m.text}
                       </span>
-                    )}
-                    <span className="min-w-0 truncate">
-                      {banner.isGroup ? `${m.senderName}: ${m.text}` : m.text}
                     </span>
-                  </span>
-                ))}
+                  );
+                })}
               </span>
             </button>
             <button

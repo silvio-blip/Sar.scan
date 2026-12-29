@@ -26,6 +26,7 @@ import {
 import { getApiUrl } from "@/lib/utils";
 import { apiAuthHeaders } from "@/lib/api-auth";
 import { FoodIcon } from "@/components/food-icon";
+import { FoodCategoryIcon } from "@/components/food-category-icons";
 import { WORLD_FOOD_DATABASE } from "@/data/foodDatabase";
 import { FOOD_CATEGORIES, matchesCategory, type FoodCategory } from "@/lib/food-categories";
 import { useTranslation } from "@/lib/strings";
@@ -511,7 +512,7 @@ export function BuscarPage() {
                   active ? "glass-pill-tinted text-[#0e1600]" : "text-black"
                 }`}
               >
-                <span className="text-sm leading-none">{cat.emoji}</span>
+                <FoodCategoryIcon category={cat.id} className="size-[17px] shrink-0" />
                 {t(`search.categories.${cat.id}`) || cat.label}
               </button>
             );

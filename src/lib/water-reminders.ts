@@ -121,12 +121,16 @@ async function setNativeFlag(scheduled: boolean, times: string[]) {
 export async function updateWaterWidget(drunkMl: number, goalMl: number) {
   const remainingMl = Math.max(0, goalMl - drunkMl);
   try { localStorage.setItem("sar_water_widget", JSON.stringify({ remainingMl, goalMl })); } catch { /* ignore */ }
+  const cfg = localWaterConfig();
+  const now = new Date();
+  const hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const next = cfg.active ? (cfg.times.find((t) => t > hm) ?? cfg.times[0] ?? "") : "";
+  try {
+    const { writeWidgetsSnapshot } = await import("./widgets-sync");
+    await writeWidgetsSnapshot({ waterDrunkMl: Math.round(drunkMl), waterGoalMl: Math.round(goalMl), waterNextTime: next });
+  } catch { /* ignore */ }
   if (!isNativeApp()) return;
   try {
-    const cfg = localWaterConfig();
-    const now = new Date();
-    const hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-    const next = cfg.active ? (cfg.times.find((t) => t > hm) ?? cfg.times[0] ?? "") : "";
     const { nativeCallPlugin } = await import("./native-call");
     await nativeCallPlugin()?.setWaterWidget?.({ remainingMl, goalMl, nextTime: next });
   } catch { /* widget é extra, nunca derruba a app */ }

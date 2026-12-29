@@ -42,6 +42,7 @@ import {
   markLocalDeleted,
   saveLocalMessage,
   saveLocalSafeZones,
+  saveLocalSticker,
   setLocalUnread,
   upsertLocalConversation,
   type LocalConversationMeta,
@@ -709,6 +710,30 @@ async function findFriendship(myId: string, peerId: string): Promise<Row | null>
   return (data as Row | null) ?? null;
 }
 
+async function dispatchCommunityPush(payload: Record<string, unknown>): Promise<void> {
+  const url = getApiUrl("/api/community/notify");
+  const attempt = async () => {
+    const headers = await apiAuthHeaders();
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(payload),
+    });
+  };
+  try {
+    const res = await attempt();
+    if (res.ok || res.status < 500) return;
+  } catch {
+    /* tenta mais 1 vez após breve espera */
+  }
+  await new Promise((r) => setTimeout(r, 700));
+  try {
+    await attempt();
+  } catch {
+    /* melhor esforço */
+  }
+}
+
 export async function sendFriendRequest(myId: string, peerId: string): Promise<void> {
   if (myId === peerId) throw new CommunityError("Não podes adicionar-te a ti próprio.");
   const existing = await findFriendship(myId, peerId);
@@ -727,15 +752,11 @@ export async function sendFriendRequest(myId: string, peerId: string): Promise<v
     .from("friendships")
     .insert({ requester_id: myId, addressee_id: peerId, status: "pending" });
   assertNoError(error, "Não foi possível enviar o pedido de amizade.");
-  void apiAuthHeaders()
-    .then((headers) =>
-      fetch(getApiUrl("/api/community/notify"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
-        body: JSON.stringify({ targetUserId: peerId, kind: "friend_request", url: "/comunidade?seccao=amigos" }),
-      }),
-    )
-    .catch(() => undefined);
+  void dispatchCommunityPush({
+    targetUserId: peerId,
+    kind: "friend_request",
+    url: "/comunidade?seccao=amigos",
+  });
 }
 
 export async function respondFriendRequest(
@@ -1023,23 +1044,15 @@ export async function createGroupConversation(
     memberIds: members,
   });
 
-  // Notifica os convidados por push (fire-and-forget).
+  // Notifica os convidados por push (fire-and-forget com retry).
   for (const targetUserId of invitees) {
-    void apiAuthHeaders()
-      .then((headers) =>
-        fetch(getApiUrl("/api/community/notify"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...headers },
-          body: JSON.stringify({
-            targetUserId,
-            kind: "group_invite",
-            title: cleanTitle,
-            conversationId,
-            url: "/comunidade?seccao=mensagens",
-          }),
-        }),
-      )
-      .catch(() => undefined);
+    void dispatchCommunityPush({
+      targetUserId,
+      kind: "group_invite",
+      title: cleanTitle,
+      conversationId,
+      url: "/comunidade?seccao=mensagens",
+    });
   }
   return conversationId;
 }
@@ -1383,21 +1396,13 @@ export async function addGroupMembers(
     assertNoError(res.error, "Não foi possível convidar membros.");
   }
   for (const targetUserId of invitees) {
-    void apiAuthHeaders()
-      .then((headers) =>
-        fetch(getApiUrl("/api/community/notify"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...headers },
-          body: JSON.stringify({
-            targetUserId,
-            kind: "group_invite",
-            title,
-            conversationId,
-            url: "/comunidade?seccao=mensagens",
-          }),
-        }),
-      )
-      .catch(() => undefined);
+    void dispatchCommunityPush({
+      targetUserId,
+      kind: "group_invite",
+      title,
+      conversationId,
+      url: "/comunidade?seccao=mensagens",
+    });
   }
 }
 
@@ -1709,20 +1714,445 @@ export async function sendMessage(
   }
   const deliveredTo = recipients;
   const noKeyFor: string[] = [];
-  // Push com remetente + texto exato (Zerox): app fechada acorda com a
+  // Push com remetente + tipo/conteúdo limpo: app fechada acorda com a
   // mensagem certa e dá para responder na própria notificação.
-  for (const targetUserId of deliveredTo) {
-    void apiAuthHeaders()
-      .then((headers) =>
-        fetch(getApiUrl("/api/community/notify"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...headers },
-          body: JSON.stringify({ targetUserId, kind: "message", url: "/comunidade", conversationId, seq, body: trimmed.slice(0, 500) }),
-        }),
-      )
-      .catch(() => undefined);
+  // Reações (__SAR_REACT__) e registos de chamada (__SAR_CALL_LOG__) são silenciosos.
+  if (!trimmed.startsWith("__SAR_REACT__") && !trimmed.startsWith("__SAR_CALL_LOG__")) {
+    for (const targetUserId of deliveredTo) {
+      void dispatchCommunityPush({
+        targetUserId,
+        kind: "message",
+        url: "/comunidade",
+        conversationId,
+        seq,
+        body: trimmed.slice(0, 500),
+      });
+    }
   }
   return { seq, deliveredTo, noKeyFor };
+}
+
+const STORAGE_MEDIA_BUCKET = "scan-photos";
+const SAFE_STORAGE_PATH_RE = /^[0-9a-f-]{36}\/chat-media\/[a-zA-Z0-9_.-]{4,96}$/i;
+
+export function isSafeStorageMediaPath(p: unknown): p is string {
+  return typeof p === "string" && SAFE_STORAGE_PATH_RE.test(p);
+}
+
+export function getTransientMediaPublicUrl(storagePath: string): string {
+  const { data } = db.storage.from(STORAGE_MEDIA_BUCKET).getPublicUrl(storagePath);
+  return data.publicUrl;
+}
+
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error ?? new Error("Falha ao converter mídia."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function extractStoragePathsFromBody(text: string): string[] {
+  if (!text) return [];
+  const body = text.replace(/^__SAR_REPLY__\{[^\n]*\}\n/, "");
+  const out: string[] = [];
+  if (body.startsWith("__SAR_MEDIA__")) {
+    try {
+      const p = JSON.parse(body.slice(13)) as { items?: Array<{ sp?: unknown }> };
+      for (const it of p.items ?? []) {
+        if (isSafeStorageMediaPath(it?.sp)) out.push(it.sp);
+      }
+    } catch {
+      /* ignore */
+    }
+  } else if (body.startsWith("__SAR_EMOJI__")) {
+    try {
+      const e = JSON.parse(body.slice(13)) as { sp?: unknown };
+      if (isSafeStorageMediaPath(e?.sp)) out.push(e.sp);
+    } catch {
+      /* ignore */
+    }
+  }
+  return out;
+}
+
+export async function removeStorageMediaPaths(paths: string[]): Promise<void> {
+  const valid = [...new Set(paths.filter((p) => isSafeStorageMediaPath(p)))];
+  if (valid.length === 0) return;
+  try {
+    await db.storage.from(STORAGE_MEDIA_BUCKET).remove(valid);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function subscribeMediaAck(
+  conversationId: string,
+  onAck: (payload: { ids: string[]; paths: string[]; fromUserId?: string }) => void,
+): () => void {
+  if (!conversationId) return () => undefined;
+  const ch = db
+    .channel(`sar-media-ack-${conversationId}`)
+    .on("broadcast", { event: "media_ack" }, (msg) => {
+      const p = (msg?.payload || {}) as {
+        ids?: unknown;
+        paths?: unknown;
+        fromUserId?: unknown;
+      };
+      const ids = Array.isArray(p.ids) ? p.ids.filter((x): x is string => typeof x === "string") : [];
+      const paths = Array.isArray(p.paths)
+        ? p.paths.filter((x): x is string => isSafeStorageMediaPath(x))
+        : [];
+      if (ids.length > 0 || paths.length > 0) {
+        onAck({
+          ids,
+          paths,
+          fromUserId: typeof p.fromUserId === "string" ? p.fromUserId : undefined,
+        });
+      }
+    })
+    .subscribe();
+  return () => {
+    void db.removeChannel(ch);
+  };
+}
+
+export async function ackTransientMedia(params: {
+  id: string;
+  storagePath?: string;
+  conversationId?: string;
+  isGroup?: boolean;
+}): Promise<void> {
+  const { id, storagePath, conversationId, isGroup } = params;
+  // 1) RPC na BD (se aplicada): remove da fila efémera e do Storage ao completar destinatários.
+  try {
+    await db.rpc("ack_transient_chat_media", { p_id: id });
+  } catch {
+    /* ignora se RPC ainda não existir */
+  }
+  // 2) Broadcast instantâneo para o remetente limpar o próprio Storage em direto.
+  if (conversationId && !isGroup && isSafeStorageMediaPath(storagePath)) {
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const myUid = sess.session?.user?.id;
+      const ch = db.channel(`sar-media-ack-${conversationId}`);
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve();
+        };
+        const t = setTimeout(finish, 900);
+        ch.subscribe((status) => {
+          if (status === "SUBSCRIBED") {
+            clearTimeout(t);
+            finish();
+          }
+        });
+      });
+      await ch.send({
+        type: "broadcast",
+        event: "media_ack",
+        payload: { ids: [id], paths: [storagePath], fromUserId: myUid },
+      });
+      setTimeout(() => void db.removeChannel(ch), 600);
+    } catch {
+      /* ignore */
+    }
+  }
+  // 3) Confirmação no endpoint do servidor (limpa relay em memória e Storage com Admin).
+  try {
+    const headers = await apiAuthHeaders();
+    await fetch(getApiUrl("/api/community/media-ack"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({
+        ids: [id],
+        paths: isSafeStorageMediaPath(storagePath) ? [storagePath] : [],
+        conversationId,
+        isGroup: Boolean(isGroup),
+      }),
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Limpa ficheiros chat-media antigos (>48h) do próprio utilizador se o destinatário nunca os abriu. */
+export async function cleanupOrphanedChatMedia(myId: string): Promise<void> {
+  if (!myId) return;
+  try {
+    const key = `sar_chat_media_sweep_${myId}`;
+    const last = Number(localStorage.getItem(key) || 0);
+    if (Date.now() - last < 30 * 60_000) return;
+    localStorage.setItem(key, String(Date.now()));
+  } catch {
+    /* ignore */
+  }
+  try {
+    const { data: files, error } = await db.storage
+      .from(STORAGE_MEDIA_BUCKET)
+      .list(`${myId}/chat-media`, { limit: 100 });
+    if (error || !files || files.length === 0) return;
+    const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+    const stalePaths: string[] = [];
+    for (const f of files) {
+      if (!f?.name) continue;
+      const ts = f.created_at ? Date.parse(f.created_at) : 0;
+      if (ts > 0 && ts < cutoff) {
+        const candidate = `${myId}/chat-media/${f.name}`;
+        if (isSafeStorageMediaPath(candidate)) stalePaths.push(candidate);
+      }
+    }
+    if (stalePaths.length > 0) {
+      await removeStorageMediaPaths(stalePaths);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function uploadTransientMediaBlob(params: {
+  id: string;
+  myId: string;
+  conversationId: string;
+  recipientIds?: string[];
+  name: string;
+  blob: Blob;
+  contentType: string;
+  ext: string;
+  kind?: "sticker" | "photo";
+  viewOnce?: boolean;
+  skipLocalCache?: boolean;
+  localSrc?: string;
+  fallbackDataUrl?: () => Promise<string>;
+}): Promise<{ relayed: boolean; storagePath?: string }> {
+  const isPhoto = params.kind === "photo";
+  await freshSession().catch(() => false);
+
+  if (!params.skipLocalCache) {
+    const srcToSave = params.localSrc || (await blobToDataUrl(params.blob).catch(() => ""));
+    if (srcToSave) {
+      await saveLocalSticker({ id: params.id, name: params.name, src: srcToSave }).catch(
+        () => undefined,
+      );
+    }
+  }
+
+  const safeExt = params.ext.replace(/[^a-z0-9]/gi, "").toLowerCase() || "webp";
+  const storagePath = `${params.myId}/chat-media/${params.id}.${safeExt}`;
+
+  // Via principal: upload binário direto ao bucket Storage do Supabase (zero limite 4MB JSON,
+  // preserva qualidade máxima e GIFs animados sem pesar nas linhas da BD).
+  try {
+    const { error: uploadErr } = await db.storage
+      .from(STORAGE_MEDIA_BUCKET)
+      .upload(storagePath, params.blob, {
+        contentType: params.contentType || "application/octet-stream",
+        upsert: true,
+        cacheControl: "3600",
+      });
+    if (!uploadErr) {
+      const pending = [...new Set((params.recipientIds ?? []).filter((u) => u && u !== params.myId))];
+      void Promise.resolve(
+        db.from("transient_chat_media").upsert({
+          id: params.id,
+          conversation_id: params.conversationId,
+          sender_id: params.myId,
+          storage_bucket: STORAGE_MEDIA_BUCKET,
+          storage_path: storagePath,
+          pending_recipients: pending,
+          view_once: Boolean(params.viewOnce),
+        }),
+      ).catch(() => undefined);
+      return { relayed: true, storagePath };
+    }
+    console.warn("[Comunidade] upload Storage falhou, tentando relay:", uploadErr.message);
+  } catch (err) {
+    console.warn("[Comunidade] exceção no upload Storage:", err);
+  }
+
+  // Fallback: envia data URL para o endpoint do servidor (que guarda em Storage ou RAM efémera)
+  const dataUrl =
+    params.localSrc ||
+    (params.fallbackDataUrl ? await params.fallbackDataUrl() : await blobToDataUrl(params.blob));
+  return uploadTransientSticker({
+    id: params.id,
+    conversationId: params.conversationId,
+    name: params.name,
+    src: dataUrl,
+    kind: isPhoto ? "photo" : "sticker",
+    skipLocalCache: true,
+  });
+}
+
+export async function uploadTransientSticker(params: {
+  id: string;
+  conversationId: string;
+  name: string;
+  src: string;
+  kind?: "sticker" | "photo";
+  skipLocalCache?: boolean;
+}): Promise<{ relayed: boolean; storagePath?: string }> {
+  if (!params.skipLocalCache) {
+    await saveLocalSticker({ id: params.id, name: params.name, src: params.src });
+  }
+  const isBuiltin = params.id.startsWith("sar_");
+  const isPhoto = params.kind === "photo";
+  try {
+    const headers = await apiAuthHeaders();
+    const res = await fetch(getApiUrl("/api/community/stickers"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({
+        id: params.id,
+        conversationId: params.conversationId,
+        name: params.name,
+        kind: isPhoto ? "photo" : "sticker",
+        src: params.src,
+      }),
+    });
+    if (!res.ok) {
+      let msg = isPhoto
+        ? "Não foi possível enviar a foto."
+        : "Não foi possível enviar a figurinha.";
+      try {
+        const body = (await res.json()) as { error?: string };
+        if (body?.error) msg = body.error;
+      } catch {
+        /* ignora corpo não-JSON */
+      }
+      if (isPhoto) {
+        throw new CommunityError(msg);
+      }
+      return { relayed: false };
+    }
+    const data = (await res.json().catch(() => ({}))) as { storagePath?: string };
+    return { relayed: true, storagePath: data.storagePath };
+  } catch (err) {
+    if (isBuiltin) return { relayed: false };
+    if (isPhoto) {
+      if (err instanceof CommunityError) throw err;
+      throw new CommunityError("Não foi possível enviar a foto.");
+    }
+    return { relayed: false };
+  }
+}
+
+const stickerFetchInFlight = new Map<string, Promise<string | null>>();
+
+export function fetchAndAckTransientSticker(
+  id: string,
+  opts?: {
+    skipLocalCache?: boolean;
+    ack?: boolean;
+    storagePath?: string;
+    name?: string;
+    conversationId?: string;
+    isGroup?: boolean;
+  },
+): Promise<string | null> {
+  if (!id) return Promise.resolve(null);
+  const cacheKey = `${id}:${opts?.storagePath || ""}:${opts?.skipLocalCache ? "nocache" : "cache"}:${opts?.ack === false ? "noack" : "ack"}`;
+  const existing = stickerFetchInFlight.get(cacheKey);
+  if (existing) return existing;
+  const ackParam = opts?.ack === false ? "0" : "1";
+
+  const p = (async () => {
+    try {
+      // 1) Se tiver storagePath no Supabase Storage, descarrega o binário nítido original
+      if (isSafeStorageMediaPath(opts?.storagePath)) {
+        const sp = opts.storagePath;
+        let downloadedBlob: Blob | null = null;
+        try {
+          const { data: dlBlob, error: dlErr } = await db.storage
+            .from(STORAGE_MEDIA_BUCKET)
+            .download(sp);
+          if (!dlErr && dlBlob && dlBlob.size > 0) {
+            downloadedBlob = dlBlob;
+          }
+        } catch {
+          /* fallback fetch URL pública */
+        }
+        if (!downloadedBlob) {
+          try {
+            const pubRes = await fetch(getTransientMediaPublicUrl(sp));
+            if (pubRes.ok) {
+              const b = await pubRes.blob();
+              if (b.size > 0) downloadedBlob = b;
+            }
+          } catch {
+            /* fallback API */
+          }
+        }
+        if (downloadedBlob) {
+          const rawUrl = await blobToDataUrl(downloadedBlob);
+          // Garante MIME correto caso Storage devolva octet-stream
+          const fixedSrc = rawUrl.startsWith("data:application/octet-stream")
+            ? rawUrl.replace(
+                /^data:application\/octet-stream/,
+                sp.endsWith(".gif")
+                  ? "data:image/gif"
+                  : sp.endsWith(".png")
+                    ? "data:image/png"
+                    : sp.endsWith(".jpg")
+                      ? "data:image/jpeg"
+                      : "data:image/webp",
+              )
+            : rawUrl;
+          if (!opts?.skipLocalCache) {
+            await saveLocalSticker({
+              id,
+              name: opts?.name || "Figurinha",
+              src: fixedSrc,
+            }).catch(() => undefined);
+          }
+          if (opts?.ack !== false) {
+            void ackTransientMedia({
+              id,
+              storagePath: sp,
+              conversationId: opts?.conversationId,
+              isGroup: opts?.isGroup,
+            });
+          }
+          return fixedSrc;
+        }
+      }
+
+      // 2) Fallback: endpoint do servidor /api/community/stickers/:id
+      const headers = await apiAuthHeaders();
+      const spQuery = isSafeStorageMediaPath(opts?.storagePath)
+        ? `&sp=${encodeURIComponent(opts.storagePath)}`
+        : "";
+      const res = await fetch(
+        getApiUrl(`/api/community/stickers/${encodeURIComponent(id)}?ack=${ackParam}${spQuery}`),
+        { headers },
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as { id?: string; name?: string; src?: string };
+      if (!data?.src) return null;
+      if (!opts?.skipLocalCache) {
+        await saveLocalSticker({ id, name: data.name || opts?.name || "Figurinha", src: data.src });
+      }
+      if (opts?.ack !== false && isSafeStorageMediaPath(opts?.storagePath)) {
+        void ackTransientMedia({
+          id,
+          storagePath: opts.storagePath,
+          conversationId: opts.conversationId,
+          isGroup: opts.isGroup,
+        });
+      }
+      return data.src;
+    } catch {
+      return null;
+    } finally {
+      stickerFetchInFlight.delete(cacheKey);
+    }
+  })();
+  stickerFetchInFlight.set(cacheKey, p);
+  return p;
 }
 
 async function processRelayRow(
@@ -2090,12 +2520,17 @@ export async function deleteMessageMine(
   await markLocalDeleted(conversationId, seq, { forEveryone: false });
 }
 
-/** Apagar para todos: tombstone no servidor + apagar local já. */
+/** Apagar para todos: tombstone no servidor + limpar mídia do Storage + apagar local já. */
 export async function deleteMessageEveryone(
   conversationId: string,
   seq: number,
 ): Promise<void> {
+  const existing = await getLocalMessage(conversationId, seq).catch(() => null);
+  const pathsToClean = existing?.text ? extractStoragePathsFromBody(existing.text) : [];
   await markLocalDeleted(conversationId, seq, { forEveryone: true });
+  if (pathsToClean.length > 0) {
+    void removeStorageMediaPaths(pathsToClean);
+  }
   const { error } = await db.rpc("delete_message_for_everyone", {
     p_conversation_id: conversationId,
     p_seq: seq,
@@ -2633,20 +3068,12 @@ export async function inviteToRun(
     invitees.map((userId) => ({ userId, role: "member" })),
   );
   for (const targetUserId of invitees) {
-    void apiAuthHeaders()
-      .then((headers) =>
-        fetch(getApiUrl("/api/community/notify"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...headers },
-          body: JSON.stringify({
-            targetUserId,
-            kind: "run",
-            conversationId,
-            url: `/comunidade?seccao=mensagens&conversa=${conversationId}`,
-          }),
-        }),
-      )
-      .catch(() => undefined);
+    void dispatchCommunityPush({
+      targetUserId,
+      kind: "run",
+      conversationId,
+      url: `/comunidade?seccao=mensagens&conversa=${conversationId}`,
+    });
   }
   return conversationId;
 }
@@ -3043,9 +3470,11 @@ export async function replyToConversation(
   await markSeenByConversation(myId, conversationId).catch(() => undefined);
   const { data } = await db
     .from("conversation_members")
-    .select("user_id")
+    .select("user_id, invite_status")
     .eq("conversation_id", conversationId);
-  const memberIds = (data ?? []).map((r: Row) => String(r.user_id));
+  const memberIds = (data ?? [])
+    .filter((r: Row) => r.invite_status !== "declined")
+    .map((r: Row) => String(r.user_id));
   if (!memberIds.includes(myId)) memberIds.push(myId);
   await sendMessage(myId, conversationId, memberIds, text);
 }

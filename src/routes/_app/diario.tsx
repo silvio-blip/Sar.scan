@@ -226,6 +226,11 @@ export function DiarioPage() {
     },
   });
 
+  useEffect(() => {
+    if (!user?.id || entries === undefined) return;
+    void import("@/lib/widgets-sync").then((m) => m.syncWidgetsFromSupabase(user.id)).catch(() => {});
+  }, [user?.id, entries]);
+
   React.useEffect(() => {
     if (!user) return;
     const channel = supabase

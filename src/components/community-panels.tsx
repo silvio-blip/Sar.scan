@@ -9,28 +9,36 @@ import {
   Archive,
   ArchiveRestore,
   Ban,
+  Camera,
   Check,
   CheckCheck,
   ChevronDown,
   Coins,
+  Copy,
   Flag,
   Footprints,
+  Keyboard,
+  LayoutGrid,
   Loader2,
   Lock,
   MapPin,
   MoreHorizontal,
+  Navigation,
   Pencil,
   PhoneMissed,
   PhoneIncoming,
   PhoneOutgoing,
   MessageCircle,
   Phone,
+  Pin,
+  PinOff,
   Plus,
   Reply,
   Salad,
   Search,
   Send,
   ShieldCheck,
+  Smile,
   Trash2,
   Trophy,
   UserPlus,
@@ -38,12 +46,59 @@ import {
   Video,
   X,
 } from "lucide-react";
+import {
+  ComposerFormatBar,
+  FormattedMessageText,
+  applyMessageFormat,
+  hasMessageFormatting,
+  stripMessageFormatting,
+  type MessageFormatId,
+} from "@/components/message-formatting";
+import {
+  BottomEmojiKeyboard,
+  EMOJI_PREFIX,
+  InlineEmojiPicker,
+  MessageReactionBar,
+  MessageReactionsRow,
+  REACT_PREFIX,
+  ReactionDetailsCard,
+  StickerInspectorSheet,
+  StickerMedia,
+  aggregateReactions,
+  dataUrlToUploadBlob,
+  hydrateCustomEmojis,
+  loadCustomEmojis,
+  makeCompactStickerDataUrl,
+  makeReactionKey,
+  makeReactionThumbDataUrl,
+  parseCustomEmoji,
+  parseReaction,
+  removeCustomEmoji,
+  resizeImageToEmojiDataUrl,
+  saveCustomEmoji,
+  type AggregatedReaction,
+  type CustomEmoji,
+  type CustomEmojiPayload,
+} from "@/components/message-emojis";
+import {
+  ChatMediaBubble,
+  FullscreenMediaViewer,
+  MEDIA_PREFIX,
+  PhotoSendPreviewModal,
+  isGifFile,
+  parseChatMedia,
+  preparePhotoForUpload,
+  type ChatMediaItem,
+  type ChatMediaPayload,
+  type DraftPhotoItem,
+} from "@/components/chat-media";
 import { toast } from "@/lib/toast";
 import { supabase } from "@/integrations/supabase/client";
 import {
   acceptBet,
   cancelBet,
   cancelRun,
+  cleanupOrphanedChatMedia,
   finishRun,
   setRunListState,
   addSafeZone,
@@ -52,6 +107,7 @@ import {
   deleteMessageEveryone,
   deleteMessageMine,
   ensureCommunityProfile,
+  extractStoragePathsFromBody,
   getConversationReceiptStates,
   getOrCreateDirectConversation,
   getPeerPresence,
@@ -68,6 +124,7 @@ import {
   listRuns,
   placeBet,
   removeSafeZone,
+  removeStorageMediaPaths,
   reportUser,
   removeFriend,
   respondGroupInvite,
@@ -82,9 +139,12 @@ import {
   isSessionExpired,
   subscribeConversationReceipts,
   subscribeInbox,
+  subscribeMediaAck,
   subscribeTombstones,
   syncConversationMessages,
   unblockUser,
+  uploadTransientMediaBlob,
+  uploadTransientSticker,
   type Bet,
   type CommunityProfile,
   type ConversationSummary,
@@ -98,9 +158,14 @@ import {
   CreateGroupSheet,
   GroupSettingsSheet,
 } from "@/components/community-group-sheets";
-import { listLocalMessages } from "@/lib/community-local";
+import {
+  listLocalMessages,
+  listViewOnceOpened,
+  markViewOnceOpened,
+  saveLocalSticker,
+} from "@/lib/community-local";
 import { apiAuthHeaders } from "@/lib/api-auth";
-import { getApiUrl } from "@/lib/utils";
+import { dataURLtoFile, getApiUrl, isInstalledApp } from "@/lib/utils";
 import type { PrivacySettings, SafeZone, VisibilityMode } from "./community-map";
 import { useTranslation } from "@/lib/strings";
 
@@ -922,32 +987,99 @@ function saveReceiptCache(
   }
 }
 
-/** Linha de mensagem com gesto fluido de arrastar para responder (DM e grupo). */
+const PINNED_KEY = "sar_pinned_msgs_v1";
+function loadPinnedMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(PINNED_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function savePinnedMap(map: Record<string, number>): void {
+  try {
+    localStorage.setItem(PINNED_KEY, JSON.stringify(map));
+  } catch {
+    /* quota/indisponível */
+  }
+}
+
+/** Linha de mensagem com gesto fluido de arrastar para responder, seleção múltipla e barra inline. */
 function SwipeableMessageRow({
   mine,
+  centered,
   disabled,
+  allowSelect,
+  selected,
+  selectionMode,
+  highlighted,
   onReply,
   onTap,
   onLongPressMenu,
+  rowRef,
+  overlay,
+  footer,
   children,
 }: {
   mine: boolean;
+  centered?: boolean;
   disabled?: boolean;
+  allowSelect?: boolean;
+  selected?: boolean;
+  selectionMode?: boolean;
+  highlighted?: boolean;
   onReply: () => void;
   onTap: () => void;
-  onLongPressMenu: () => void;
+  onLongPressMenu: (rect: DOMRect | null) => void;
+  rowRef?: (el: HTMLDivElement | null) => void;
+  overlay?: React.ReactNode;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const [dx, setDx] = useState(0);
   const dxRef = useRef(0);
   const [dragging, setDragging] = useState(false);
   const startRef = useRef<{ x: number; y: number; locked: "h" | "v" | null; fired: boolean } | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const holdFiredRef = useRef(false);
   const didSwipeRef = useRef(false);
+  const innerRef = useRef<HTMLDivElement>(null);
   const THRESHOLD = 52;
   const MAX_DRAG = 78;
+  const swipeDisabled = Boolean(disabled || selectionMode);
 
   const progress = Math.min(1, Math.abs(dx) / THRESHOLD);
   const armed = Math.abs(dx) >= THRESHOLD;
+
+  const clearHold = () => {
+    if (holdTimerRef.current != null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => clearHold, []);
+
+  const armHold = () => {
+    clearHold();
+    holdFiredRef.current = false;
+    if (!allowSelect) return;
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      holdFiredRef.current = true;
+      startRef.current = null;
+      setDragging(false);
+      updateDx(0);
+      try {
+        navigator.vibrate?.(12);
+      } catch {
+        /* sem vibração */
+      }
+      onLongPressMenu(innerRef.current?.getBoundingClientRect() ?? null);
+    }, 360);
+  };
 
   const updateDx = (val: number) => {
     dxRef.current = val;
@@ -956,9 +1088,13 @@ function SwipeableMessageRow({
 
   const handleMove = (clientX: number, clientY: number) => {
     const st = startRef.current;
-    if (!st || disabled) return;
+    if (!st) return;
     const rawDx = clientX - st.x;
     const rawDy = clientY - st.y;
+    if (Math.abs(rawDx) > 8 || Math.abs(rawDy) > 8) {
+      clearHold();
+    }
+    if (swipeDisabled) return;
     if (!st.locked) {
       if (Math.abs(rawDx) < 8 && Math.abs(rawDy) < 8) return;
       st.locked = Math.abs(rawDx) >= Math.abs(rawDy) ? "h" : "v";
@@ -990,10 +1126,13 @@ function SwipeableMessageRow({
   };
 
   const finish = () => {
+    clearHold();
     const st = startRef.current;
     startRef.current = null;
     setDragging(false);
-    const shouldReply = Boolean(st && st.locked === "h" && Math.abs(dxRef.current) >= THRESHOLD - 4);
+    const shouldReply = Boolean(
+      !swipeDisabled && st && st.locked === "h" && Math.abs(dxRef.current) >= THRESHOLD - 4,
+    );
     updateDx(0);
     if (shouldReply) {
       didSwipeRef.current = true;
@@ -1010,13 +1149,25 @@ function SwipeableMessageRow({
 
   return (
     <div
+      ref={rowRef}
       data-no-swipe="1"
-      className={`relative flex touch-pan-y select-none items-center ${mine ? "justify-end" : "justify-start"}`}
+      className={`relative -mx-3.5 flex touch-pan-y select-none items-center px-3.5 py-0.5 transition-colors duration-200 ${
+        centered ? "justify-center" : mine ? "justify-end" : "justify-start"
+      } ${
+        selected
+          ? "bg-[#aeff00]/22"
+          : highlighted
+            ? "bg-[#aeff00]/30"
+            : ""
+      }`}
       onTouchStart={(e) => {
-        if (disabled || e.touches.length !== 1) return;
+        if (e.touches.length !== 1) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("[data-msg-action='1']")) return;
         const t0 = e.touches[0];
         didSwipeRef.current = false;
         startRef.current = { x: t0.clientX, y: t0.clientY, locked: null, fired: false };
+        armHold();
       }}
       onTouchMove={(e) => {
         if (e.touches.length !== 1) return;
@@ -1025,9 +1176,12 @@ function SwipeableMessageRow({
       onTouchEnd={finish}
       onTouchCancel={finish}
       onMouseDown={(e) => {
-        if (disabled || e.button !== 0) return;
+        if (e.button !== 0) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("[data-msg-action='1']")) return;
         didSwipeRef.current = false;
         startRef.current = { x: e.clientX, y: e.clientY, locked: null, fired: false };
+        armHold();
         const onWinMove = (ev: MouseEvent) => handleMove(ev.clientX, ev.clientY);
         const onWinUp = () => {
           window.removeEventListener("mousemove", onWinMove);
@@ -1037,8 +1191,28 @@ function SwipeableMessageRow({
         window.addEventListener("mousemove", onWinMove);
         window.addEventListener("mouseup", onWinUp);
       }}
+      onClick={(e) => {
+        if (selectionMode) {
+          e.stopPropagation();
+          onTap();
+        }
+      }}
     >
-      {!disabled && Math.abs(dx) > 4 && (
+      {selectionMode && (
+        <span
+          aria-hidden="true"
+          className={`mr-2.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+            mine ? "order-first mr-auto" : centered ? "mr-auto" : ""
+          } ${
+            selected
+              ? "border-black bg-black text-[#aeff00]"
+              : "border-black/25 bg-white/80 text-transparent"
+          }`}
+        >
+          <Check className="size-3" strokeWidth={3} />
+        </span>
+      )}
+      {!swipeDisabled && Math.abs(dx) > 4 && (
         <span
           aria-hidden="true"
           style={{
@@ -1046,33 +1220,45 @@ function SwipeableMessageRow({
             transform: `translateY(-50%) scale(${0.65 + progress * 0.4})`,
           }}
           className={`pointer-events-none absolute top-1/2 flex size-8 items-center justify-center rounded-full transition-colors duration-150 ${
-            mine ? "right-1" : "left-1"
+            mine ? "right-4" : "left-4"
           } ${armed ? "bg-black text-[#aeff00] shadow-md" : "bg-black/[0.08] text-black/55"}`}
         >
           <Reply className="size-4" strokeWidth={2.2} />
         </span>
       )}
       <div
+        ref={innerRef}
         style={{
           transform: dx !== 0 ? `translate3d(${dx}px, 0, 0)` : undefined,
           transition: dragging ? "none" : "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
         }}
-        className="flex max-w-[82%]"
+        className={`relative flex flex-col ${
+          centered ? "max-w-[92%] items-center" : `max-w-[82%] ${mine ? "items-end" : "items-start"}`
+        } ${selected ? "z-20" : ""}`}
       >
+        <AnimatePresence>{overlay}</AnimatePresence>
         <button
           type="button"
-          onClick={() => {
-            if (didSwipeRef.current) return;
+          onClick={(e) => {
+            if (didSwipeRef.current || holdFiredRef.current) {
+              holdFiredRef.current = false;
+              return;
+            }
+            if (selectionMode) {
+              e.stopPropagation();
+            }
             onTap();
           }}
           onContextMenu={(e) => {
+            if (!allowSelect) return;
             e.preventDefault();
-            onLongPressMenu();
+            onLongPressMenu(innerRef.current?.getBoundingClientRect() ?? null);
           }}
           className="w-full text-left"
         >
           {children}
         </button>
+        {footer}
       </div>
     </div>
   );
@@ -1121,10 +1307,54 @@ export function MessagesPanel({
   const [msgs, setMsgs] = useState<LocalMsg[]>([]);
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const messagesScrollRef = useRef<HTMLDivElement>(null);
+  const msgNodeRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const [selection, setSelection] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
+  const hasSelection = selection.end > selection.start;
+  useEffect(() => {
+    const syncSelection = () => {
+      const el = inputRef.current;
+      if (!el || document.activeElement !== el) return;
+      const start = el.selectionStart ?? 0;
+      const end = el.selectionEnd ?? 0;
+      setSelection((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+    };
+    document.addEventListener("selectionchange", syncSelection);
+    return () => document.removeEventListener("selectionchange", syncSelection);
+  }, []);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<{ detail: string; session: boolean } | null>(null);
-  const [menuFor, setMenuFor] = useState<LocalMsg | null>(null);
+  const [selectedSeqs, setSelectedSeqs] = useState<Set<number>>(new Set());
+  const [reactPlaceBelow, setReactPlaceBelow] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [locationConfirmOpen, setLocationConfirmOpen] = useState(false);
+  const [pinnedMap, setPinnedMap] = useState<Record<string, number>>(() => loadPinnedMap());
+  const [highlightedSeq, setHighlightedSeq] = useState<number | null>(null);
+  const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>(() => loadCustomEmojis());
+  const [sendingStickerId, setSendingStickerId] = useState<string | null>(null);
+  const [capturingPhoto, setCapturingPhoto] = useState(false);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const [draftPhotos, setDraftPhotos] = useState<DraftPhotoItem[]>([]);
+  const [openedViewOnceSeqs, setOpenedViewOnceSeqs] = useState<Set<number>>(() => new Set());
+  const [activeMediaViewer, setActiveMediaViewer] = useState<{
+    seq: number;
+    payload: ChatMediaPayload;
+    senderLabel: string;
+    ts: number;
+    initialIndex: number;
+  } | null>(null);
+  const [inspectingSticker, setInspectingSticker] = useState<{
+    payload: CustomEmojiPayload;
+    mine: boolean;
+    senderName?: string;
+  } | null>(null);
+  const cleanedMediaKeysRef = useRef<Set<string>>(new Set());
+  const [emojiPickerMode, setEmojiPickerMode] = useState<null | "composer" | "react">(null);
+  const [reactionDetailsFor, setReactionDetailsFor] = useState<{
+    seq: number;
+    initialKey: string;
+  } | null>(null);
   const [query, setQuery] = useState("");
   const [peerProfiles, setPeerProfiles] = useState<Record<string, Person>>({});
   const [peerPresence, setPeerPresence] = useState<PeerPresenceInfo | null>(null);
@@ -1150,9 +1380,98 @@ export function MessagesPanel({
   const optionsOpenedAtRef = useRef(0);
   const activeTouchCountRef = useRef(0);
 
+  // Limpa seleção/popovers ao mudar de conversa e carrega estado de visualização única.
+  useEffect(() => {
+    setSelectedSeqs(new Set());
+    setDeleteConfirmOpen(false);
+    setLocationConfirmOpen(false);
+    setEmojiPickerMode(null);
+    setReactionDetailsFor(null);
+    setHighlightedSeq(null);
+    setActiveMediaViewer(null);
+    setInspectingSticker(null);
+    setDraftPhotos((prev) => {
+      prev.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      return [];
+    });
+    if (!convId) {
+      setOpenedViewOnceSeqs(new Set());
+      return;
+    }
+    let cancelled = false;
+    void listViewOnceOpened(convId)
+      .then((s) => {
+        if (!cancelled) setOpenedViewOnceSeqs(s);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [convId]);
+
+  // Hidrata figurinhas/GIFs nítidos do IndexedDB e escuta alterações noutros separadores.
+  useEffect(() => {
+    let alive = true;
+    const syncStickers = () => {
+      void hydrateCustomEmojis()
+        .then((items) => {
+          if (alive) setCustomEmojis(items);
+        })
+        .catch(() => undefined);
+    };
+    syncStickers();
+    window.addEventListener("sar:stickers-updated", syncStickers);
+    return () => {
+      alive = false;
+      window.removeEventListener("sar:stickers-updated", syncStickers);
+    };
+  }, []);
+
+  // Limpa ficheiros antigos de chat-media (>48h) do próprio Storage se nunca abertos.
+  useEffect(() => {
+    const t = window.setTimeout(() => void cleanupOrphanedChatMedia(myId), 2500);
+    return () => window.clearTimeout(t);
+  }, [myId]);
+
+  // Ouve confirmações instantâneas do destinatário para apagar do Storage logo após entrega.
+  useEffect(() => {
+    if (!convId) return;
+    return subscribeMediaAck(convId, ({ paths, fromUserId }) => {
+      if (fromUserId && fromUserId === myId) return;
+      const minePaths = paths.filter((p) => p.startsWith(`${myId}/chat-media/`));
+      if (minePaths.length > 0) {
+        void removeStorageMediaPaths(minePaths);
+      }
+    });
+  }, [convId, myId]);
+
+  // Informa o shell para transformar/ocultar a barra inferior enquanto o teclado de emojis/figurinhas está acoplado.
+  useEffect(() => {
+    const docked = Boolean((active || activeGroup) && emojiPickerMode === "composer");
+    window.dispatchEvent(new CustomEvent("sar:emoji-dock", { detail: docked }));
+    return () => {
+      window.dispatchEvent(new CustomEvent("sar:emoji-dock", { detail: false }));
+    };
+  }, [active, activeGroup, emojiPickerMode]);
+
   // Dentro da conversa/perfil/modais: 4 dedos nunca abre a sincronização.
   useSyncGestureOff(
-    Boolean(active || activeGroup || profileOf || menuFor || showCreateGroup || showGroupSettings || optionsFor),
+    Boolean(
+      active ||
+        activeGroup ||
+        profileOf ||
+        deleteConfirmOpen ||
+        locationConfirmOpen ||
+        draftPhotos.length > 0 ||
+        activeMediaViewer ||
+        inspectingSticker ||
+        selectedSeqs.size > 0 ||
+        emojiPickerMode ||
+        reactionDetailsFor ||
+        showCreateGroup ||
+        showGroupSettings ||
+        optionsFor,
+    ),
   );
   useEffect(() => {
     void listBlocked(myId)
@@ -1368,6 +1687,42 @@ export function MessagesPanel({
     };
   }, [convId, myId, showReadReceipts]);
 
+  // Rede de segurança: quando todas as mensagens enviadas já foram lidas e passaram 20s, limpa eventuais sobras no Storage.
+  useEffect(() => {
+    if (!convId || msgs.length === 0) return;
+    const recipientIds = activeGroup
+      ? activeGroup.memberIds.filter(
+          (id) => id !== myId && activeGroup.memberStatuses?.[id] !== "declined",
+        )
+      : active?.id
+        ? [active.id]
+        : [];
+    if (recipientIds.length === 0) return;
+    const allPeersReadSeq = Math.min(...recipientIds.map((uid) => readStates[uid] ?? 0));
+    if (allPeersReadSeq <= 0) return;
+    const now = Date.now();
+    const pathsToClean: string[] = [];
+    for (const m of msgs) {
+      if (!m.mine || m.deleted || m.seq <= 0 || m.seq > allPeersReadSeq) continue;
+      if (now - m.ts < 20_000) continue;
+      const body = stripReplyPrefix(m.text);
+      const media = parseChatMedia(body);
+      if (media?.viewOnce) continue;
+      const key = `${convId}:${m.seq}`;
+      if (cleanedMediaKeysRef.current.has(key)) continue;
+      const ownPaths = extractStoragePathsFromBody(m.text).filter((p) =>
+        p.startsWith(`${myId}/chat-media/`),
+      );
+      if (ownPaths.length > 0) {
+        cleanedMediaKeysRef.current.add(key);
+        pathsToClean.push(...ownPaths);
+      }
+    }
+    if (pathsToClean.length > 0) {
+      void removeStorageMediaPaths(pathsToClean);
+    }
+  }, [convId, msgs, readStates, activeGroup, active?.id, myId]);
+
   // Conversa aberta e visível: marcar entregue/lido até à maior seq REAL vista.
   // Reset ao mudar de conversa para evitar que uma conversa bloqueie outra!
   const markedSeqRef = useRef<{ convId: string | null; seq: number }>({ convId: null, seq: 0 });
@@ -1453,12 +1808,41 @@ export function MessagesPanel({
     } catch {
       /* sem realtime */
     }
-    return () => unsubs.forEach((u) => u?.());
-  }, [myId, refreshMsgs, markRead]);
+    const onCallLogSaved = (ev: Event) => {
+      const savedConvId = (ev as CustomEvent<{ conversationId?: string }>).detail?.conversationId;
+      if (convRef.current && (!savedConvId || savedConvId === convRef.current)) {
+        void refreshMsgs(convRef.current);
+      }
+      void refreshAll(true);
+    };
+    window.addEventListener("sar:call-log-saved", onCallLogSaved);
+    return () => {
+      unsubs.forEach((u) => u?.());
+      window.removeEventListener("sar:call-log-saved", onCallLogSaved);
+    };
+  }, [myId, refreshMsgs, markRead, refreshAll]);
+
+  const scrollToBottom = useCallback((smooth = true) => {
+    requestAnimationFrame(() => {
+      const scroller = messagesScrollRef.current;
+      if (scroller) {
+        scroller.scrollTo({
+          top: scroller.scrollHeight,
+          behavior: smooth ? "smooth" : "auto",
+        });
+      }
+      bottomRef.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "end" });
+    });
+  }, []);
+
+  const visibleMsgsCount = useMemo(
+    () => msgs.filter((m) => m.deleted || !parseReaction(m.text)).length,
+    [msgs],
+  );
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [msgs.length, active, activeGroup]);
+    scrollToBottom(true);
+  }, [visibleMsgsCount, active, activeGroup, scrollToBottom]);
 
   // Atualização silenciosa em segundo plano (sem apagar cache nem piscar lista).
   useEffect(() => {
@@ -1497,17 +1881,21 @@ export function MessagesPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cachedConvs, allFriends, myId]);
 
-  const sendWithRetry = async (text: string) => {
-    if (activeGroup && convId) {
+  const sendWithRetry = async (text: string, overrideConvId?: string) => {
+    const cid = overrideConvId || convId;
+    if (activeGroup && cid) {
       const recipients = activeGroup.memberIds.filter(
         (id) => activeGroup.memberStatuses?.[id] !== "declined",
       );
       if (!recipients.includes(myId)) recipients.push(myId);
-      return { result: await sendMessage(myId, convId, recipients, text), id: convId };
+      return { result: await sendMessage(myId, cid, recipients, text), id: cid };
     }
-    if (!active || !convId) throw new Error("Conversa ainda a abrir.");
+    if (!active) throw new Error("Conversa ainda a abrir.");
+    const activeCid = cid || str(await getOrCreateDirectConversation(myId, active.id));
+    if (!activeCid) throw new Error("Conversa ainda a abrir.");
+    if (!convId) setConvId(activeCid);
     try {
-      return { result: await sendMessage(myId, convId, [myId, active.id], text), id: convId };
+      return { result: await sendMessage(myId, activeCid, [myId, active.id], text), id: activeCid };
     } catch (firstErr) {
       console.warn("[Comunidade] envio falhou, retry conversa fresca:", firstErr);
       const freshId = str(await getOrCreateDirectConversation(myId, active.id));
@@ -1526,6 +1914,9 @@ export function MessagesPanel({
     setSending(true);
     setDraft("");
     setReplyTo(null);
+    setEmojiPickerMode(null);
+    setSelection({ start: 0, end: 0 });
+    if (inputRef.current) inputRef.current.style.height = "auto";
     try {
       const { result, id } = await sendWithRetry(text);
       if (result?.noKeyFor?.length) {
@@ -1549,8 +1940,10 @@ export function MessagesPanel({
             ? prev
             : [...prev, sent].sort((a, b) => a.ts - b.ts),
         );
+        scrollToBottom(true);
       }
       await refreshMsgs(id);
+      scrollToBottom(true);
       void refreshAll(true);
     } catch (err) {
       console.warn("[Comunidade] mensagem não enviada:", err);
@@ -1618,17 +2011,510 @@ export function MessagesPanel({
     }
   };
 
-  const remove = async (m: LocalMsg, everyone: boolean) => {
-    if (!convId) return;
-    setMenuFor(null);
+  const formatMessagePreview = (m: LocalMsg): string => {
+    if (m.deleted) return t("community.messageDeleted");
+    const body = stripReplyPrefix(m.text);
+    const callLog = parseCallLog(body);
+    if (callLog) {
+      const kindLabel = callLog.video ? t("community.video") : t("community.voice");
+      return callLog.outcome === "atendida"
+        ? t("community.callAnswered", { kind: kindLabel })
+        : callLog.outcome === "recusada"
+          ? t("community.callDeclined")
+          : t("community.callMissed");
+    }
+    if (parseLocation(body)) return t("community.sharedLocation");
+    const media = parseChatMedia(body);
+    if (media) {
+      if (media.viewOnce) return "Foto · Visualização única";
+      if (media.kind === "album" && media.items.length > 1) {
+        return media.caption
+          ? `Álbum (${media.items.length} fotos) · ${media.caption}`
+          : `Álbum (${media.items.length} fotos)`;
+      }
+      return media.caption ? `Foto · ${media.caption}` : "Foto";
+    }
+    const custom = parseCustomEmoji(body);
+    if (custom) return custom.name || "Figurinha";
+    return stripMessageFormatting(body) || t("community.messageDeleted");
+  };
+
+  const clearSelection = () => {
+    setSelectedSeqs(new Set());
+    setDeleteConfirmOpen(false);
+    setEmojiPickerMode(null);
+  };
+
+  const toggleSelectMsg = (seq: number, rect?: DOMRect | null) => {
+    if (rect) {
+      setReactPlaceBelow(rect.top < 150);
+    }
+    setSelectedSeqs((prev) => {
+      const next = new Set(prev);
+      if (next.has(seq)) next.delete(seq);
+      else next.add(seq);
+      return next;
+    });
+  };
+
+  const removeSelected = async (targets: LocalMsg[], everyone: boolean) => {
+    if (!convId || targets.length === 0) return;
+    clearSelection();
+    const deletedSeqSet = new Set(targets.map((m) => m.seq));
     try {
-      if (everyone) await deleteMessageEveryone(convId, m.seq);
-      else await deleteMessageMine(convId, m.seq);
+      for (const m of targets) {
+        if (everyone) await deleteMessageEveryone(convId, m.seq);
+        else await deleteMessageMine(convId, m.seq);
+      }
+      if (pinnedMap[convId] && deletedSeqSet.has(pinnedMap[convId])) {
+        const nextPin = { ...pinnedMap };
+        delete nextPin[convId];
+        setPinnedMap(nextPin);
+        savePinnedMap(nextPin);
+      }
       await refreshMsgs(convId);
-      toast.success(everyone ? t("community.deletedForAll") : t("community.deletedForMe"));
+      void refreshAll(true);
+      toast.success(
+        targets.length > 1
+          ? everyone
+            ? `${targets.length} mensagens apagadas para todos`
+            : `${targets.length} mensagens apagadas para ti`
+          : everyone
+            ? t("community.deletedForAll")
+            : t("community.deletedForMe"),
+      );
     } catch {
       toast.error(t("community.deleteFailed"));
     }
+  };
+
+  const togglePinMessage = (seq: number) => {
+    if (!convId) return;
+    const next = { ...pinnedMap };
+    if (next[convId] === seq) {
+      delete next[convId];
+      toast.success("Mensagem desafixada");
+    } else {
+      next[convId] = seq;
+      toast.success("Mensagem fixada");
+    }
+    setPinnedMap(next);
+    savePinnedMap(next);
+    clearSelection();
+  };
+
+  const jumpToMessage = (seq: number) => {
+    const node = msgNodeRefs.current.get(seq);
+    if (!node) return;
+    node.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedSeq(seq);
+    window.setTimeout(() => {
+      setHighlightedSeq((cur) => (cur === seq ? null : cur));
+    }, 1500);
+  };
+
+  const sendReaction = async (
+    targetSeq: number,
+    emoji: string,
+    custom?: { id?: string; name: string; src?: string },
+  ) => {
+    if (!convId || (!active && !activeGroup)) return;
+    const reactionMap = aggregateReactions(msgs, myId);
+    const existing = reactionMap.get(targetSeq) ?? [];
+    const customKeyId = custom?.id || custom?.name;
+    const key = makeReactionKey(emoji, customKeyId, Boolean(custom?.src || custom?.id));
+    const alreadyMine = existing.some((r) => r.key === key && r.mine);
+    const action: "add" | "remove" = alreadyMine ? "remove" : "add";
+    let customId = custom?.id;
+    if (custom?.src && action === "add") {
+      try {
+        const thumbSrc = await makeReactionThumbDataUrl(custom.src);
+        customId = customId || `rc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        await uploadTransientSticker({
+          id: customId,
+          conversationId: convId,
+          name: custom.name,
+          src: thumbSrc,
+        });
+      } catch {
+        toast.error("Não foi possível enviar esta figurinha.");
+        return;
+      }
+    }
+    const payload = {
+      seq: targetSeq,
+      emoji,
+      action,
+      ...(custom ? { name: custom.name } : {}),
+      ...(customId ? { customId } : {}),
+    };
+    const text = `${REACT_PREFIX}${JSON.stringify(payload)}`;
+    clearSelection();
+    try {
+      const { result, id } = await sendWithRetry(text);
+      if (result?.seq) {
+        const sent: LocalMsg = {
+          seq: result.seq,
+          senderId: myId,
+          text,
+          ts: Date.now(),
+          mine: true,
+          deleted: false,
+        };
+        setMsgs((prev) =>
+          prev.some((x) => x.seq === sent.seq)
+            ? prev
+            : [...prev, sent].sort((a, b) => a.ts - b.ts),
+        );
+      }
+      await refreshMsgs(id);
+    } catch {
+      toast.error("Não foi possível enviar a reação.");
+    }
+  };
+
+  const sendCustomEmoji = async (item: CustomEmoji) => {
+    if ((!active && !activeGroup) || sending) return;
+    setSending(true);
+    setSendingStickerId(item.id);
+    const activeReply = replyTo;
+    setReplyTo(null);
+    try {
+      let targetConvId = convId;
+      if (!targetConvId && active) {
+        targetConvId = str(await getOrCreateDirectConversation(myId, active.id));
+        if (targetConvId) setConvId(targetConvId);
+      }
+      if (!targetConvId) throw new Error("Conversa ainda a abrir.");
+      const safeId = /^[a-zA-Z0-9_-]{4,64}$/.test(item.id)
+        ? item.id
+        : `ce_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const recipientIds = activeGroup
+        ? activeGroup.memberIds.filter(
+            (id) => id !== myId && activeGroup.memberStatuses?.[id] !== "declined",
+          )
+        : active?.id
+          ? [active.id]
+          : [];
+      const { blob, contentType, ext } = dataUrlToUploadBlob(item.src);
+      const { relayed, storagePath } = await uploadTransientMediaBlob({
+        id: safeId,
+        myId,
+        conversationId: targetConvId,
+        recipientIds,
+        name: item.name,
+        blob,
+        contentType,
+        ext,
+        kind: "sticker",
+        localSrc: item.src,
+        fallbackDataUrl: async () => makeCompactStickerDataUrl(item.src),
+      });
+      let bodyObj: { id: string; name: string; src?: string; sp?: string; v: number } = {
+        id: safeId,
+        name: item.name,
+        ...(storagePath ? { sp: storagePath } : {}),
+        v: 3,
+      };
+      if (!relayed) {
+        try {
+          const compactSrc = await makeCompactStickerDataUrl(item.src);
+          bodyObj = { id: safeId, name: item.name, src: compactSrc, v: 3 };
+        } catch {
+          /* mantém só id se fallback compacto falhar */
+        }
+      }
+      const payload = `${EMOJI_PREFIX}${JSON.stringify(bodyObj)}`;
+      const text = activeReply
+        ? `${REPLY_PREFIX}${JSON.stringify(activeReply)}\n${payload}`
+        : payload;
+      const { result, id } = await sendWithRetry(text, targetConvId);
+      if (result?.seq) {
+        const sent: LocalMsg = {
+          seq: result.seq,
+          senderId: myId,
+          text,
+          ts: Date.now(),
+          mine: true,
+          deleted: false,
+        };
+        setMsgs((prev) =>
+          prev.some((x) => x.seq === sent.seq)
+            ? prev
+            : [...prev, sent].sort((a, b) => a.ts - b.ts),
+        );
+        scrollToBottom(true);
+      }
+      await refreshMsgs(id);
+      scrollToBottom(true);
+      void refreshAll(true);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Não foi possível enviar a figurinha.");
+    } finally {
+      setSending(false);
+      setSendingStickerId(null);
+    }
+  };
+
+  const handleAddGalleryEmoji = async (file: File) => {
+    const src = await resizeImageToEmojiDataUrl(file, 320, 0.92);
+    const cleanName = file.name.replace(/\.[^.]+$/, "").trim().slice(0, 24) || "Figurinha";
+    const item: CustomEmoji = {
+      id: `ce-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      src,
+      createdAt: Date.now(),
+    };
+    setCustomEmojis(saveCustomEmoji(item));
+    void saveLocalSticker({ id: item.id, name: item.name, src: item.src }).catch(() => undefined);
+    toast.success(isGifFile(file) ? "GIF guardado como figurinha" : "Figurinha guardada localmente");
+  };
+
+  const toDraftPhotoItems = (files: File[]): DraftPhotoItem[] =>
+    files
+      .filter(
+        (f) =>
+          f.type.startsWith("image/") ||
+          /\.(jpe?g|png|webp|gif|heic|heif|bmp|avif)$/i.test(f.name || ""),
+      )
+      .slice(0, 12)
+      .map((file, idx) => ({
+        key: `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        isGif: isGifFile(file),
+      }));
+
+  const openDraftPhotos = (files: File[]) => {
+    const items = toDraftPhotoItems(files);
+    if (items.length === 0) return;
+    setDraftPhotos((prev) => {
+      prev.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      return items;
+    });
+  };
+
+  const handleTakeChatPhoto = async () => {
+    if (sending || capturingPhoto) return;
+    if (isInstalledApp()) {
+      setCapturingPhoto(true);
+      try {
+        const {
+          Camera: CapCamera,
+          CameraResultType,
+          CameraSource,
+        } = await import("@capacitor/camera");
+        try {
+          const perm = await CapCamera.checkPermissions();
+          if (perm.camera !== "granted") {
+            await CapCamera.requestPermissions({ permissions: ["camera"] });
+          }
+        } catch {
+          /* ignore permission check failure and let getPhoto prompt */
+        }
+        const photo = await CapCamera.getPhoto({
+          quality: 90,
+          allowEditing: false,
+          resultType: CameraResultType.DataUrl,
+          source: CameraSource.Camera,
+        });
+        if (photo.dataUrl) {
+          const file = await dataURLtoFile(photo.dataUrl, `foto-chat-${Date.now()}.jpg`);
+          setEmojiPickerMode(null);
+          openDraftPhotos([file]);
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err ?? "");
+        const cancelled =
+          /cancel/i.test(msg) || msg === "User cancelled photos app";
+        if (!cancelled) {
+          cameraInputRef.current?.click();
+        }
+      } finally {
+        setCapturingPhoto(false);
+      }
+      return;
+    }
+    cameraInputRef.current?.click();
+  };
+
+  const addMoreDraftPhotos = (files: FileList) => {
+    const extra = toDraftPhotoItems(Array.from(files));
+    if (extra.length === 0) return;
+    setDraftPhotos((prev) => {
+      const space = Math.max(0, 12 - prev.length);
+      if (space === 0) {
+        extra.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+        return prev;
+      }
+      const accepted = extra.slice(0, space);
+      extra.slice(space).forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      return [...prev, ...accepted];
+    });
+  };
+
+  const removeDraftPhotoAt = (idx: number) => {
+    setDraftPhotos((prev) => {
+      const target = prev[idx];
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
+
+  const closeDraftPhotos = () => {
+    setDraftPhotos((prev) => {
+      prev.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      return [];
+    });
+  };
+
+  const sendDraftPhotos = async (caption: string, viewOnce: boolean) => {
+    if ((!active && !activeGroup) || draftPhotos.length === 0 || sending) return;
+    setSending(true);
+    const activeReply = replyTo;
+    setReplyTo(null);
+    const snapshot = [...draftPhotos];
+    try {
+      let targetConvId = convId;
+      if (!targetConvId && active) {
+        targetConvId = str(await getOrCreateDirectConversation(myId, active.id));
+        if (targetConvId) setConvId(targetConvId);
+      }
+      if (!targetConvId) throw new Error("Conversa ainda a abrir.");
+
+      const recipientIds = activeGroup
+        ? activeGroup.memberIds.filter(
+            (id) => id !== myId && activeGroup.memberStatuses?.[id] !== "declined",
+          )
+        : active?.id
+          ? [active.id]
+          : [];
+
+      const uploadedItems: ChatMediaItem[] = [];
+      for (let i = 0; i < snapshot.length; i++) {
+        const { file } = snapshot[i];
+        const prepared = await preparePhotoForUpload(file);
+        const mediaId = `ph_${Date.now().toString(36)}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+        const { relayed, storagePath } = await uploadTransientMediaBlob({
+          id: mediaId,
+          myId,
+          conversationId: targetConvId,
+          recipientIds,
+          name: file.name || "Foto",
+          blob: prepared.blob,
+          contentType: prepared.contentType,
+          ext: prepared.ext,
+          kind: "photo",
+          viewOnce,
+          skipLocalCache: viewOnce,
+          fallbackDataUrl: prepared.fallbackDataUrl,
+        });
+        if (!relayed) {
+          throw new Error("Não foi possível enviar a foto.");
+        }
+        uploadedItems.push({
+          id: mediaId,
+          w: prepared.w,
+          h: prepared.h,
+          ...(storagePath ? { sp: storagePath } : {}),
+        });
+      }
+
+      const payloadObj: ChatMediaPayload = {
+        kind: uploadedItems.length > 1 ? "album" : "photo",
+        items: uploadedItems,
+        ...(caption ? { caption: caption.slice(0, 600) } : {}),
+        ...(viewOnce ? { viewOnce: true } : {}),
+      };
+      const mediaText = `${MEDIA_PREFIX}${JSON.stringify(payloadObj)}`;
+      const text = activeReply
+        ? `${REPLY_PREFIX}${JSON.stringify(activeReply)}\n${mediaText}`
+        : mediaText;
+
+      const { result, id } = await sendWithRetry(text, targetConvId);
+      if (result?.seq) {
+        const sent: LocalMsg = {
+          seq: result.seq,
+          senderId: myId,
+          text,
+          ts: Date.now(),
+          mine: true,
+          deleted: false,
+        };
+        setMsgs((prev) =>
+          prev.some((x) => x.seq === sent.seq)
+            ? prev
+            : [...prev, sent].sort((a, b) => a.ts - b.ts),
+        );
+        scrollToBottom(true);
+      }
+      closeDraftPhotos();
+      setEmojiPickerMode(null);
+      await refreshMsgs(id);
+      scrollToBottom(true);
+      void refreshAll(true);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Não foi possível enviar a foto.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const insertUnicodeInDraft = (emoji: string) => {
+    const el = inputRef.current;
+    const start = el ? (el.selectionStart ?? draft.length) : draft.length;
+    const end = el ? (el.selectionEnd ?? start) : start;
+    const next = draft.slice(0, start) + emoji + draft.slice(end);
+    setDraft(next);
+    const caret = start + emoji.length;
+    setSelection({ start: caret, end: caret });
+    requestAnimationFrame(() => {
+      const node = inputRef.current;
+      if (!node) return;
+      if (emojiPickerMode !== "composer") node.focus();
+      try {
+        node.setSelectionRange(caret, caret);
+      } catch {
+        /* ignore */
+      }
+      node.style.height = "auto";
+      node.style.height = `${Math.min(node.scrollHeight, 112)}px`;
+    });
+  };
+
+  const backspaceInDraft = () => {
+    if (!draft) return;
+    const el = inputRef.current;
+    const start = el ? (el.selectionStart ?? draft.length) : selection.start || draft.length;
+    const end = el ? (el.selectionEnd ?? start) : selection.end || start;
+    let nextPrefix = draft.slice(0, start);
+    if (start === end) {
+      if (nextPrefix.length === 0) return;
+      if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+        const segs = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(nextPrefix)];
+        segs.pop();
+        nextPrefix = segs.map((s) => s.segment).join("");
+      } else {
+        const chars = Array.from(nextPrefix);
+        chars.pop();
+        nextPrefix = chars.join("");
+      }
+    }
+    const next = nextPrefix + draft.slice(end);
+    const caret = nextPrefix.length;
+    setDraft(next);
+    setSelection({ start: caret, end: caret });
+    requestAnimationFrame(() => {
+      const node = inputRef.current;
+      if (!node) return;
+      try {
+        node.setSelectionRange(caret, caret);
+      } catch {
+        /* ignore */
+      }
+      node.style.height = "auto";
+      node.style.height = `${Math.min(node.scrollHeight, 112)}px`;
+    });
   };
 
   const handleGroupInvite = async (conv: ConversationSummary, accept: boolean) => {
@@ -1767,6 +2653,25 @@ export function MessagesPanel({
           lastAt: number;
         };
 
+    const formatConvListPreview = (rawPreview: string | undefined): string => {
+      const clean = stripReplyPrefix(rawPreview || "").trim();
+      if (!clean) return "";
+      if (clean.startsWith("SARLOC:")) return t("community.sharedLocationEmoji");
+      if (clean.startsWith("__SAR_CALL_LOG__")) return t("inboxBanner.callLog");
+      if (clean.startsWith(EMOJI_PREFIX)) return "😊 Figurinha";
+      const media = parseChatMedia(clean);
+      if (media) {
+        if (media.viewOnce) return "Foto · Visualização única";
+        if (media.kind === "album" && media.items.length > 1) {
+          return media.caption
+            ? `Álbum (${media.items.length} fotos) · ${stripMessageFormatting(media.caption)}`
+            : `Álbum (${media.items.length} fotos)`;
+        }
+        return media.caption ? `Foto · ${stripMessageFormatting(media.caption)}` : "Foto";
+      }
+      return stripMessageFormatting(clean);
+    };
+
     const allRows: RowItem[] = [
       ...activeGroupConvs.map((c) => ({
         kind: "group" as const,
@@ -1774,14 +2679,11 @@ export function MessagesPanel({
         convId: c.id,
         conv: c,
         displayName: c.title || t("communityExtra.groupFallback"),
-        preview: c.lastMessagePreview?.startsWith("SARLOC:")
-          ? t("community.sharedLocationEmoji")
-          : c.lastMessagePreview?.startsWith("__SAR_CALL_LOG__")
-            ? t("inboxBanner.callLog")
-            : stripReplyPrefix(c.lastMessagePreview || "") ||
-              (c.groupStatus === "pending"
-                ? t("communityExtra.waitingAcceptance")
-                : t("communityExtra.membersCount", { n: c.memberIds.length })),
+        preview:
+          formatConvListPreview(c.lastMessagePreview) ||
+          (c.groupStatus === "pending"
+            ? t("communityExtra.waitingAcceptance")
+            : t("communityExtra.membersCount", { n: c.memberIds.length })),
         unread: c.unread || 0,
         archived: archivedIds.has(c.id),
         pendingCreation: c.groupStatus === "pending",
@@ -1799,11 +2701,7 @@ export function MessagesPanel({
           convId: c.id,
           person,
           displayName: getDisplayName(person.id, person.name),
-          preview: c.lastMessagePreview?.startsWith("SARLOC:")
-            ? t("community.sharedLocationEmoji")
-            : c.lastMessagePreview?.startsWith("__SAR_CALL_LOG__")
-              ? t("inboxBanner.callLog")
-              : stripReplyPrefix(c.lastMessagePreview || "") || t("community.tapToChat"),
+          preview: formatConvListPreview(c.lastMessagePreview) || t("community.tapToChat"),
           unread: c.unread || 0,
           archived: archivedIds.has(c.id),
           lastAt: c.lastMessageAt ? Date.parse(c.lastMessageAt) : 0,
@@ -2157,132 +3055,313 @@ export function MessagesPanel({
     ? activeGroup.title || t("communityExtra.groupFallback")
     : getDisplayName(active!.id, active!.name);
   const activeFirstName = headerName.split(" ")[0];
+  const reactionsBySeq = aggregateReactions(msgs, myId);
+  const visibleMsgs = msgs.filter((m) => m.deleted || !parseReaction(m.text));
+  const selectedMsgs = visibleMsgs.filter((m) => selectedSeqs.has(m.seq));
+  const selectionMode = selectedMsgs.length > 0;
+  const singleSelected = selectedMsgs.length === 1 ? selectedMsgs[0] : null;
+  const singleSelectedIsRegular = Boolean(
+    singleSelected &&
+      !singleSelected.deleted &&
+      !parseCallLog(stripReplyPrefix(singleSelected.text)),
+  );
+  const copyableSelected = selectedMsgs.filter((m) => {
+    if (m.deleted) return false;
+    const b = stripReplyPrefix(m.text);
+    const media = parseChatMedia(b);
+    if (media) return Boolean(!media.viewOnce && media.caption);
+    return !parseCallLog(b) && !parseCustomEmoji(b);
+  });
+  const selectedHasCallLog = selectedMsgs.some((m) =>
+    Boolean(!m.deleted && parseCallLog(stripReplyPrefix(m.text))),
+  );
+  const canDeleteAllSelected =
+    selectedMsgs.length > 0 &&
+    !selectedHasCallLog &&
+    selectedMsgs.every((m) => m.mine && !m.deleted);
+  const pinnedSeq = convId ? pinnedMap[convId] : undefined;
+  const pinnedMsg = pinnedSeq ? visibleMsgs.find((m) => m.seq === pinnedSeq && !m.deleted) : undefined;
+  const showLiveFormatPreview = hasMessageFormatting(draft);
+
+  const handleCopySelected = async () => {
+    if (copyableSelected.length === 0) return;
+    const text = copyableSelected
+      .map((m) => {
+        const b = stripReplyPrefix(m.text);
+        if (parseLocation(b)) return t("community.sharedLocation");
+        const media = parseChatMedia(b);
+        if (media) return media.viewOnce ? "" : stripMessageFormatting(media.caption || "");
+        return stripMessageFormatting(b);
+      })
+      .filter(Boolean)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(copyableSelected.length > 1 ? "Mensagens copiadas" : "Mensagem copiada");
+    } catch {
+      toast.error("Não foi possível copiar");
+    }
+    clearSelection();
+  };
+
+  const emojiDocked = emojiPickerMode === "composer";
 
   return createPortal(
     <div
       data-no-elastic="1"
-      style={{ bottom: "calc(64px + var(--android-nav-bottom, 12px) + var(--safe-bottom, 0px))" }}
-      className="fixed inset-x-0 top-0 z-30 flex w-full flex-col overflow-hidden bg-background text-foreground"
+      style={{
+        bottom: emojiDocked
+          ? "0px"
+          : "calc(64px + var(--android-nav-bottom, 12px) + var(--safe-bottom, 0px))",
+      }}
+      className={`fixed inset-x-0 top-0 flex w-full flex-col overflow-hidden bg-background text-foreground ${
+        emojiDocked ? "z-[45]" : "z-30"
+      }`}
     >
       <header
         style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top, 24px))" }}
-        className="relative isolate z-20 flex shrink-0 items-center gap-3 px-4 pb-3"
+        className="relative isolate z-20 flex shrink-0 items-center gap-2.5 px-4 pb-3"
       >
         <div
           aria-hidden="true"
           data-glass-skip=""
           className="top-blur-veil pointer-events-none absolute -inset-x-4 top-0 -bottom-14 z-0 transform-gpu"
         />
-        <button
-          aria-label={t("community.backToChats")}
-          onClick={() => {
-            setActive(null);
-            setActiveGroup(null);
-            setConvId(null);
-          }}
-          className="pressable relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-black"
-        >
-          <ChevronDown className="size-5 rotate-90" strokeWidth={1.7} />
-        </button>
-
-        {activeGroup ? (
-          <button
-            aria-label={t("communityExtra.groupSettingsOf", { name: headerName })}
-            onClick={() => setShowGroupSettings(true)}
-            className="pressable relative z-10 flex min-w-0 flex-1 items-center gap-3 text-left"
-          >
-            <span className="flex size-[42px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08]">
-              {activeGroup.avatarUrl ? (
-                <img src={activeGroup.avatarUrl} alt="" className="h-full w-full object-cover" />
-              ) : (
-                <Users className="size-5 text-black/60" strokeWidth={1.7} />
+        <AnimatePresence mode="wait" initial={false}>
+          {selectionMode ? (
+            <motion.div
+              key="selection-bar"
+              initial={{ opacity: 0, scaleX: 0.42, scaleY: 0.9 }}
+              animate={{ opacity: 1, scaleX: 1, scaleY: 1 }}
+              exit={{ opacity: 0, scaleX: 0.42, scaleY: 0.9 }}
+              transition={{ type: "spring", stiffness: 420, damping: 30, mass: 0.72 }}
+              style={{ transformOrigin: "left center" }}
+              className="relative z-20 flex min-h-[42px] w-full items-center gap-2 overflow-hidden rounded-full bg-black px-2 py-1 text-white shadow-[0_10px_28px_rgba(0,0,0,0.18)]"
+            >
+              <motion.button
+                type="button"
+                aria-label="Cancelar seleção"
+                onClick={clearSelection}
+                initial={{ opacity: 0, x: -10, scale: 0.8 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                transition={{ duration: 0.16, delay: 0.02, ease: [0.22, 1, 0.36, 1] }}
+                className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white"
+              >
+                <X className="size-4" strokeWidth={2.2} />
+              </motion.button>
+              <div className="relative flex h-6 min-w-0 flex-1 items-center overflow-hidden pl-1">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.span
+                    key={selectedMsgs.length}
+                    initial={{ y: 14, opacity: 0, scale: 0.85 }}
+                    animate={{ y: 0, opacity: 1, scale: 1 }}
+                    exit={{ y: -14, opacity: 0, scale: 0.85 }}
+                    transition={{ type: "spring", stiffness: 480, damping: 28 }}
+                    className="inline-block text-[15px] font-bold tabular-nums"
+                  >
+                    {selectedMsgs.length}
+                  </motion.span>
+                </AnimatePresence>
+              </div>
+              {singleSelectedIsRegular && singleSelected && (
+                <motion.button
+                  type="button"
+                  aria-label="Responder mensagem"
+                  title="Responder"
+                  initial={{ opacity: 0, x: -14, scale: 0.78 }}
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  transition={{ duration: 0.18, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                  onClick={() => {
+                    const senderP =
+                      !singleSelected.mine && singleSelected.senderId
+                        ? membersMap[singleSelected.senderId]
+                        : null;
+                    const author = singleSelected.mine
+                      ? t("community.you")
+                      : getDisplayName(singleSelected.senderId, senderP?.name || headerName);
+                    setReplyTo({
+                      seq: singleSelected.seq,
+                      name: author,
+                      text: formatMessagePreview(singleSelected).slice(0, 140),
+                    });
+                    clearSelection();
+                    window.setTimeout(() => inputRef.current?.focus(), 60);
+                  }}
+                  className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+                >
+                  <Reply className="size-4" strokeWidth={2} />
+                </motion.button>
               )}
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-[17px] font-bold tracking-tight text-black">
-                {headerName}
-              </span>
-              <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-black/55">
-                <span
-                  className={`size-2 shrink-0 rounded-full ${
-                    activeGroup.groupStatus === "pending" ? "bg-amber-400" : "bg-[#aeff00]"
-                  }`}
-                />
-                {activeGroup.groupStatus === "pending"
-                  ? t("communityExtra.waitingAcceptance")
-                  : t("communityExtra.membersManage", { n: activeGroup.memberIds.length })}
-              </span>
-            </span>
-          </button>
-        ) : (
-          <button
-            aria-label={t("community.viewProfileOf", { name: headerName })}
-            onClick={() => setProfileOf(active!)}
-            className="pressable relative z-10 flex min-w-0 flex-1 items-center gap-3 text-left"
-          >
-            <Avatar person={active!} size={42} />
-            <span className="min-w-0">
-              <span className="block truncate text-[17px] font-bold tracking-tight text-black">
-                {headerName}
-              </span>
-              {(() => {
-                const canShow = showOnlineStatus && peerPresence?.visible !== false;
-                const isOnlineNow = canShow && (onlineIds.has(active!.id) || Boolean(peerPresence?.online));
-                const lastSeenLabel =
-                  canShow && !isOnlineNow && peerPresence?.lastSeenAt
-                    ? t("communityExtra.lastSeenAt", {
-                        time: new Date(peerPresence.lastSeenAt).toLocaleTimeString(locale, {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        }),
-                      })
-                    : null;
-                const statusText = !canShow
-                  ? active!.username
-                    ? `@${active!.username}`
-                    : t("communityExtra.encryptedChat")
-                  : isOnlineNow
-                    ? t("communityExtra.online")
-                    : lastSeenLabel || t("communityExtra.offline");
-                return (
-                  <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-black/55">
-                    {canShow && (
+              {copyableSelected.length > 0 && (
+                <motion.button
+                  type="button"
+                  aria-label="Copiar"
+                  title="Copiar"
+                  initial={{ opacity: 0, x: -14, scale: 0.78 }}
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  transition={{ duration: 0.18, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
+                  onClick={() => void handleCopySelected()}
+                  className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+                >
+                  <Copy className="size-4" strokeWidth={2} />
+                </motion.button>
+              )}
+              {singleSelectedIsRegular && singleSelected && (
+                <motion.button
+                  type="button"
+                  aria-label={pinnedSeq === singleSelected.seq ? "Desafixar" : "Fixar"}
+                  title={pinnedSeq === singleSelected.seq ? "Desafixar" : "Fixar"}
+                  initial={{ opacity: 0, x: -14, scale: 0.78 }}
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  transition={{ duration: 0.18, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                  onClick={() => togglePinMessage(singleSelected.seq)}
+                  className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+                >
+                  {pinnedSeq === singleSelected.seq ? (
+                    <PinOff className="size-4 text-[#aeff00]" strokeWidth={2} />
+                  ) : (
+                    <Pin className="size-4" strokeWidth={2} />
+                  )}
+                </motion.button>
+              )}
+              <motion.button
+                type="button"
+                aria-label="Apagar selecionadas"
+                title="Apagar"
+                initial={{ opacity: 0, x: -14, scale: 0.78 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                transition={{ duration: 0.18, delay: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                onClick={() => {
+                  setEmojiPickerMode(null);
+                  setDeleteConfirmOpen(true);
+                }}
+                className="pressable flex size-9 shrink-0 items-center justify-center rounded-full bg-red-500/90 text-white"
+              >
+                <Trash2 className="size-4" strokeWidth={2} />
+              </motion.button>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="chat-header"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.14 }}
+              className="relative z-10 flex w-full items-center gap-2.5"
+            >
+              <button
+                aria-label={t("community.backToChats")}
+                onClick={() => {
+                  setActive(null);
+                  setActiveGroup(null);
+                  setConvId(null);
+                }}
+                className="pressable relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-black"
+              >
+                <ChevronDown className="size-5 rotate-90" strokeWidth={1.7} />
+              </button>
+
+              {activeGroup ? (
+                <button
+                  aria-label={t("communityExtra.groupSettingsOf", { name: headerName })}
+                  onClick={() => setShowGroupSettings(true)}
+                  className="pressable relative z-10 flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <span className="flex size-[42px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.08]">
+                    {activeGroup.avatarUrl ? (
+                      <img src={activeGroup.avatarUrl} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <Users className="size-5 text-black/60" strokeWidth={1.7} />
+                    )}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[17px] font-bold tracking-tight text-black">
+                      {headerName}
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-black/55">
                       <span
                         className={`size-2 shrink-0 rounded-full ${
-                          isOnlineNow ? "bg-[#aeff00]" : "bg-black/25"
+                          activeGroup.groupStatus === "pending" ? "bg-amber-400" : "bg-[#aeff00]"
                         }`}
                       />
-                    )}
-                    <span className={isOnlineNow ? "font-semibold text-[#aeff00]" : ""}>
-                      {statusText}
+                      {activeGroup.groupStatus === "pending"
+                        ? t("communityExtra.waitingAcceptance")
+                        : t("communityExtra.membersManage", { n: activeGroup.memberIds.length })}
                     </span>
                   </span>
-                );
-              })()}
-            </span>
-          </button>
-        )}
+                </button>
+              ) : (
+                <button
+                  aria-label={t("community.viewProfileOf", { name: headerName })}
+                  onClick={() => setProfileOf(active!)}
+                  className="pressable relative z-10 flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <Avatar person={active!} size={42} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[17px] font-bold tracking-tight text-black">
+                      {headerName}
+                    </span>
+                    {(() => {
+                      const canShow = showOnlineStatus && peerPresence?.visible !== false;
+                      const isOnlineNow = canShow && (onlineIds.has(active!.id) || Boolean(peerPresence?.online));
+                      const lastSeenLabel =
+                        canShow && !isOnlineNow && peerPresence?.lastSeenAt
+                          ? t("communityExtra.lastSeenAt", {
+                              time: new Date(peerPresence.lastSeenAt).toLocaleTimeString(locale, {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              }),
+                            })
+                          : null;
+                      const statusText = !canShow
+                        ? active!.username
+                          ? `@${active!.username}`
+                          : t("communityExtra.encryptedChat")
+                        : isOnlineNow
+                          ? t("communityExtra.online")
+                          : lastSeenLabel || t("communityExtra.offline");
+                      return (
+                        <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-black/55">
+                          {canShow && (
+                            <span
+                              className={`size-2 shrink-0 rounded-full ${
+                                isOnlineNow ? "bg-[#aeff00]" : "bg-black/25"
+                              }`}
+                            />
+                          )}
+                          <span className={isOnlineNow ? "font-semibold text-[#aeff00]" : ""}>
+                            {statusText}
+                          </span>
+                        </span>
+                      );
+                    })()}
+                  </span>
+                </button>
+              )}
 
-        {activeGroup ? (
-          <button
-            type="button"
-            aria-label={t("communityExtra.groupSettings")}
-            onClick={() => setShowGroupSettings(true)}
-            className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black/[0.06] text-black"
-          >
-            <MoreHorizontal className="size-5" strokeWidth={1.7} />
-          </button>
-        ) : (
-          <button
-            type="button"
-            aria-label={t("community.callTo", { name: headerName })}
-            title={t("community.callTo", { name: headerName })}
-            onClick={() => onCall(active!, false)}
-            className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#aeff00]"
-          >
-            <Phone className="size-5" strokeWidth={1.6} />
-          </button>
-        )}
+              {activeGroup ? (
+                <button
+                  type="button"
+                  aria-label={t("communityExtra.groupSettings")}
+                  onClick={() => setShowGroupSettings(true)}
+                  className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black/[0.06] text-black"
+                >
+                  <MoreHorizontal className="size-5" strokeWidth={1.7} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={t("community.callTo", { name: headerName })}
+                  title={t("community.callTo", { name: headerName })}
+                  onClick={() => onCall(active!, false)}
+                  className="pressable relative z-20 flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#aeff00]"
+                >
+                  <Phone className="size-5" strokeWidth={1.6} />
+                </button>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
       {error ? (
@@ -2302,19 +3381,56 @@ export function MessagesPanel({
               {t("communityExtra.pendingGroupBanner")}
             </div>
           )}
+          <AnimatePresence initial={false}>
+            {pinnedMsg && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.16 }}
+                className="relative z-10 mx-3.5 mb-1.5 flex items-center gap-2.5 rounded-2xl bg-white/95 px-3 py-2 shadow-[0_4px_16px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06]"
+              >
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-black text-[#aeff00]">
+                  <Pin className="size-3.5" strokeWidth={2.2} />
+                </span>
+                <button
+                  type="button"
+                  onClick={() => jumpToMessage(pinnedMsg.seq)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#2f4a00]">
+                    Mensagem fixada
+                  </span>
+                  <span className="block truncate text-[12.5px] font-medium text-black/80">
+                    {formatMessagePreview(pinnedMsg)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Desafixar mensagem"
+                  onClick={() => togglePinMessage(pinnedMsg.seq)}
+                  className="pressable flex size-6 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-black/60"
+                >
+                  <X className="size-3.5" strokeWidth={2.2} />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div
-            className={`min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pt-1 transition-[padding] duration-200 ${
-              replyTo ? "pb-40" : "pb-24"
-            }`}
+            ref={messagesScrollRef}
+            onClick={() => {
+              if (emojiPickerMode === "composer") setEmojiPickerMode(null);
+            }}
+            className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pt-2 pb-4"
           >
-            {msgs.length === 0 && (
+            {visibleMsgs.length === 0 && (
               <p className="py-10 text-center text-sm text-black/50">
                 {isGroupChat
                   ? t("communityExtra.noMessagesGroup")
                   : t("community.noMessagesYet", { name: activeFirstName })}
               </p>
             )}
-            {msgs.map((m) => {
+            {visibleMsgs.map((m) => {
               const log = !m.deleted ? parseCallLog(m.text) : null;
               if (log && active) {
                 const mine = log.callerId === myId;
@@ -2333,7 +3449,22 @@ export function MessagesPanel({
                       ? t("community.callDeclined")
                       : t("community.callMissed");
                 return (
-                  <div key={m.seq} className="flex justify-center">
+                  <SwipeableMessageRow
+                    key={m.seq}
+                    mine={false}
+                    centered
+                    disabled
+                    allowSelect
+                    selected={selectedSeqs.has(m.seq)}
+                    selectionMode={selectionMode}
+                    onReply={() => {}}
+                    onTap={() => {
+                      if (selectionMode) toggleSelectMsg(m.seq);
+                    }}
+                    onLongPressMenu={(rect) => {
+                      if (!selectionMode) toggleSelectMsg(m.seq, rect);
+                    }}
+                  >
                     <div className="flex items-center gap-3 rounded-[22px] bg-black/[0.05] px-4 py-3">
                       <span
                         className={`flex size-10 shrink-0 items-center justify-center rounded-full ${
@@ -2364,8 +3495,16 @@ export function MessagesPanel({
                       </span>
                       <button
                         type="button"
+                        data-msg-action="1"
                         aria-label={t("community.callAgain")}
-                        onClick={() => onCall(active, false)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (selectionMode) {
+                            toggleSelectMsg(m.seq);
+                            return;
+                          }
+                          onCall(active, false);
+                        }}
                         className="pressable flex size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-black text-[#aeff00]"
                       >
                         {log.video ? (
@@ -2375,7 +3514,7 @@ export function MessagesPanel({
                         )}
                       </button>
                     </div>
-                  </div>
+                  </SwipeableMessageRow>
                 );
               }
               const senderPerson = !m.mine && m.senderId ? membersMap[m.senderId] : null;
@@ -2384,7 +3523,18 @@ export function MessagesPanel({
                   ? getDisplayName(m.senderId, senderPerson?.name || t("communityExtra.memberFallback"))
                   : null;
               const parsed = parseReply(m.text);
+              const customEmojiMsg = !m.deleted ? parseCustomEmoji(parsed.body) : null;
+              const mediaMsg = !m.deleted ? parseChatMedia(parsed.body) : null;
+              const locMsg = !m.deleted ? parseLocation(parsed.body) : null;
               const hasQuote = Boolean(parsed.quote && !m.deleted);
+              const isSelected = selectedSeqs.has(m.seq);
+              const isSingleSelectedHere =
+                isSelected &&
+                selectedMsgs.length === 1 &&
+                !m.deleted &&
+                emojiPickerMode !== "react" &&
+                !deleteConfirmOpen;
+              const msgReactions = reactionsBySeq.get(m.seq) ?? [];
               const peerMaxRead = showReadReceipts
                 ? Math.max(0, ...Object.values(readStates))
                 : 0;
@@ -2399,8 +3549,36 @@ export function MessagesPanel({
                   key={m.seq}
                   mine={m.mine}
                   disabled={m.deleted}
-                  onTap={() => setMenuFor(m)}
-                  onLongPressMenu={() => setMenuFor(m)}
+                  allowSelect
+                  selected={isSelected}
+                  selectionMode={selectionMode}
+                  highlighted={highlightedSeq === m.seq}
+                  rowRef={(el) => {
+                    if (el) msgNodeRefs.current.set(m.seq, el);
+                    else msgNodeRefs.current.delete(m.seq);
+                  }}
+                  onTap={() => {
+                    if (selectionMode || m.deleted) {
+                      toggleSelectMsg(m.seq);
+                      return;
+                    }
+                    if (customEmojiMsg) {
+                      setInspectingSticker({
+                        payload: customEmojiMsg,
+                        mine: m.mine,
+                        senderName: m.mine ? t("community.you") : senderLabel || headerName,
+                      });
+                    }
+                  }}
+                  onLongPressMenu={(rect) => {
+                    if (rect) setReactPlaceBelow(rect.top < 150);
+                    setEmojiPickerMode(null);
+                    setSelectedSeqs((prev) => {
+                      const next = new Set(prev);
+                      next.add(m.seq);
+                      return next;
+                    });
+                  }}
                   onReply={() => {
                     const author = m.mine
                       ? t("community.you")
@@ -2408,18 +3586,48 @@ export function MessagesPanel({
                     setReplyTo({
                       seq: m.seq,
                       name: author,
-                      text: stripReplyPrefix(m.text).slice(0, 140),
+                      text: formatMessagePreview(m).slice(0, 140),
                     });
                     window.setTimeout(() => inputRef.current?.focus(), 60);
                   }}
+                  overlay={
+                    isSingleSelectedHere ? (
+                      <MessageReactionBar
+                        key={`react-bar-${m.seq}`}
+                        mine={m.mine}
+                        placeBelow={reactPlaceBelow}
+                        onReact={(emoji) => void sendReaction(m.seq, emoji)}
+                        onOpenMore={() => setEmojiPickerMode("react")}
+                      />
+                    ) : null
+                  }
+                  footer={
+                    <MessageReactionsRow
+                      reactions={msgReactions}
+                      mine={m.mine}
+                      onInspect={(initialKey) =>
+                        setReactionDetailsFor({ seq: m.seq, initialKey })
+                      }
+                    />
+                  }
                 >
                   <div
-                    className={`rounded-[22px] text-left text-[15px] leading-snug ${
-                      hasQuote ? "p-[6px]" : "px-4 py-2.5"
+                    className={`text-left text-[15px] leading-snug ${
+                      customEmojiMsg && !hasQuote
+                        ? "rounded-none bg-transparent p-0 border-0 ring-0 shadow-none"
+                        : locMsg && !hasQuote
+                          ? "w-[236px] overflow-hidden rounded-[22px] p-[6px]"
+                          : mediaMsg && !mediaMsg.viewOnce && !hasQuote
+                            ? "overflow-hidden rounded-[22px] p-[6px]"
+                            : hasQuote
+                              ? "rounded-[22px] p-[6px]"
+                              : "rounded-[22px] px-4 py-2.5"
                     } ${
-                      m.mine
-                        ? "rounded-br-[6px] bg-black text-white"
-                        : "rounded-bl-[6px] bg-black/[0.06] text-black"
+                      customEmojiMsg && !hasQuote
+                        ? ""
+                        : m.mine
+                          ? "rounded-br-[6px] bg-black text-white"
+                          : "rounded-bl-[6px] bg-black/[0.06] text-black"
                     } ${m.deleted ? "italic opacity-60" : ""}`}
                   >
                     {senderLabel && (
@@ -2453,40 +3661,132 @@ export function MessagesPanel({
                           >
                             {parsed.quote.name}
                           </span>
-                          <span className="block truncate">{parsed.quote.text}</span>
+                          <span className="block truncate">{stripMessageFormatting(parsed.quote.text)}</span>
                         </span>
                       </div>
                     )}
-                    <div className={hasQuote ? "px-2.5 pb-1.5 pt-0.5" : undefined}>
+                    <div className={hasQuote || locMsg || (mediaMsg && !mediaMsg.viewOnce) ? "px-1 pb-1 pt-0.5" : undefined}>
                       {m.deleted ? (
                         t("community.messageDeleted")
-                      ) : parseLocation(parsed.body) ? (
-                        <span className="block">
-                          <span className="flex items-center gap-1.5 font-bold">
-                            <MapPin className="size-4 shrink-0" strokeWidth={1.8} /> {t("community.sharedLocation")}
-                          </span>
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenLocation?.(parseLocation(parsed.body)!, headerName);
-                            }}
-                            className={`mt-1 inline-block font-semibold underline ${
-                              m.mine ? "text-[#aeff00]" : "text-[#2f4a00]"
+                      ) : customEmojiMsg ? (
+                        <StickerMedia
+                          id={customEmojiMsg.id}
+                          src={customEmojiMsg.src}
+                          sp={customEmojiMsg.sp}
+                          name={customEmojiMsg.name}
+                          conversationId={convId ?? undefined}
+                          isGroup={isGroupChat}
+                          className="size-20 rounded-none object-contain"
+                        />
+                      ) : mediaMsg ? (
+                        <ChatMediaBubble
+                          payload={mediaMsg}
+                          mine={m.mine}
+                          openedViewOnce={openedViewOnceSeqs.has(m.seq)}
+                          conversationId={convId ?? undefined}
+                          isGroup={isGroupChat}
+                          onOpenViewer={(initialIndex) =>
+                            setActiveMediaViewer({
+                              seq: m.seq,
+                              payload: mediaMsg,
+                              senderLabel: m.mine ? t("community.you") : senderLabel || headerName,
+                              ts: m.ts,
+                              initialIndex,
+                            })
+                          }
+                        />
+                      ) : locMsg ? (
+                        <div className="space-y-2">
+                          <div
+                            className={`relative h-[108px] w-full overflow-hidden rounded-[16px] ${
+                              m.mine ? "bg-[#1a2210]" : "bg-[#eaf1d8]"
                             }`}
                           >
-                            {t("community.openInMapRoute")}
-                          </span>
-                        </span>
+                            <svg
+                              aria-hidden="true"
+                              viewBox="0 0 240 120"
+                              className="h-full w-full"
+                              preserveAspectRatio="xMidYMid slice"
+                            >
+                              <path
+                                d="M0 32 H240 M0 74 H240 M54 0 V120 M122 0 V120 M192 0 V120"
+                                stroke={m.mine ? "rgba(174,255,0,0.16)" : "rgba(47,74,0,0.12)"}
+                                strokeWidth="3"
+                                fill="none"
+                              />
+                              <path
+                                d="M-8 106 L86 58 L156 76 L248 18"
+                                stroke={m.mine ? "rgba(174,255,0,0.42)" : "rgba(47,74,0,0.28)"}
+                                strokeWidth="5"
+                                strokeLinecap="round"
+                                fill="none"
+                              />
+                            </svg>
+                            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                              <span className="flex size-12 items-center justify-center rounded-full bg-[#aeff00]/25">
+                                <span className="flex size-8 items-center justify-center rounded-full bg-black text-[#aeff00] shadow-[0_6px_16px_rgba(0,0,0,0.35)] ring-2 ring-[#aeff00]">
+                                  <MapPin className="size-4" strokeWidth={2.3} />
+                                </span>
+                              </span>
+                            </div>
+                            <span
+                              className={`absolute bottom-2 left-2 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold backdrop-blur-sm ${
+                                m.mine
+                                  ? "bg-black/75 text-[#aeff00]"
+                                  : "bg-white/90 text-[#2f4a00]"
+                              }`}
+                            >
+                              {locMsg.lat.toFixed(4)}, {locMsg.lng.toFixed(4)}
+                            </span>
+                          </div>
+                          <div className="px-1.5">
+                            <p className="text-[14px] font-bold leading-tight">
+                              {t("community.sharedLocation")}
+                            </p>
+                            <p
+                              className={`mt-0.5 text-[11.5px] ${
+                                m.mine ? "text-white/60" : "text-black/55"
+                              }`}
+                            >
+                              {m.mine
+                                ? "Toca abaixo para ver no mapa"
+                                : `Enviada por ${senderLabel || headerName}`}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            data-msg-action="1"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenLocation?.(locMsg, m.mine ? t("community.you") : senderLabel || headerName);
+                            }}
+                            className={`pressable flex w-full items-center justify-center gap-2 rounded-[14px] px-3 py-2.5 text-[13px] font-bold transition-transform ${
+                              m.mine
+                                ? "bg-[#aeff00] text-[#0e1600]"
+                                : "bg-black text-[#aeff00]"
+                            }`}
+                          >
+                            <Navigation className="size-3.5" strokeWidth={2.4} />
+                            Abrir no mapa
+                          </button>
+                        </div>
                       ) : (
-                        parsed.body
+                        <FormattedMessageText text={parsed.body} mine={m.mine} />
                       )}
                       <span
                         className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${
-                          m.mine ? "text-white/55" : "text-black/40"
+                          customEmojiMsg && !hasQuote
+                            ? "rounded-full bg-black/65 px-2 py-0.5 text-white"
+                            : locMsg || (mediaMsg && !mediaMsg.viewOnce)
+                              ? `px-1.5 pt-0.5 ${m.mine ? "text-white/55" : "text-black/45"}`
+                              : m.mine
+                                ? "text-white/55"
+                                : "text-black/40"
                         }`}
                       >
+                        {pinnedSeq === m.seq && !m.deleted && (
+                          <Pin className="size-3 shrink-0 opacity-80" strokeWidth={2.2} />
+                        )}
                         <span>
                           {new Date(m.ts).toLocaleTimeString(locale, {
                             hour: "2-digit",
@@ -2522,84 +3822,237 @@ export function MessagesPanel({
             })}
             <div ref={bottomRef} />
           </div>
-          <div
-            aria-hidden="true"
-            data-glass-skip=""
-            className="bottom-blur-veil pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-[112px] transform-gpu"
-          />
-          <div
-            style={{ paddingBottom: "0.35rem" }}
-            className="absolute inset-x-0 bottom-0 z-10 flex w-full items-end gap-2 px-4 pt-2"
-          >
-            <button
-              aria-label={t("community.shareMyLocation")}
-              title={t("community.shareMyLocation")}
-              onClick={() => void shareLocation()}
-              disabled={sending}
-              className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-white/85 text-black ring-1 ring-black/[0.06] disabled:opacity-40"
-            >
-              <MapPin className="size-5" strokeWidth={1.7} />
-            </button>
+          <div className="relative z-10 flex w-full shrink-0 flex-col bg-background">
             <div
-              className={`min-w-0 flex-1 bg-white/95 ring-1 ring-black/[0.08] transition-[border-radius,padding] duration-200 ${
-                replyTo
-                  ? "rounded-[24px] p-[6px] shadow-[0_10px_30px_rgba(0,0,0,0.08)]"
-                  : "rounded-full px-4 py-3"
-              }`}
-            >
-              <AnimatePresence initial={false}>
-                {replyTo && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0, marginBottom: 0 }}
-                    animate={{ opacity: 1, height: "auto", marginBottom: 6 }}
-                    exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                    className="overflow-hidden"
-                  >
-                    <div className="flex items-stretch gap-2.5 rounded-[17px] bg-black/[0.05] px-3 py-2">
-                      <span
-                        aria-hidden="true"
-                        className="w-[3px] shrink-0 rounded-full bg-[#2f4a00]"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[12px] font-bold text-[#2f4a00]">
-                          {replyTo.name}
-                        </span>
-                        <span className="block truncate text-[12px] text-black/65">
-                          {replyTo.text}
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={t("community.cancel")}
-                        onClick={() => setReplyTo(null)}
-                        className="pressable flex size-6 shrink-0 self-center items-center justify-center rounded-full bg-black/[0.08] text-black/75"
-                      >
-                        <X className="size-3.5" strokeWidth={2.2} />
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-              <label className={`flex w-full items-center ${replyTo ? "px-3 py-1.5" : ""}`}>
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-background to-transparent"
+            />
+            <div className="px-4 pt-1 pb-2">
+              <ComposerFormatBar
+                hasSelection={hasSelection}
+                onApply={(formatId: MessageFormatId) => {
+                  const el = inputRef.current;
+                  const start = el ? (el.selectionStart ?? selection.start) : selection.start;
+                  const end = el ? (el.selectionEnd ?? selection.end) : selection.end;
+                  const next = applyMessageFormat(draft, start, end, formatId);
+                  setDraft(next.value);
+                  setSelection({ start: next.nextStart, end: next.nextEnd });
+                  requestAnimationFrame(() => {
+                    const node = inputRef.current;
+                    if (!node) return;
+                    node.focus();
+                    try {
+                      node.setSelectionRange(next.nextStart, next.nextEnd);
+                    } catch {
+                      /* ignore */
+                    }
+                    node.style.height = "auto";
+                    node.style.height = `${Math.min(node.scrollHeight, 112)}px`;
+                  });
+                }}
+              />
+              <div className="flex w-full items-end gap-2">
                 <input
-                  ref={inputRef}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && void send()}
-                  placeholder={t("community.msgPlaceholder")}
-                  className="min-w-0 flex-1 bg-transparent text-black outline-none placeholder:text-black/40"
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) {
+                      setEmojiPickerMode(null);
+                      openDraftPhotos([file]);
+                    }
+                  }}
                 />
-              </label>
+                <button
+                  type="button"
+                  aria-label="Tirar foto"
+                  title="Tirar foto"
+                  onClick={() => void handleTakeChatPhoto()}
+                  disabled={sending || capturingPhoto}
+                  className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-white/85 text-black ring-1 ring-black/[0.06] disabled:opacity-40"
+                >
+                  {capturingPhoto ? (
+                    <Loader2 className="size-5 animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <Camera className="size-5" strokeWidth={1.7} />
+                  )}
+                </button>
+                <div
+                  className={`min-w-0 flex-1 bg-white/95 ring-1 ring-black/[0.08] transition-[border-radius,padding] duration-200 ${
+                    replyTo || showLiveFormatPreview
+                      ? "rounded-[24px] p-[6px] shadow-[0_10px_30px_rgba(0,0,0,0.08)]"
+                      : "rounded-[24px] px-4 py-2.5"
+                  }`}
+                >
+                  <AnimatePresence initial={false}>
+                    {replyTo && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+                        animate={{ opacity: 1, height: "auto", marginBottom: 6 }}
+                        exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                        className="overflow-hidden"
+                      >
+                        <div className="flex items-stretch gap-2.5 rounded-[17px] bg-black/[0.05] px-3 py-2">
+                          <span
+                            aria-hidden="true"
+                            className="w-[3px] shrink-0 rounded-full bg-[#2f4a00]"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[12px] font-bold text-[#2f4a00]">
+                              {replyTo.name}
+                            </span>
+                            <span className="block truncate text-[12px] text-black/65">
+                              {stripMessageFormatting(replyTo.text)}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={t("community.cancel")}
+                            onClick={() => setReplyTo(null)}
+                            className="pressable flex size-6 shrink-0 self-center items-center justify-center rounded-full bg-black/[0.08] text-black/75"
+                          >
+                            <X className="size-3.5" strokeWidth={2.2} />
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                  <AnimatePresence initial={false}>
+                    {showLiveFormatPreview && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+                        animate={{ opacity: 1, height: "auto", marginBottom: 6 }}
+                        exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+                        transition={{ duration: 0.14 }}
+                        className="overflow-hidden"
+                      >
+                        <div className="max-h-24 overflow-y-auto rounded-[16px] bg-black/[0.04] px-3 py-1.5 text-[14px] leading-snug text-black">
+                          <FormattedMessageText text={draft} mine={false} />
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                  <div className={`flex w-full items-end gap-2 ${replyTo || showLiveFormatPreview ? "px-3 py-1.5" : ""}`}>
+                    <textarea
+                      ref={inputRef}
+                      rows={1}
+                      enterKeyHint="enter"
+                      value={draft}
+                      onFocus={() => {
+                        if (emojiPickerMode === "composer") setEmojiPickerMode(null);
+                      }}
+                      onPointerDown={() => {
+                        if (emojiPickerMode === "composer") setEmojiPickerMode(null);
+                      }}
+                      onChange={(e) => {
+                        setDraft(e.target.value);
+                        e.target.style.height = "auto";
+                        e.target.style.height = `${Math.min(e.target.scrollHeight, 112)}px`;
+                        setSelection({
+                          start: e.target.selectionStart ?? 0,
+                          end: e.target.selectionEnd ?? 0,
+                        });
+                      }}
+                      onSelect={(e) => {
+                        const el = e.currentTarget;
+                        setSelection({
+                          start: el.selectionStart ?? 0,
+                          end: el.selectionEnd ?? 0,
+                        });
+                      }}
+                      onMouseUp={(e) => {
+                        const el = e.currentTarget;
+                        setSelection({
+                          start: el.selectionStart ?? 0,
+                          end: el.selectionEnd ?? 0,
+                        });
+                      }}
+                      onKeyUp={(e) => {
+                        const el = e.currentTarget;
+                        setSelection({
+                          start: el.selectionStart ?? 0,
+                          end: el.selectionEnd ?? 0,
+                        });
+                      }}
+                      onTouchEnd={(e) => {
+                        const el = e.currentTarget;
+                        window.setTimeout(() => {
+                          setSelection({
+                            start: el.selectionStart ?? 0,
+                            end: el.selectionEnd ?? 0,
+                          });
+                        }, 40);
+                      }}
+                      placeholder={t("community.msgPlaceholder")}
+                      className="max-h-28 min-w-0 flex-1 resize-none bg-transparent py-0.5 text-[15px] leading-snug text-black outline-none placeholder:text-black/40"
+                    />
+                    <button
+                      type="button"
+                      aria-label={emojiPickerMode === "composer" ? "Voltar ao teclado" : "Mais funções"}
+                      title={emojiPickerMode === "composer" ? "Voltar ao teclado" : "Mais funções"}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        if (emojiPickerMode === "composer") {
+                          setEmojiPickerMode(null);
+                          requestAnimationFrame(() => inputRef.current?.focus());
+                        } else {
+                          inputRef.current?.blur();
+                          setEmojiPickerMode("composer");
+                          scrollToBottom(true);
+                        }
+                      }}
+                      className={`pressable mb-0.5 flex size-7 shrink-0 items-center justify-center rounded-full transition-colors ${
+                        emojiPickerMode === "composer"
+                          ? "bg-black text-[#aeff00]"
+                          : "text-black/45 hover:bg-black/[0.06] hover:text-black"
+                      }`}
+                    >
+                      {emojiPickerMode === "composer" ? (
+                        <Keyboard className="size-4.5" strokeWidth={2} />
+                      ) : (
+                        <LayoutGrid className="size-4.5" strokeWidth={2} />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <button
+                  aria-label={t("community.send")}
+                  onClick={() => void send()}
+                  disabled={!draft.trim()}
+                  className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-black text-[#aeff00] disabled:opacity-40"
+                >
+                  <Send className="size-5" strokeWidth={1.7} />
+                </button>
+              </div>
             </div>
-            <button
-              aria-label={t("community.send")}
-              onClick={() => void send()}
-              disabled={!draft.trim()}
-              className="pressable flex size-12 shrink-0 items-center justify-center rounded-full bg-black text-[#aeff00] disabled:opacity-40"
-            >
-              <Send className="size-5" strokeWidth={1.7} />
-            </button>
+            <AnimatePresence initial={false}>
+              {emojiPickerMode === "composer" && (
+                <BottomEmojiKeyboard
+                  customEmojis={customEmojis}
+                  sendingStickerId={sendingStickerId}
+                  onPickUnicode={insertUnicodeInDraft}
+                  onBackspace={backspaceInDraft}
+                  onSendSticker={(item) => void sendCustomEmoji(item)}
+                  onAddFromGallery={handleAddGalleryEmoji}
+                  onOpenPhotoPreview={openDraftPhotos}
+                  onDeleteCustom={(id) => setCustomEmojis(removeCustomEmoji(id))}
+                  onShareLocation={() => {
+                    setEmojiPickerMode(null);
+                    setLocationConfirmOpen(true);
+                  }}
+                  onSwitchToKeyboard={() => {
+                    setEmojiPickerMode(null);
+                    requestAnimationFrame(() => inputRef.current?.focus());
+                  }}
+                />
+              )}
+            </AnimatePresence>
           </div>
         </div>
       )}
@@ -2663,35 +4116,243 @@ export function MessagesPanel({
       </AnimatePresence>
 
       <AnimatePresence>
-        {menuFor && (
-          <Sheet onClose={() => setMenuFor(null)}>
-            <p className="font-bold text-black">{t("community.deleteMsgTitle")}</p>
-            <p className="mt-1 truncate text-sm text-black/55">
-              “{parseLocation(menuFor.text) ? t("community.sharedLocation") : menuFor.text}”
-            </p>
-            <div className="mt-4 space-y-2">
-              <button
-                onClick={() => void remove(menuFor, false)}
-                className="pressable flex w-full items-center gap-2.5 rounded-2xl bg-black/[0.05] px-4 py-3 font-semibold text-black"
-              >
-                <Trash2 className="size-5" strokeWidth={1.6} /> {t("community.deleteForMe")}
-              </button>
-              {menuFor.mine && (
+        {emojiPickerMode === "react" && singleSelected && !singleSelected.deleted && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setEmojiPickerMode(null)}
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/30 px-4"
+          >
+              <InlineEmojiPicker
+                mode="react"
+                customEmojis={customEmojis}
+                onPickUnicode={(emoji) => void sendReaction(singleSelected.seq, emoji)}
+                onPickCustom={(item) =>
+                  void sendReaction(singleSelected.seq, item.name, {
+                    id: item.id,
+                    name: item.name,
+                    src: item.src,
+                  })
+                }
+                onAddFromGallery={handleAddGalleryEmoji}
+                onDeleteCustom={(id) => setCustomEmojis(removeCustomEmoji(id))}
+                onClose={() => setEmojiPickerMode(null)}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+      <AnimatePresence>
+        {reactionDetailsFor && (() => {
+          const list = reactionsBySeq.get(reactionDetailsFor.seq) ?? [];
+          if (list.length === 0) return null;
+          return (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              onClick={() => setReactionDetailsFor(null)}
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-black/35 px-4"
+            >
+              <ReactionDetailsCard
+                reactions={list}
+                initialKey={reactionDetailsFor.initialKey}
+                resolveSender={(sid) => {
+                  if (sid === myId) {
+                    return { id: sid, name: t("community.you"), isMe: true };
+                  }
+                  const p =
+                    membersMap[sid] ??
+                    allFriends.find((f) => f.id === sid) ??
+                    peerProfiles[sid] ??
+                    (active?.id === sid ? active : null);
+                  return {
+                    id: sid,
+                    name: getDisplayName(sid, p?.name || t("communityExtra.memberFallback")),
+                    avatarUrl: p?.avatarUrl ?? null,
+                    isMe: false,
+                  };
+                }}
+                onRemoveMine={(r: AggregatedReaction) => {
+                  setReactionDetailsFor(null);
+                  void sendReaction(
+                    reactionDetailsFor.seq,
+                    r.emoji,
+                    r.src || r.customId
+                      ? { id: r.customId, name: r.name || r.emoji, src: r.src }
+                      : undefined,
+                  );
+                }}
+                onClose={() => setReactionDetailsFor(null)}
+              />
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {deleteConfirmOpen && selectedMsgs.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setDeleteConfirmOpen(false)}
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/35 px-5"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.94 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[340px] rounded-[26px] bg-white p-5 shadow-[0_24px_60px_rgba(0,0,0,0.26)]"
+            >
+              <p className="text-[16px] font-bold text-black">
+                {selectedMsgs.length > 1
+                  ? `Apagar ${selectedMsgs.length} mensagens?`
+                  : t("community.deleteMsgTitle")}
+              </p>
+              <p className="mt-1 truncate text-sm text-black/55">
+                {selectedMsgs.length > 1
+                  ? `${selectedMsgs.length} mensagens selecionadas`
+                  : `“${formatMessagePreview(selectedMsgs[0])}”`}
+              </p>
+              <div className="mt-4 space-y-2">
                 <button
-                  onClick={() => void remove(menuFor, true)}
-                  className="pressable flex w-full items-center gap-2.5 rounded-2xl bg-red-50 px-4 py-3 font-semibold text-red-600"
+                  type="button"
+                  onClick={() => void removeSelected(selectedMsgs, false)}
+                  className="pressable flex w-full items-center justify-center gap-2 rounded-2xl bg-black/[0.06] px-4 py-3 text-[14px] font-semibold text-black"
                 >
-                  <Trash2 className="size-5" strokeWidth={1.6} /> {t("community.deleteForAll")}
+                  <Trash2 className="size-4" strokeWidth={1.9} /> {t("community.deleteForMe")}
                 </button>
-              )}
-              <button
-                onClick={() => setMenuFor(null)}
-                className="pressable w-full rounded-2xl py-3 font-semibold text-black/60"
-              >
-                {t("community.cancel")}
-              </button>
-            </div>
-          </Sheet>
+                {canDeleteAllSelected && (
+                  <button
+                    type="button"
+                    onClick={() => void removeSelected(selectedMsgs, true)}
+                    className="pressable flex w-full items-center justify-center gap-2 rounded-2xl bg-red-50 px-4 py-3 text-[14px] font-semibold text-red-600"
+                  >
+                    <Trash2 className="size-4" strokeWidth={1.9} /> {t("community.deleteForAll")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmOpen(false)}
+                  className="pressable w-full rounded-2xl py-2.5 text-[14px] font-semibold text-black/55"
+                >
+                  {t("community.cancel")}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {locationConfirmOpen && (active || activeGroup) && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setLocationConfirmOpen(false)}
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/35 px-5"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.94 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[340px] rounded-[26px] bg-white p-5 shadow-[0_24px_60px_rgba(0,0,0,0.26)]"
+            >
+              <div className="mb-3 flex size-11 items-center justify-center rounded-2xl bg-black text-[#aeff00]">
+                <MapPin className="size-5" strokeWidth={2} />
+              </div>
+              <p className="text-[16px] font-bold text-black">
+                Partilhar localização?
+              </p>
+              <p className="mt-1.5 text-[13.5px] leading-snug text-black/60">
+                {active
+                  ? `Será que queres mesmo enviar a tua localização para ${getDisplayName(active.id, active.name)}?`
+                  : `Será que queres mesmo partilhar a tua localização no grupo ${activeGroup?.title || "desta conversa"}?`}
+              </p>
+              <div className="mt-4 space-y-2">
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => {
+                    setLocationConfirmOpen(false);
+                    void shareLocation();
+                  }}
+                  className="pressable flex w-full items-center justify-center gap-2 rounded-2xl bg-black px-4 py-3 text-[14px] font-bold text-[#aeff00] disabled:opacity-50"
+                >
+                  <MapPin className="size-4" strokeWidth={2} />
+                  Sim, enviar localização
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLocationConfirmOpen(false)}
+                  className="pressable w-full rounded-2xl bg-black/[0.06] py-2.5 text-[14px] font-semibold text-black/75"
+                >
+                  {t("community.cancel")}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {draftPhotos.length > 0 && (
+          <PhotoSendPreviewModal
+            photos={draftPhotos}
+            sending={sending}
+            onAddMore={addMoreDraftPhotos}
+            onRemoveAt={removeDraftPhotoAt}
+            onSend={sendDraftPhotos}
+            onClose={closeDraftPhotos}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {activeMediaViewer && (
+          <FullscreenMediaViewer
+            payload={activeMediaViewer.payload}
+            senderLabel={activeMediaViewer.senderLabel}
+            ts={activeMediaViewer.ts}
+            initialIndex={activeMediaViewer.initialIndex}
+            conversationId={convId ?? undefined}
+            isGroup={isGroupChat}
+            onClose={() => setActiveMediaViewer(null)}
+            onViewOnceClosed={() => {
+              const closedViewer = activeMediaViewer;
+              if (!closedViewer || !convId || !closedViewer.payload.viewOnce) return;
+              const ids = closedViewer.payload.items.map((it) => it.id);
+              void markViewOnceOpened(convId, closedViewer.seq, ids).then((nextSet) => {
+                setOpenedViewOnceSeqs(nextSet);
+              });
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {inspectingSticker && (
+          <StickerInspectorSheet
+            payload={inspectingSticker.payload}
+            mine={inspectingSticker.mine}
+            senderName={inspectingSticker.senderName}
+            conversationId={convId ?? undefined}
+            isGroup={isGroupChat}
+            customEmojis={customEmojis}
+            onCustomEmojisChange={setCustomEmojis}
+            onClose={() => setInspectingSticker(null)}
+          />
         )}
       </AnimatePresence>
     </div>,

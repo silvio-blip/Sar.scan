@@ -42,6 +42,22 @@ type Plugin = {
   testWaterAlarm?: () => Promise<unknown>;
   ensureWaterAlarmPermissions?: (o: object) => Promise<{ exactAlarm?: boolean; fullScreen?: boolean }>;
   setWaterWidget?: (o: object) => Promise<unknown>;
+  setWidgetsData?: (o: {
+    waterDrunkMl?: number;
+    waterGoalMl?: number;
+    waterNextTime?: string;
+    calConsumed?: number;
+    calGoal?: number;
+    protG?: number;
+    carbsG?: number;
+    gordG?: number;
+    mealsCount?: number;
+    unreadMsgs?: number;
+    lastMsgSender?: string;
+    lastMsgPreview?: string;
+  }) => Promise<unknown>;
+  consumePendingWidgetWater?: () => Promise<{ pendingMl?: number }>;
+  requestPinWidget?: (o: { kind: string }) => Promise<{ supported?: boolean; requested?: boolean }>;
   ensureFullScreenIntent?: () => Promise<{ granted?: boolean }>;
   requestCallPermissions?: (o: object) => Promise<{ mic?: boolean; camera?: boolean }>;
   isFirebaseReady?: () => Promise<{ ready?: boolean }>;
@@ -59,6 +75,15 @@ type Plugin = {
   getBiometricLockState?: () => Promise<{ enabled?: boolean; userId?: string }>;
   setBiometricLockEnabled?: (o: { enabled: boolean; userId?: string }) => Promise<{ enabled?: boolean }>;
   authenticateBiometric?: (o?: { title?: string; subtitle?: string; allowDeviceCredential?: boolean }) => Promise<{ success?: boolean; cancelled?: boolean; error?: string }>;
+  hasGalleryPermission?: () => Promise<{ granted?: boolean }>;
+  requestGalleryPermission?: () => Promise<{ granted?: boolean }>;
+  listGalleryPhotos?: (o?: { limit?: number; offset?: number }) => Promise<{
+    granted?: boolean;
+    hasMore?: boolean;
+    photos?: Array<{ id: string; name?: string; dateAdded?: number; thumbDataUrl: string }>;
+  }>;
+  readGalleryPhoto?: (o: { id: string }) => Promise<{ id?: string; name?: string; dataUrl?: string }>;
+  setSecureScreen?: (o: { secure: boolean }) => Promise<{ secure?: boolean }>;
   addListener?: (event: string, cb: (d: { action?: NativeAction }) => void) => Promise<unknown>;
 };
 

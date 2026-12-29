@@ -23,6 +23,7 @@ import {
   Bell,
   Ruler,
   Loader2,
+  LayoutGrid,
 } from "lucide-react";
 import { GlassGrowModal, type GlassGrowOrigin } from "@/components/glass-grow-modal";
 import { useRewardsRealtime } from "@/hooks/use-realtime-invalidate";
@@ -210,6 +211,8 @@ export function PerfilPage() {
         <div className="flat-row min-w-0 overflow-visible px-5 py-4">
           <WaterReminderScheduler userId={user?.id} />
         </div>
+
+        <Row to="/perfil/widgets" Icon={LayoutGrid} label="Widgets do ecrã principal" />
       </Section>
 
       {/* Segurança e conta */}

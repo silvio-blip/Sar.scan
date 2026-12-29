@@ -27,5 +27,14 @@
     <string name="shortcut_scanner_long">Abrir Scanner</string>
     <string name="shortcut_water">Água</string>
     <string name="shortcut_water_long">Água e próximo lembrete</string>
-    <string name="widget_water_label">Água</string>
+    <string name="widget_water_label">Água e Hidratação</string>
+    <string name="widget_water_desc">Progresso de água e registo rápido +250 ml</string>
+    <string name="widget_calories_label">Calorias e Macros</string>
+    <string name="widget_calories_desc">Calorias consumidas hoje, meta e macros P · C · G</string>
+    <string name="widget_summary_label">Resumo Diário Compacto</string>
+    <string name="widget_summary_desc">Calorias restantes e água num formato ajustável desde 1×1</string>
+    <string name="widget_quick_actions_label">Ações Rápidas</string>
+    <string name="widget_quick_actions_desc">Atalhos diretos para Scanner, Buscar, IA e Diário</string>
+    <string name="widget_community_label">Comunidade e Mensagens</string>
+    <string name="widget_community_desc">Mensagens por ler e última conversa</string>
 </resources>
