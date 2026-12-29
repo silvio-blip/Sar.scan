@@ -286,11 +286,16 @@ function MethodGrid({
 }
 
 export function StripeEmbeddedPayment({
-  token, packId, packLabel, priceLabel, onSuccess, onCancel,
+  token, packId, packLabel, amountCents, priceLabel, onSuccess, onCancel,
 }: {
-  token: string; packId: PackId; packLabel: string; priceLabel: string;
+  token: string; packId: PackId; packLabel: string; amountCents: number; priceLabel: string;
   onSuccess: (result: any) => void; onCancel: () => void;
 }) {
+  const [serverAmountCents, setServerAmountCents] = useState<number | null>(null);
+  const displayedAmountCents = serverAmountCents ?? amountCents;
+  const displayedPriceLabel = displayedAmountCents > 0
+    ? `€${(displayedAmountCents / 100).toFixed(2).replace(".", ",")}`
+    : priceLabel;
   const [country, setCountry] = useState(detectCountry);
   const [stripeMethods, setStripeMethods] = useState<string[] | null>(null);
   const methods = useMemo(() => stripeMethods ?? METHODS_BY_COUNTRY[country] ?? ["card", "wallet"], [stripeMethods, country]);
@@ -389,15 +394,16 @@ export function StripeEmbeddedPayment({
       const chosen: MethodId = useSaved || method === "wallet" ? "card" : method;
 
       if (!useSaved && method === "wallet") {
-        const cents = Math.round(parseFloat(priceLabel.replace(/[^0-9,.-]/g, "").replace(",", ".")) * 100);
-        const d = await listStripePaymentMethods(token).catch(() => null);
-        const key = d?.publishableKey || keyRef.current;
+        // Servidor cria primeiro e devolve amount lido da BD; cliente nunca o envia.
+        const intentW = await createStripePaymentIntent({ token, plan: packId, savePaymentMethod: false, method: "card", country });
+        if (!Number.isInteger(intentW.amount) || intentW.amount <= 0) throw new Error("Preço indisponível na base de dados.");
+        setServerAmountCents(intentW.amount);
+        const key = intentW.publishableKey || keyRef.current;
         if (!key) throw new Error("Google Pay indisponível.");
         const stripeW = await stripeFor(key);
-        const pr = stripeW.paymentRequest({ country, currency: country === "BR" ? "brl" : "eur", total: { label: packLabel, amount: cents }, requestPayerName: true, requestPayerEmail: true });
+        const pr = stripeW.paymentRequest({ country, currency: intentW.currency || "eur", total: { label: packLabel, amount: intentW.amount }, requestPayerName: true, requestPayerEmail: true });
         const can = await pr.canMakePayment();
         if (!can) throw new Error("Google Pay / Apple Pay não está disponível neste dispositivo. Escolhe outro método.");
-        const intentW = await createStripePaymentIntent({ token, plan: packId, savePaymentMethod: false, method: "card" });
         await new Promise<void>((resolve, reject) => {
           pr.on("paymentmethod", async (ev: any) => {
             const r = await stripeW.confirmCardPayment(intentW.clientSecret, { payment_method: ev.paymentMethod.id }, { handleActions: false });
@@ -415,6 +421,11 @@ export function StripeEmbeddedPayment({
       const intent = await createStripePaymentIntent({
         token, plan: packId, savePaymentMethod: saveMethod && !useSaved, method: chosen, country,
       });
+      if (!Number.isInteger(intent.amount) || intent.amount <= 0) throw new Error("Preço indisponível na base de dados.");
+      setServerAmountCents(intent.amount);
+      if (intent.amount !== displayedAmountCents) {
+        throw new Error("O preço foi atualizado na base de dados. Confirma o novo valor e toca outra vez para pagar.");
+      }
       const billingName = name || intent.billing?.name || undefined;
       const billingEmail = email || intent.billing?.email || undefined;
       const billingDetails = {
@@ -498,7 +509,7 @@ export function StripeEmbeddedPayment({
         <div className="space-y-2 rounded-[18px] bg-black/[0.04] p-4 text-[15px] text-neutral-900">
           <p>Entidade <b className="float-right tabular-nums">{voucher.entity}</b></p>
           <p>Referência <b className="float-right tabular-nums">{voucher.reference}</b></p>
-          <p>Valor <b className="float-right">{priceLabel}</b></p>
+          <p>Valor <b className="float-right">{displayedPriceLabel}</b></p>
         </div>
         <p className="text-sm text-black/55">O pack ativa automaticamente depois do pagamento.</p>
         <GlassButton material="tinted" size="lg" onClick={() => onSuccess({ success: false, pending: true })}
@@ -516,7 +527,7 @@ export function StripeEmbeddedPayment({
           <p className="truncate font-bold text-neutral-900">{packLabel}</p>
           <p className="text-sm text-black/55">Pagamento único · sem renovação</p>
         </div>
-        <span className="text-xl font-extrabold text-neutral-900">{priceLabel}</span>
+        <span className="text-xl font-extrabold text-neutral-900">{displayedPriceLabel}</span>
       </div>
 
       {saved.length > 0 && (
@@ -594,10 +605,10 @@ export function StripeEmbeddedPayment({
       )}
       {error && <p className="rounded-[16px] bg-red-50 p-3 text-sm font-medium text-red-700">{error}</p>}
 
-      <GlassButton material="tinted" size="lg" onClick={pay} disabled={busy}
+      <GlassButton material="tinted" size="lg" onClick={pay} disabled={busy || displayedAmountCents <= 0}
         className="w-full bg-primary text-[15px] text-primary-foreground" style={{ height: 54 }}>
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Lock className="size-4" />}
-        Pagar {priceLabel}
+        Pagar {displayedPriceLabel}
       </GlassButton>
       <button type="button" onClick={onCancel} disabled={busy}
         className="w-full py-1 text-sm font-medium text-black/55 disabled:opacity-40">

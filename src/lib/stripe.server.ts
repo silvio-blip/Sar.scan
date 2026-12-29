@@ -6,7 +6,11 @@ import { PACKS, packById, type PackId } from "./packs.js";
 import {
   assertCanBuyPack,
   createPendingPackPurchase,
+  getAllCatalogPackPrices,
+  getCatalogPackPrice,
+  getRecordedPackPurchase,
   grantPackPurchase,
+  type CatalogPackPrice,
 } from "./packs.server.js";
 
 // Stripe só no navegador, packs únicos incorporados no site.
@@ -77,10 +81,10 @@ export async function getStripe(forceRefresh = false) {
 }
 
 // Compatibilidade com imports antigos; tudo one-time agora.
+// Sem amount: preço web só existe em pack_catalog.web_amount_cents.
 export const PLANS_DEF = PACKS.map((p) => ({
   id: p.id,
   label: `sar.scan ${p.label}`,
-  amount: p.amount,
   interval: "one_time" as const,
   scans: p.scans,
   trial_days: 0,
@@ -123,8 +127,7 @@ async function ensureCustomer(
   return created.id;
 }
 
-async function ensureOneTimePrice(stripe: Stripe, packId: PackId): Promise<string> {
-  const pack = packById(packId)!;
+async function ensureOneTimePrice(stripe: Stripe, pack: CatalogPackPrice): Promise<string> {
   const { data: existing } = await (supabaseAdmin as any)
     .from("stripe_products")
     .select("*")
@@ -136,7 +139,7 @@ async function ensureOneTimePrice(stripe: Stripe, packId: PackId): Promise<strin
       if (
         price.active &&
         !(price as any).deleted &&
-        price.unit_amount === pack.amount &&
+        price.unit_amount === pack.amountCents &&
         price.currency === "eur" &&
         !price.recurring
       ) {
@@ -161,12 +164,12 @@ async function ensureOneTimePrice(stripe: Stripe, packId: PackId): Promise<strin
   }
   const prices = await stripe.prices.list({ product: productId, active: true, limit: 20 });
   let price = prices.data.find(
-    (p) => p.unit_amount === pack.amount && p.currency === "eur" && !p.recurring,
+    (p) => p.unit_amount === pack.amountCents && p.currency === "eur" && !p.recurring,
   );
   if (!price) {
     price = await stripe.prices.create({
       product: productId,
-      unit_amount: pack.amount,
+      unit_amount: pack.amountCents,
       currency: "eur",
       metadata: { pack: pack.id, plan: pack.id },
     });
@@ -175,8 +178,8 @@ async function ensureOneTimePrice(stripe: Stripe, packId: PackId): Promise<strin
     plan: pack.id,
     product_id: productId,
     price_id: price.id,
-    amount: pack.amount,
-    currency: "eur",
+    amount: pack.amountCents,
+    currency: pack.currency,
     interval: "one_time",
     updated_at: new Date().toISOString(),
   });
@@ -193,9 +196,10 @@ export async function syncStripePlansInternal(data: { token: string }) {
     throw new Error("Apenas admin pode sincronizar packs");
   }
   const { stripe } = await getStripe(true);
+  const catalogPrices = await getAllCatalogPackPrices();
   const results = [];
-  for (const pack of PACKS) {
-    results.push({ plan: pack.id, priceId: await ensureOneTimePrice(stripe, pack.id) });
+  for (const pack of catalogPrices) {
+    results.push({ plan: pack.id, priceId: await ensureOneTimePrice(stripe, pack) });
   }
   return { ok: true, results };
 }
@@ -253,6 +257,12 @@ export async function createStripePaymentIntentInternal(data: {
   const pack = packById(data.plan);
   if (!pack) throw new Error("Pack inválido.");
   await assertCanBuyPack(user.id, pack.id);
+  // Fonte única e leitura neste momento: cliente só manda packId.
+  const catalogPrices = await getAllCatalogPackPrices();
+  const pricedPack = catalogPrices.find((p) => p.id === pack.id);
+  if (!pricedPack) {
+    throw new Error("Preço do pack indisponível na base de dados. Tenta novamente dentro de momentos.");
+  }
   const { stripe, publishableKey } = await getStripe(true);
   if (!publishableKey) {
     throw new Error(
@@ -279,13 +289,13 @@ export async function createStripePaymentIntentInternal(data: {
   // Garante preços ÚNICOS (one-time) de TODOS os packs na Stripe:
   // recorrentes antigos (week/month/year) ficam inativos para compra;
   // PaymentIntent é pagamento único, nunca subscription/SetupIntent.
-  for (const p of PACKS) await ensureOneTimePrice(stripe, p.id);
+  for (const p of catalogPrices) await ensureOneTimePrice(stripe, p);
   const method = (PAY_METHODS as readonly string[]).includes(data.method || "")
     ? (data.method as string) : "card";
   const savable = method === "card" || method === "sepa_debit";
   const intent = await stripe.paymentIntents.create({
-    amount: pack.amount,
-    currency: "eur",
+    amount: pricedPack.amountCents,
+    currency: pricedPack.currency,
     customer: customerId,
     receipt_email: billing.email,
     payment_method_types: [method],
@@ -294,18 +304,18 @@ export async function createStripePaymentIntentInternal(data: {
       user_id: user.id,
       pack: pack.id,
       plan: pack.id,
-      scans: String(pack.scans),
+      scans: String(pricedPack.scans),
       lifetime: pack.id === "credits" ? "false" : "true",
     },
-    description: `sar.scan ${pack.label}`,
+    description: `sar.scan ${pricedPack.label}`,
   });
   await createPendingPackPurchase({
     userId: user.id,
     gateway: "stripe",
     packId: pack.id,
     externalRef: intent.id,
-    amountCents: pack.amount,
-    currency: "eur",
+    amountCents: pricedPack.amountCents,
+    currency: pricedPack.currency,
   });
   return {
     clientSecret: intent.client_secret,
@@ -315,8 +325,9 @@ export async function createStripePaymentIntentInternal(data: {
     pack: pack.id,
     method,
     billing,
-    amount: pack.amount,
-    scans: pack.scans,
+    amount: pricedPack.amountCents,
+    currency: pricedPack.currency,
+    scans: pricedPack.scans,
   };
 }
 
@@ -332,8 +343,18 @@ export async function verifyStripePaymentIntentInternal(
   }
   const pack = packById(intent.metadata?.pack || intent.metadata?.plan);
   if (!pack) throw new Error("Pack do pagamento inválido.");
-  if (intent.amount !== pack.amount || intent.currency !== "eur") {
-    throw new Error("Valor do pagamento não corresponde ao pack.");
+  // Valor aceite: registado pelo servidor na criação a partir da BD;
+  // sem registo (legado), relê pack_catalog agora. Nunca cliente/código.
+  const recorded = await getRecordedPackPurchase("stripe", intent.id);
+  const expected = recorded?.amount_cents != null
+    ? { amountCents: recorded.amount_cents, currency: recorded.currency || "eur" }
+    : await getCatalogPackPrice(pack.id);
+  if (
+    (recorded && (recorded.user_id !== user.id || recorded.pack_id !== pack.id)) ||
+    intent.amount !== expected.amountCents ||
+    intent.currency !== expected.currency
+  ) {
+    throw new Error("Valor do pagamento não corresponde ao preço registado na base de dados.");
   }
   if (intent.status !== "succeeded") {
     return { success: false, status: intent.status, pack: pack.id };

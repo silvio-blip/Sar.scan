@@ -56,6 +56,40 @@ function PremiumPage() {
   const [fragments, setFragments] = useState(0);
   const [redeeming, setRedeeming] = useState(false);
   const [todayBonus, setTodayBonus] = useState(0);
+  const [webPrices, setWebPrices] = useState<Partial<Record<PackId, number>>>({});
+  const [webPricesLoading, setWebPricesLoading] = useState(!native);
+  const [webPricesError, setWebPricesError] = useState<string | null>(null);
+
+  // Preço web vem sempre de pack_catalog.web_amount_cents; sem fallback no código.
+  useEffect(() => {
+    if (native) return;
+    let alive = true;
+    setWebPricesLoading(true);
+    void supabase
+      .from("pack_catalog")
+      .select("id,web_amount_cents,currency,active")
+      .eq("active", true)
+      .then(({ data, error }: any) => {
+        if (!alive) return;
+        const prices: Partial<Record<PackId, number>> = {};
+        if (!error) {
+          for (const row of data ?? []) {
+            const cents = Number(row.web_amount_cents);
+            if (PACKS.some((pack) => pack.id === row.id) && Number.isInteger(cents) && cents > 0 && row.currency === "eur") {
+              prices[row.id as PackId] = cents;
+            }
+          }
+        }
+        setWebPrices(prices);
+        setWebPricesError(
+          error || PACKS.some((pack) => !prices[pack.id])
+            ? "Preços indisponíveis na base de dados. Tenta novamente dentro de momentos."
+            : null,
+        );
+        setWebPricesLoading(false);
+      });
+    return () => { alive = false; };
+  }, [native]);
 
   const tier = currentPackTier(subscription as any);
   const activePack = PACKS.find((p) => p.tier === tier && p.id !== "credits") ?? null;
@@ -91,7 +125,8 @@ function PremiumPage() {
   const priceFor = (packId: PackId): string | null => {
     const pack = PACKS.find((p) => p.id === packId)!;
     if (native) return playPrices[pack.playProductId]?.formattedPrice ?? null;
-    return `€${(pack.amount / 100).toFixed(2).replace(".", ",")}`;
+    const cents = webPrices[packId];
+    return cents ? `€${(cents / 100).toFixed(2).replace(".", ",")}` : null;
   };
 
   const buy = async (packId: PackId) => {
@@ -109,6 +144,10 @@ function PremiumPage() {
       return;
     }
     if (!native) {
+      if (!webPrices[packId]) {
+        toast.error(webPricesError || "Preço indisponível na base de dados. Tenta novamente dentro de momentos.");
+        return;
+      }
       setCheckoutPack(packId);
       return;
     }
@@ -264,8 +303,8 @@ function PremiumPage() {
             const isCurrent = pack.tier === tier;
             const disabledPack = pack.tier <= tier;
             const price = priceFor(pack.id);
-            const pricePending = native && scanningPlay && !price;
-            const unavailable = native && !scanningPlay && !price;
+            const pricePending = (native && scanningPlay && !price) || (!native && webPricesLoading && !price);
+            const unavailable = (native && !scanningPlay && !price) || (!native && !webPricesLoading && !price);
             return (
               <div
                 key={pack.id}
@@ -330,7 +369,7 @@ function PremiumPage() {
                       : disabledPack
                         ? "Desativado pelo pack maior"
                         : unavailable
-                          ? "Indisponível na Play Console"
+                          ? native ? "Indisponível na Play Console" : "Preço indisponível na base de dados"
                           : "Benefícios vitalícios · sem renovação"}
                   </span>
                   <GlassButton
@@ -373,7 +412,7 @@ function PremiumPage() {
               <div className="text-[13px] font-semibold uppercase tracking-wide text-black/55">
                 {t("shop.credits50Title")}
               </div>
-              {native && scanningPlay && !creditsPrice ? (
+              {(native && scanningPlay && !creditsPrice) || (!native && webPricesLoading && !creditsPrice) ? (
                 <SkeletonBlock className="mt-2 h-8 w-24 rounded-lg" />
               ) : (
                 <div className="mt-2 flex items-baseline gap-1.5">
@@ -393,7 +432,7 @@ function PremiumPage() {
             <GlassButton
               material="tinted"
               onClick={() => void buy("credits")}
-              disabled={loadingPack === "credits" || (native && !creditsPrice)}
+              disabled={loadingPack === "credits" || !creditsPrice}
               className="bg-primary text-sm text-primary-foreground"
               style={{ height: 44 }}
             >
@@ -466,6 +505,7 @@ function PremiumPage() {
               token={session.access_token}
               packId={checkoutPack}
               packLabel={PACKS.find((p) => p.id === checkoutPack)!.label}
+              amountCents={webPrices[checkoutPack] ?? 0}
               priceLabel={priceFor(checkoutPack) ?? ""}
               onCancel={() => setCheckoutPack(null)}
               onSuccess={async (result) => {

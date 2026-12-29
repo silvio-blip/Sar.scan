@@ -1,6 +1,11 @@
 import { getStripe } from "./stripe.server.js";
 import { packById } from "./packs.js";
-import { grantPackPurchase, revokePackPurchase } from "./packs.server.js";
+import {
+  getCatalogPackPrice,
+  getRecordedPackPurchase,
+  grantPackPurchase,
+  revokePackPurchase,
+} from "./packs.server.js";
 
 // Webhook é a verdade do pagamento Stripe (packs únicos).
 // Assinatura inválida/sem segredo = rejeitado, sem fallback.
@@ -23,8 +28,16 @@ export async function handleStripeWebhook(payload: string | Buffer, signature: s
       const userId = intent.metadata?.user_id;
       const pack = packById(intent.metadata?.pack || intent.metadata?.plan);
       if (!userId || !pack) break;
-      if (intent.amount !== pack.amount || intent.currency !== "eur") {
-        console.error("[Webhook] Valor não corresponde ao pack; não concede.");
+      const recorded = await getRecordedPackPurchase("stripe", intent.id);
+      const expected = recorded?.amount_cents != null
+        ? { amountCents: recorded.amount_cents, currency: recorded.currency || "eur" }
+        : await getCatalogPackPrice(pack.id);
+      if (
+        (recorded && (recorded.user_id !== userId || recorded.pack_id !== pack.id)) ||
+        intent.amount !== expected.amountCents ||
+        intent.currency !== expected.currency
+      ) {
+        console.error("[Webhook] Valor não corresponde ao preço registado na BD; não concede.");
         break;
       }
       try {
@@ -58,13 +71,25 @@ export async function handleStripeWebhook(payload: string | Buffer, signature: s
       const userId = session.metadata?.user_id || session.client_reference_id;
       const pack = packById(session.metadata?.plan || "credits");
       if (!piId || !userId || !pack) break;
+      const recorded = await getRecordedPackPurchase("stripe", piId);
+      const expected = recorded?.amount_cents != null
+        ? { amountCents: recorded.amount_cents, currency: recorded.currency || "eur" }
+        : await getCatalogPackPrice(pack.id);
+      if (
+        (recorded && (recorded.user_id !== userId || recorded.pack_id !== pack.id)) ||
+        session.amount_total !== expected.amountCents ||
+        (session.currency || "eur") !== expected.currency
+      ) {
+        console.error("[Webhook] Valor checkout legado não corresponde ao preço registado na BD; não concede.");
+        break;
+      }
       await grantPackPurchase({
         userId,
         gateway: "stripe",
         packId: pack.id,
         externalRef: piId,
-        amountCents: session.amount_total ?? pack.amount,
-        currency: session.currency ?? "eur",
+        amountCents: expected.amountCents,
+        currency: expected.currency,
         metadata: { source: "legacy_checkout_webhook", event_id: event.id },
       }).catch((err: any) => {
         if (!String(err?.message).includes("pack_not_higher")) throw err;

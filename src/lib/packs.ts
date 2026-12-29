@@ -5,12 +5,14 @@
 // - pack avulso de scans compra-se infinitas vezes, mesmo no máximo.
 // IDs internos weekly/monthly/yearly mantêm compatibilidade com a BD
 // e com os produtos já criados; os nomes visíveis são packs, não prazos.
+// PREÇO WEB NUNCA NO CÓDIGO (regra Zerox 2026-12-29): a fonte única é
+// public.pack_catalog.web_amount_cents. UI lê a BD; servidor relê a BD
+// em cada chamada Stripe. Cliente nunca envia amount.
 export const PACKS = [
   {
     id: "weekly",
     tier: 1,
     label: "Pack Básico",
-    amount: 499,
     scans: 30,
     playProductId: "semanal",
   },
@@ -18,7 +20,6 @@ export const PACKS = [
     id: "monthly",
     tier: 2,
     label: "Pack Premium",
-    amount: 1999,
     scans: 150,
     playProductId: "mensal",
   },
@@ -26,7 +27,6 @@ export const PACKS = [
     id: "yearly",
     tier: 3,
     label: "Pack Máximo",
-    amount: 9999,
     scans: 1200,
     playProductId: "anual",
   },
@@ -34,7 +34,6 @@ export const PACKS = [
     id: "credits",
     tier: 0,
     label: "Pack Avulso 50 Scans",
-    amount: 999,
     scans: 50,
     playProductId: "creditos",
   },
