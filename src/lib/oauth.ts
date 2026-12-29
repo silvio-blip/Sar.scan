@@ -17,9 +17,13 @@ export type SocialProvider = "google";
 export const OAUTH_DEEP_LINK = "com.sarscan.new://auth-callback";
 export type SocialSignInResult = "redirect" | "session" | "cancelled";
 
+// Equivalente ao default_web_client_id gerado pelo google-services.json
+// do projeto sar-scan (cliente Web, client_type 3). O ambiente pode
+// substituir, mas a app nunca fica sem o ID correto do servidor.
 const GOOGLE_CLIENT_ID =
   ((import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) ||
-    (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID as string | undefined))?.trim() || "";
+    (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID as string | undefined))?.trim() ||
+  "181086329740-sv5g9veth6qsitqistm84ltuve9a5d5m.apps.googleusercontent.com";
 
 export const googleWebAvailable = () => !isNativeApp() && !!GOOGLE_CLIENT_ID;
 
@@ -160,7 +164,18 @@ async function signInGoogleNative(): Promise<SocialSignInResult> {
   const nonce = crypto.randomUUID().replace(/-/g, "");
   let res;
   try {
-    res = await SocialLogin.login({ provider: "google", options: { nonce: await sha256Hex(nonce) } });
+    res = await SocialLogin.login({
+      provider: "google",
+      options: {
+        nonce: await sha256Hex(nonce),
+        // Credential Manager / GetGoogleIdOption: mostrar todas as
+        // contas do dispositivo no primeiro acesso. Sem isto, contas
+        // ainda não autorizadas podem falhar com erro 16 (reauth).
+        style: "bottom",
+        filterByAuthorizedAccounts: false,
+        autoSelectEnabled: false,
+      },
+    });
   } catch (e: any) {
     if (/cancel/i.test(String(e?.message ?? e))) return "cancelled";
     throw e;
