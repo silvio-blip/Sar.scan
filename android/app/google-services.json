@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "181086329740",
+    "project_id": "sar-scan",
+    "storage_bucket": "sar-scan.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:181086329740:android:c6c6e42c380763cb4094a9",
+        "android_client_info": {
+          "package_name": "com.sarscan.new"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "181086329740-hhksqag3kl492nriugbrf4gbt67h89kr.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.sarscan.new",
+            "certificate_hash": "5cda9ca8a2f1159c85409dd93d3560523265d5c2"
+          }
+        },
+        {
+          "client_id": "181086329740-sv5g9veth6qsitqistm84ltuve9a5d5m.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCu53FxtzW8Yi80ykbyPLqR62dUxrOGqF4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "181086329740-sv5g9veth6qsitqistm84ltuve9a5d5m.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
