@@ -10,7 +10,7 @@ import type { MediaConnection } from "peerjs";
 import { toast } from "@/lib/toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Video, VideoOff, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronDown, MessageSquare, Mic, MicOff, Phone, PhoneOff, Video, VideoOff, Volume2, VolumeX, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { nativeCallPlugin, onNativeAction, consumeNativeActions, ensureNativeCallPermissions, type NativeAction } from "@/lib/native-call";
 
@@ -99,6 +99,27 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deviceLockedRef = useRef(false);
   const [showBrowserCallBlockDialog, setShowBrowserCallBlockDialog] = useState(false);
   const activeNotificationRef = useRef<Notification | null>(null);
+  const [showDeclineMessageModal, setShowDeclineMessageModal] = useState(false);
+  const [customDeclineMsg, setCustomDeclineMsg] = useState("");
+
+  const handleDeclineWithMessage = async (msgText: string) => {
+    const otherId = otherUser?.id || callerIdRef.current || incomingCallRef.current?.peer || "";
+    if (user?.id && otherId) {
+      try {
+        const { getOrCreateDirectConversation } = await import("@/lib/community");
+        const { sendMessage } = await import("@/lib/community");
+        const cid = await getOrCreateDirectConversation(user.id, otherId);
+        if (cid) {
+          await sendMessage(user.id, String(cid), [user.id, otherId], msgText);
+        }
+      } catch (e) {
+        console.error("Error sending decline message:", e);
+      }
+    }
+    setShowDeclineMessageModal(false);
+    rejectCall();
+  };
+
 
   const syncDeviceLocked = useCallback(async () => {
     try {
@@ -1676,30 +1697,87 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             </p>
           </div>
           <div
-            className="relative z-10 flex items-end justify-center gap-16 px-6"
-            style={{ paddingBottom: "max(40px, var(--safe-bottom, 40px))" }}
+            className="relative z-10 flex flex-col items-center gap-4 px-6 pb-8"
+            style={{ paddingBottom: "max(36px, var(--safe-bottom, 36px))" }}
           >
-            <span className="flex flex-col items-center gap-2">
+            {/* Slide to answer bar */}
+            <div className="relative mx-auto flex h-16 w-full max-w-[340px] items-center rounded-full bg-white/10 p-1.5 backdrop-blur-md overflow-hidden shadow-xl">
+              <span className="absolute inset-0 flex items-center justify-center text-xs font-bold text-white/70 pointer-events-none">
+                Desliza para atender ➔
+              </span>
+              <motion.div
+                drag="x"
+                dragConstraints={{ left: 0, right: 220 }}
+                dragElastic={0.1}
+                dragMomentum={false}
+                onDragEnd={(_, info) => {
+                  if (info.offset.x > 140) {
+                    void answerCall();
+                  }
+                }}
+                className="pressable relative z-10 flex size-13 items-center justify-center rounded-full bg-[#aeff00] text-black shadow-lg cursor-grab active:cursor-grabbing"
+              >
+                <Phone className="size-6" strokeWidth={2} />
+              </motion.div>
+            </div>
+
+            {/* Decline & Quick Message */}
+            <div className="flex items-center justify-between w-full max-w-[340px] px-2">
+              <button
+                onClick={() => setShowDeclineMessageModal(true)}
+                className="pressable text-xs font-bold text-white/80 hover:text-white flex items-center gap-1.5 bg-white/10 px-4 py-2.5 rounded-full transition-colors"
+              >
+                <MessageSquare className="size-4" /> Mensagem rápida
+              </button>
               <button
                 onClick={rejectCall}
                 aria-label="Recusar"
-                className="pressable flex size-[72px] items-center justify-center rounded-full bg-red-500 text-white shadow-[0_16px_40px_rgba(239,68,68,0.45)]"
+                className="pressable text-xs font-bold text-red-400 hover:text-red-300 flex items-center gap-1.5 bg-red-500/10 px-4 py-2.5 rounded-full transition-colors"
               >
-                <PhoneOff className="size-8" strokeWidth={1.8} />
+                <PhoneOff className="size-4" /> Recusar
               </button>
-              <span className="text-sm font-bold">Recusar</span>
-            </span>
-            <span className="flex flex-col items-center gap-2">
-              <button
-                onClick={() => void answerCall()}
-                aria-label="Atender"
-                className="pressable flex size-[72px] animate-bounce items-center justify-center rounded-full bg-[#aeff00] text-black shadow-[0_16px_40px_rgba(174,255,0,0.4)]"
-              >
-                <Phone className="size-8" strokeWidth={1.8} />
-              </button>
-              <span className="text-sm font-bold">Atender</span>
-            </span>
+            </div>
           </div>
+
+          {/* Quick-reply modal for declining */}
+          <Dialog open={showDeclineMessageModal} onOpenChange={setShowDeclineMessageModal}>
+            <DialogContent className="bg-zinc-950 border-transparent text-white max-w-[340px] rounded-[32px] p-6 flex flex-col gap-4 shadow-2xl">
+              <DialogHeader>
+                <DialogTitle className="text-center font-black uppercase tracking-wider text-xs text-zinc-400">
+                  Enviar mensagem ao recusar
+                </DialogTitle>
+              </DialogHeader>
+              <div className="space-y-2">
+                <button
+                  onClick={() => handleDeclineWithMessage("Daqui a nada te ligo.")}
+                  className="w-full text-left p-3 rounded-2xl bg-white/5 hover:bg-white/10 text-xs font-semibold transition-colors"
+                >
+                  Daqui a nada te ligo.
+                </button>
+                <button
+                  onClick={() => handleDeclineWithMessage("Estou ocupado agora.")}
+                  className="w-full text-left p-3 rounded-2xl bg-white/5 hover:bg-white/10 text-xs font-semibold transition-colors"
+                >
+                  Estou ocupado agora.
+                </button>
+              </div>
+              <div className="space-y-2 pt-2">
+                <input
+                  type="text"
+                  placeholder="Mensagem personalizada..."
+                  value={customDeclineMsg}
+                  onChange={(e) => setCustomDeclineMsg(e.target.value)}
+                  className="w-full h-11 px-4 rounded-2xl bg-white/10 text-white text-xs placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#aeff00]"
+                />
+                <Button
+                  onClick={() => handleDeclineWithMessage(customDeclineMsg || "Não posso atender agora.")}
+                  className="w-full h-11 rounded-2xl bg-[#aeff00] text-black font-black hover:bg-[#9ee000] text-xs uppercase tracking-wider"
+                >
+                  Enviar e Recusar
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
         </motion.div>
       ) : (status.type === "calling" || status.type === "connected") ? (
         /* Quem liga / em chamada: página inteira com avatar do utilizador

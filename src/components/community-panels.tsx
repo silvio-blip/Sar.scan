@@ -2104,13 +2104,17 @@ export function MessagesPanel({
   };
 
   const jumpToMessage = (seq: number) => {
+    if (!seq) return;
     const node = msgNodeRefs.current.get(seq);
-    if (!node) return;
+    if (!node) {
+      toast("Mensagem original não está visível nesta conversa.");
+      return;
+    }
     node.scrollIntoView({ behavior: "smooth", block: "center" });
     setHighlightedSeq(seq);
     window.setTimeout(() => {
       setHighlightedSeq((cur) => (cur === seq ? null : cur));
-    }, 1500);
+    }, 1600);
   };
 
   const sendReaction = async (
@@ -3568,6 +3572,10 @@ export function MessagesPanel({
                         mine: m.mine,
                         senderName: m.mine ? t("community.you") : senderLabel || headerName,
                       });
+                      return;
+                    }
+                    if (hasQuote && parsed.quote?.seq) {
+                      jumpToMessage(parsed.quote.seq);
                     }
                   }}
                   onLongPressMenu={(rect) => {
@@ -3641,7 +3649,13 @@ export function MessagesPanel({
                     )}
                     {hasQuote && parsed.quote && (
                       <div
-                        className={`mb-1.5 flex items-stretch gap-2.5 rounded-[16px] px-2.5 py-2 text-[12px] leading-snug ${
+                        data-msg-action={!selectionMode && !m.deleted ? "1" : undefined}
+                        onClick={(e) => {
+                          if (selectionMode || m.deleted || !parsed.quote?.seq) return;
+                          e.stopPropagation();
+                          jumpToMessage(parsed.quote.seq);
+                        }}
+                        className={`mb-1.5 flex items-stretch gap-2.5 rounded-[16px] px-2.5 py-2 text-[12px] leading-snug transition-opacity active:opacity-75 ${
                           m.mine
                             ? "bg-white/[0.12] text-white/85"
                             : "bg-black/[0.06] text-black/75"
