@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, RotateCcw, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassGrowModal } from "@/components/glass-grow-modal";
+import { toast } from "@/lib/toast";
 
 const CROP_VIEW_SIZE = 280;
 const EXPORT_SIZE = 512;
@@ -42,17 +43,44 @@ export function AvatarCropModal({
   const [rotation, setRotation] = useState(0); // 0, 90, 180, 270
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [exporting, setExporting] = useState(false);
+  const [imageReady, setImageReady] = useState(false);
+  const [imageError, setImageError] = useState(false);
 
   const dragRef = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
   const pinchRef = useRef<{ dist: number; startZoom: number } | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !imageSrc) return;
     setNatural(null);
+    setImageReady(false);
+    setImageError(false);
     setZoom(1);
     setRotation(0);
     setOffset({ x: 0, y: 0 });
     setExporting(false);
+
+    // No WebView Android, uma Data URL da galeria pode terminar de
+    // carregar antes de o onLoad do <img> ficar ligado. Sem as
+    // dimensões reais, a pré-visualização ficava quadrada/achatada e
+    // "Aplicar foto" permanecia desativado. Pré-carregar aqui resolve
+    // os dois sintomas e também cobre imagens já em cache.
+    let cancelled = false;
+    const probe = new Image();
+    probe.onload = () => {
+      if (cancelled) return;
+      setNatural({ w: probe.naturalWidth || 1, h: probe.naturalHeight || 1 });
+      setImageReady(true);
+    };
+    probe.onerror = () => {
+      if (!cancelled) setImageError(true);
+    };
+    probe.src = imageSrc;
+    if (probe.complete && probe.naturalWidth > 0) probe.onload?.(new Event("load"));
+    return () => {
+      cancelled = true;
+      probe.onload = null;
+      probe.onerror = null;
+    };
   }, [open, imageSrc]);
 
   const effectiveSize = useCallback(
@@ -137,6 +165,8 @@ export function AvatarCropModal({
       });
       const file = new File([blob], `avatar-${Date.now()}.jpg`, { type: "image/jpeg" });
       await onConfirm(file);
+    } catch (error: any) {
+      toast.error(error?.message || "Não foi possível aplicar a foto. Tenta novamente.");
     } finally {
       setExporting(false);
     }
@@ -171,11 +201,11 @@ export function AvatarCropModal({
             </p>
           </div>
 
-          <div className="flex justify-center">
+          <div className="flex shrink-0 justify-center">
             <div
               data-no-swipe="1"
               style={{ width: CROP_VIEW_SIZE, height: CROP_VIEW_SIZE }}
-              className="relative overflow-hidden rounded-[22px] bg-neutral-950 touch-none select-none cursor-grab active:cursor-grabbing"
+              className="relative aspect-square shrink-0 overflow-hidden rounded-[22px] bg-neutral-950 touch-none select-none cursor-grab active:cursor-grabbing"
               onTouchStart={(e) => {
                 if (busy) return;
                 if (e.touches.length === 2) {
@@ -237,18 +267,35 @@ export function AvatarCropModal({
                   onLoad={(e) => {
                     const el = e.currentTarget;
                     setNatural({ w: el.naturalWidth || 1, h: el.naturalHeight || 1 });
-                    setOffset({ x: 0, y: 0 });
-                    setZoom(1);
+                    setImageReady(true);
+                    setImageError(false);
                   }}
+                  onError={() => setImageError(true)}
                   style={{
                     width: renderW,
                     height: renderH,
                     maxWidth: "none",
                     maxHeight: "none",
                     transform: `translate(-50%, -50%) translate3d(${offset.x}px, ${offset.y}px, 0) rotate(${rotation}deg)`,
+                    // Nunca mostrar a foto achatada enquanto as dimensões
+                    // reais ainda não chegaram.
+                    visibility: imageReady && natural ? "visible" : "hidden",
                   }}
                   className="pointer-events-none absolute left-1/2 top-1/2 select-none"
                 />
+              )}
+
+              {(!imageReady || imageError) && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-neutral-950 px-6 text-center text-sm font-medium text-white/75">
+                  {imageError ? (
+                    <span>Não foi possível ler esta foto. Escolhe outra imagem.</span>
+                  ) : (
+                    <>
+                      <Loader2 className="size-6 animate-spin" />
+                      <span>A preparar a foto…</span>
+                    </>
+                  )}
+                </div>
               )}
 
               {/* Máscara circular exata mostrando o que os outros vão ver */}
@@ -328,7 +375,7 @@ export function AvatarCropModal({
             <GlassButton
               material="tinted"
               size="lg"
-              disabled={busy || !natural}
+              disabled={busy || !natural || !imageReady || imageError}
               className="flex-1 bg-black text-[15px] text-white"
               onClick={() => void handleConfirm()}
             >
