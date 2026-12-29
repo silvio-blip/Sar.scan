@@ -32,6 +32,7 @@ import { scanQueue } from "./scan-queue.server.js";
 import { requireUser, isAdminUser } from "./auth.server.js";
 import { sendFcmPush, type PushType } from "./push.server.js";
 import { sendWebPush, vapidPublicKey } from "./webpush.server.js";
+import { processAccountDeletions } from "./account-deletion.server.js";
 
 loadEnv();
 
@@ -1299,6 +1300,14 @@ Se a mão ou o objeto não puderem ser identificados com segurança, faltar algu
       console.error("[Push] water-cron erro:", error);
       res.status(500).json({ error: "water-cron failed" });
     }
+  });
+
+  app.get("/api/account/deletion-cron", async (req, res) => {
+    const { getServerSecret } = await import("./server-secrets.server.js");
+    const secret = await getServerSecret("CRON_SECRET");
+    if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: "Unauthorized" });
+    try { res.json({ success: true, ...(await processAccountDeletions()) }); }
+    catch (error: any) { console.error("[AccountDeletion] cron", error?.message); res.status(500).json({ error: "account deletion failed" }); }
   });
 
   // Stripe packs incorporados no navegador (Payment Element, sem redirect)
