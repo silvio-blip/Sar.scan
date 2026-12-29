@@ -9,11 +9,12 @@ const corsHeaders = {
 
 // Reset de password seguro:
 // - código gerado com crypto, guardado só como hash SHA-256
-// - expiração de 1h verificada, máximo 5 tentativas, apagado após uso
+// - expiração de 1h verificada e apagado após uso
 // - o código NUNCA é devolvido na resposta nem escrito em logs
 // - pedido para e-mail sem conta responde igual (anti-enumeração)
-const CODE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
-const MAX_ATTEMPTS = 5;
+// Só maiúsculas/números e sem 0/O/1/I: o teclado e o aspeto visual
+// das caixas nunca transformam nem confundem o código recebido.
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 function generateCode(): string {
   const bytes = new Uint8Array(15);
@@ -21,8 +22,12 @@ function generateCode(): string {
   return Array.from(bytes, (b) => CODE_CHARS.charAt(b % CODE_CHARS.length)).join("");
 }
 
+function normalizeCode(code: string): string {
+  return String(code).replace(/[\s-]/g, "").toUpperCase();
+}
+
 async function hashCode(code: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code.trim()));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalizeCode(code)));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -33,6 +38,19 @@ function isExpired(record: any): boolean {
       ? new Date(record.created_at).getTime() + 60 * 60 * 1000
       : 0;
   return !expiresAt || Date.now() > expiresAt;
+}
+
+async function findUserByEmail(supabaseClient: any, cleanEmail: string) {
+  // listUsers() sem página só devolve os primeiros utilizadores.
+  for (let page = 1; page <= 100; page += 1) {
+    const { data, error } = await supabaseClient.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw error;
+    const users = data?.users ?? [];
+    const found = users.find((u: any) => u.email?.toLowerCase().trim() === cleanEmail);
+    if (found) return found;
+    if (users.length < 1000) return null;
+  }
+  return null;
 }
 
 serve(async (req) => {
@@ -57,12 +75,12 @@ serve(async (req) => {
     if (action === "request") {
       if (!cleanEmail) throw new Error("Email é obrigatório");
 
-      const {
-        data: { users },
-        error: listError,
-      } = await supabaseClient.auth.admin.listUsers();
-      if (listError) throw new Error("Não foi possível processar o pedido. Tente novamente.");
-      const targetUser = users.find((u: any) => u.email?.toLowerCase().trim() === cleanEmail);
+      let targetUser;
+      try {
+        targetUser = await findUserByEmail(supabaseClient, cleanEmail);
+      } catch {
+        throw new Error("Não foi possível processar o pedido. Tente novamente.");
+      }
 
       // Sem conta: mesma resposta de sucesso, sem criar código.
       if (!targetUser) return json({ success: true });
@@ -71,19 +89,12 @@ serve(async (req) => {
       const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
       await supabaseClient.from("password_reset_codes").delete().eq("email", cleanEmail);
-      const baseRow = {
+      const insertResult = await supabaseClient.from("password_reset_codes").insert({
         email: cleanEmail,
         code: await hashCode(newCode),
         created_at: new Date().toISOString(),
         expires_at: expiresAt,
-        user_id: targetUser.id,
-        attempts: 0,
-      };
-      let insertResult = await supabaseClient.from("password_reset_codes").upsert(baseRow);
-      if (insertResult.error) {
-        const { attempts: _a, expires_at: _e, ...minimal } = baseRow;
-        insertResult = await supabaseClient.from("password_reset_codes").upsert(minimal);
-      }
+      });
       if (insertResult.error) {
         throw new Error("Não foi possível gerar o código de segurança. Tente novamente.");
       }
@@ -145,28 +156,11 @@ serve(async (req) => {
         }
         throw invalid();
       }
-      if (record.code !== (await hashCode(String(code)))) {
-        const attempts = (record.attempts ?? 0) + 1;
-        if (attempts >= MAX_ATTEMPTS) {
-          await supabaseClient.from("password_reset_codes").delete().eq("email", cleanEmail);
-        } else {
-          await supabaseClient
-            .from("password_reset_codes")
-            .update({ attempts })
-            .eq("email", cleanEmail);
-        }
-        throw invalid();
-      }
+      if (record.code !== (await hashCode(String(code)))) throw invalid();
 
       if (action === "verify") return json({ success: true });
 
-      let targetUserId = record.user_id;
-      if (!targetUserId) {
-        const {
-          data: { users },
-        } = await supabaseClient.auth.admin.listUsers();
-        targetUserId = users.find((u: any) => u.email?.toLowerCase().trim() === cleanEmail)?.id;
-      }
+      const targetUserId = (await findUserByEmail(supabaseClient, cleanEmail))?.id;
       if (!targetUserId) throw new Error("Usuário não associado ao código de redefinição");
 
       const { error: updateError } = await supabaseClient.auth.admin.updateUserById(

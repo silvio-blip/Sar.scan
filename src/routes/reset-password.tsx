@@ -30,6 +30,30 @@ function ResetPage() {
   const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
   const autoTried = useRef("");
 
+  // O código novo usa só letras maiúsculas e números sem ambiguidades.
+  // Normalizar aqui também aceita códigos antigos colados com espaços,
+  // hífens ou minúsculas, sem alterar os símbolos que eles possam ter.
+  const normalizeCode = (value: string) =>
+    value.replace(/[\s-]/g, "").toUpperCase();
+
+  const applyCodeAt = (start: number, rawValue: string) => {
+    let incoming = normalizeCode(rawValue);
+    if (!incoming) return;
+    // Se colarem texto à volta do código, fica só o código de 15.
+    if (incoming.length === 15) start = 0;
+    if (incoming.length > 15) {
+      incoming = incoming.match(/[A-Z0-9!@#$%^&*]{15}/)?.[0] ?? incoming.slice(0, 15);
+      start = 0;
+    }
+    const chars = normalizeCode(code).padEnd(15, " ").split("");
+    for (let offset = 0; offset < incoming.length && start + offset < 15; offset += 1) {
+      chars[start + offset] = incoming[offset];
+    }
+    const nextCode = chars.join("").replace(/\s+$/, "");
+    setCode(nextCode);
+    codeRefs.current[Math.min(start + incoming.length, 14)]?.focus();
+  };
+
   useEffect(() => {
     const savedEmail = sessionStorage.getItem("reset_email");
     if (savedEmail) {
@@ -40,7 +64,7 @@ function ResetPage() {
 
   const onVerifyCode = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (code.replace(/\s/g, "").length !== 15) {
+    if (normalizeCode(code).length !== 15) {
       toast.error("O código de segurança precisa ter exatamente 15 caracteres.");
       return;
     }
@@ -51,7 +75,7 @@ function ResetPage() {
         body: {
           action: "verify",
           email: email.trim(),
-          code: code.replace(/\s/g, ""),
+          code: normalizeCode(code),
         },
       });
 
@@ -72,8 +96,8 @@ function ResetPage() {
 
   // Código completo (digitado ou colado): valida sozinho, uma vez por código.
   useEffect(() => {
-    if (step === 1 && code.replace(/\s/g, "").length === 15 && email && !loading && autoTried.current !== code) {
-      autoTried.current = code;
+    if (step === 1 && normalizeCode(code).length === 15 && email && !loading && autoTried.current !== normalizeCode(code)) {
+      autoTried.current = normalizeCode(code);
       void onVerifyCode();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -96,7 +120,7 @@ function ResetPage() {
         body: {
           action: "confirm",
           email: email.trim(),
-          code: code.replace(/\s/g, ""),
+          code: normalizeCode(code),
           password: password,
         },
       });
@@ -228,16 +252,20 @@ function ResetPage() {
                             inputMode="text"
                             autoCapitalize="characters"
                             autoComplete={i === 0 ? "one-time-code" : "off"}
-                            maxLength={1}
                             value={code[i] ?? ""}
                             aria-label={`Código de recuperação, posição ${i + 1} de 15`}
                             onFocus={(e) => e.currentTarget.select()}
                             onChange={(e) => {
-                              const v = e.target.value.replace(/\s/g, "").slice(-1);
-                              const chars = code.padEnd(15, " ").split("");
-                              chars[i] = v || " ";
-                              setCode(chars.join("").replace(/\s+$/, ""));
-                              if (v && i < 14) codeRefs.current[i + 1]?.focus();
+                              const raw = e.target.value;
+                              if (!raw) {
+                                const chars = normalizeCode(code).padEnd(15, " ").split("");
+                                chars[i] = " ";
+                                setCode(chars.join("").replace(/\s+$/, ""));
+                                return;
+                              }
+                              // Digitar, colar ou preenchimento automático:
+                              // distribui todos os caracteres pelas caixas.
+                              applyCodeAt(i, raw);
                             }}
                             onKeyDown={(e) => {
                               if (e.key === "Backspace" && !code[i] && i > 0) {
@@ -252,10 +280,7 @@ function ResetPage() {
                             }}
                             onPaste={(e) => {
                               e.preventDefault();
-                              const pasted = e.clipboardData.getData("text").replace(/\s/g, "").slice(0, 15);
-                              if (!pasted) return;
-                              setCode(pasted);
-                              codeRefs.current[Math.min(pasted.length, 14)]?.focus();
+                              applyCodeAt(i, e.clipboardData.getData("text"));
                             }}
                             className={`h-9 min-w-0 flex-1 rounded-md border px-0 text-center font-mono text-sm font-bold uppercase text-white outline-none transition focus:border-white/60 ${code[i] ? "border-white/35 bg-white/15" : "border-white/15 bg-white/10"}`}
                           />
