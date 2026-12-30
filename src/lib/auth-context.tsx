@@ -17,6 +17,7 @@ import { isNativeApp } from "@/lib/native-app";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { OAUTH_DEEP_LINK } from "./oauth";
+import { saveLastLoginMethod } from "./last-login";
 
 type Profile = {
   id: string;
@@ -719,6 +720,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // Fluxo PKCE (flowType: "pkce" no cliente Supabase).
           const { error } = await supabase.auth.exchangeCodeForSession(code);
           if (error) console.error("[Auth] OAuth code exchange error:", error);
+          else saveLastLoginMethod("google");
           return;
         }
         // Fallback implícito: tokens no fragmento do URL.
@@ -731,6 +733,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             refresh_token: refreshToken,
           });
           if (error) console.error("[Auth] OAuth setSession error:", error);
+          else saveLastLoginMethod("google");
         }
       } catch (err) {
         console.error("[Auth] OAuth deep link error:", err);

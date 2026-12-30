@@ -2,7 +2,8 @@ import { isNativeApp } from "./native-app";
 import { supabase } from "@/integrations/supabase/client";
 import { saveLastLoginMethod } from "./last-login";
 
-// Google ZERO redirect (Zerox 2026-12-26): nunca sair da página/app.
+// Web ZERO redirect (Zerox 2026-12-26): nunca sair da página.
+// APK (2026-12-30): Custom Tab segura + deep link (erro 16 Play).
 // Web: pill NOSSA cujo clique chama GIS prompt() com FedCM
 // (use_fedcm_for_prompt) -> modal nativo de contas DENTRO da página
 // (Chrome Android) -> id_token -> signInWithIdToken. NÃO usar
@@ -156,34 +157,110 @@ async function googlePromptOnce(): Promise<void> {
   });
 }
 
-/** APK: picker nativo Android (Credential Manager), sem browser/página. */
+/** APK (Zerox 2026-12-30): o modal nativo Google falha com erro 16
+ *  na versão instalada da Play (assinatura Play não reconhecida),
+ *  mesmo com filterByAuthorizedAccounts:false (testado na 26).
+ *  Contorno: página web segura POR CIMA da app via Chrome Custom
+ *  Tab (@capacitor/browser, NUNCA WebView incorporada, que a
+ *  Google bloqueia). Supabase OAuth com redirectTo deep link;
+ *  o retorno (appUrlOpen) é tratado no AuthProvider, que fecha a
+ *  aba e troca o código PKCE (exchangeCodeForSession). Aqui só
+ *  esperamos a sessão aparecer, o cancelamento (fechar a aba) ou
+ *  um erro vindo no deep link. */
 async function signInGoogleNative(): Promise<SocialSignInResult> {
-  if (!GOOGLE_CLIENT_ID) throw new Error("Google indisponível na app.");
-  const { SocialLogin } = await import("@capgo/capacitor-social-login");
-  await SocialLogin.initialize({ google: { webClientId: GOOGLE_CLIENT_ID, mode: "online" } });
-  const nonce = crypto.randomUUID().replace(/-/g, "");
-  let res;
-  try {
-    res = await SocialLogin.login({
-      provider: "google",
-      options: {
-        nonce: await sha256Hex(nonce),
-        // Credential Manager / GetGoogleIdOption: mostrar todas as
-        // contas do dispositivo no primeiro acesso. Sem isto, contas
-        // ainda não autorizadas podem falhar com erro 16 (reauth).
-        style: "bottom",
-        filterByAuthorizedAccounts: false,
-        autoSelectEnabled: false,
-      },
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: OAUTH_DEEP_LINK,
+      skipBrowserRedirect: true,
+      queryParams: { prompt: "select_account" },
+    },
+  });
+  if (error) throw error;
+  if (!data?.url) throw new Error("Não foi possível abrir o login Google. Tenta outra vez.");
+
+  const [{ Browser }, { App: CapacitorApp }] = await Promise.all([
+    import("@capacitor/browser"),
+    import("@capacitor/app"),
+  ]);
+
+  return new Promise<SocialSignInResult>((resolve, reject) => {
+    let settled = false;
+    let callbackReceived = false;
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    let sessionTimer: ReturnType<typeof setInterval> | null = null;
+    let authSub: { unsubscribe: () => void } | null = null;
+    const handles: Array<Promise<{ remove: () => Promise<void> }>> = [];
+
+    const cleanup = () => {
+      if (graceTimer) clearTimeout(graceTimer);
+      if (sessionTimer) clearInterval(sessionTimer);
+      authSub?.unsubscribe();
+      for (const h of handles) void h.then((l) => l.remove()).catch(() => {});
+    };
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      fn();
+    };
+    const succeed = () => done(() => {
+      saveLastLoginMethod("google");
+      resolve("session");
     });
-  } catch (e: any) {
-    if (/cancel/i.test(String(e?.message ?? e))) return "cancelled";
-    throw e;
-  }
-  const token = (res as any)?.result?.idToken;
-  if (!token) throw new Error("Não foi possível entrar com o Google. Tenta outra vez.");
-  await exchangeGoogleToken(token, nonce);
-  return "session";
+
+    // Sessão criada pelo AuthProvider ao trocar o código PKCE.
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) succeed();
+    });
+    authSub = sub.subscription;
+
+    handles.push(CapacitorApp.addListener("appUrlOpen", ({ url }) => {
+      if (!url.startsWith(OAUTH_DEEP_LINK)) return;
+      callbackReceived = true;
+      const parsed = new URL(url);
+      const hash = new URLSearchParams(parsed.hash.replace(/^#/, ""));
+      const errDesc =
+        parsed.searchParams.get("error_description") || hash.get("error_description");
+      const err = parsed.searchParams.get("error") || hash.get("error");
+      if (err) {
+        void Browser.close().catch(() => {});
+        done(() => reject(new Error(
+          /access_denied|cancel/i.test(err)
+            ? "Login com Google cancelado."
+            : "Não foi possível entrar com o Google. Tenta outra vez.",
+        )));
+        return;
+      }
+      // Código/tokens: AuthProvider troca e cria a sessao; confirmar
+      // por polling como rede de segurança ao onAuthStateChange.
+      let tries = 0;
+      sessionTimer = setInterval(() => {
+        void supabase.auth.getSession().then(({ data: d }) => {
+          if (d.session?.user) succeed();
+          else if (++tries >= 40) {
+            done(() => reject(new Error(
+              "O login Google voltou à app mas a sessão não foi criada. Tenta outra vez.",
+            )));
+          }
+        }).catch(() => {});
+      }, 500);
+    }));
+
+    // Fechar a aba sem concluir = cancelamento, sem erro feio. A
+    // margem cobre o fecho automático após o deep link de sucesso.
+    handles.push(Browser.addListener("browserFinished", () => {
+      graceTimer = setTimeout(() => {
+        if (!callbackReceived) done(() => resolve("cancelled"));
+      }, 1500);
+    }));
+
+    Browser.open({ url: data.url }).catch((e: any) => {
+      done(() => reject(new Error(
+        e?.message || "Não foi possível abrir o login Google. Tenta outra vez.",
+      )));
+    });
+  });
 }
 
 let socialInFlight: Promise<SocialSignInResult> | null = null;
@@ -194,7 +271,7 @@ export function signInWithProvider(provider: SocialProvider): Promise<SocialSign
 
 async function signInOnce(_provider: SocialProvider): Promise<SocialSignInResult> {
   // Só Google: web usa signInGoogleWebPrompt (modal FedCM na página);
-  // aqui só APK, sem redirect de fallback — erro fica na página.
+  // aqui só APK: Custom Tab segura + retorno por deep link.
   if (isNativeApp()) return signInGoogleNative();
   throw new Error("Google indisponível nesta página.");
 }
