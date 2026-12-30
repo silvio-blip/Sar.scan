@@ -31,6 +31,26 @@ async function hashCode(code: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// O secret SMTP_SENDER pode vir mal formatado (aspas escapadas/literais
+// à volta do nome, ex.: "\"Suporte sar.scan\" <suporte@sar-scan.com>") e o
+// servidor SMTP rejeita o remetente. Normalizar sempre antes de enviar:
+// aceita "Nome <email>", "\"Nome\" <email>" ou só "email"; sem email
+// válido no secret, usa o utilizador SMTP como remetente.
+function normalizeSender(raw: string | undefined, fallbackEmail: string): string {
+  const cleaned = String(raw ?? "")
+    .replace(/\\"/g, '"')
+    .trim()
+    .replace(/^"+|"+$/g, "")
+    .trim();
+  const match = cleaned.match(/^(.*?)\s*<\s*([^<>\s]+@[^<>\s]+)\s*>$/);
+  if (match) {
+    const name = match[1].replace(/^"+|"+$/g, "").replace(/["<>]/g, "").trim();
+    return name ? `${name} <${match[2]}>` : match[2];
+  }
+  if (/^[^<>\s]+@[^<>\s]+$/.test(cleaned)) return cleaned;
+  return fallbackEmail;
+}
+
 function isExpired(record: any): boolean {
   const expiresAt = record?.expires_at
     ? new Date(record.expires_at).getTime()
@@ -115,7 +135,7 @@ serve(async (req) => {
           auth: { user: smtpUser, pass: Deno.env.get("SMTP_PASS") },
         });
         await transporter.sendMail({
-          from: Deno.env.get("SMTP_SENDER"),
+          from: normalizeSender(Deno.env.get("SMTP_SENDER"), smtpUser),
           to: cleanEmail,
           subject: "Redefinição de Senha",
           html: `
